@@ -1,56 +1,62 @@
-import {
-  BrainIcon,
-  CheckIcon,
-  LanguagesIcon,
-  ShieldCheckIcon,
-  UsersIcon,
-  ZapIcon,
-} from "lucide-react";
-import { T, useGT, useLocale } from "gt-react";
+import { Link } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
+import { ArrowLeftIcon, LanguagesIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import planetDarkUrl from "../../assets/onboarding/planet-dark.jpg";
 import planetLightUrl from "../../assets/onboarding/planet-light.jpg";
 import { APP_BASE_NAME } from "../../branding";
-import { updateClientSettings } from "../../hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
-import { Button } from "../ui/button";
+import { ACPRegistryIcon, AntigravityIcon, ClaudeAI, CursorIcon, KiroIcon, OpenAI } from "../Icons";
+import { T3Wordmark } from "../T3Wordmark";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { Button } from "../ui/button";
+
+export type OnboardingStepId = "welcome" | "tour" | "agents" | "projects" | "ready";
+
+const WIZARD_DOTS: ReadonlyArray<OnboardingStepId> = ["welcome", "agents", "projects", "ready"];
 
 export function XCodeOnboardingShell({
   isElectron,
   currentStep,
+  transitionKey,
+  transitionDirection = "forward",
+  onBack,
+  showWelcomeFooter = false,
   children,
 }: {
   readonly isElectron: boolean;
-  readonly currentStep: "agents" | "projects" | "ready";
+  readonly currentStep: OnboardingStepId;
+  readonly transitionKey?: string;
+  readonly transitionDirection?: "forward" | "backward";
+  readonly onBack?: (() => void) | undefined;
+  readonly showWelcomeFooter?: boolean;
   readonly children: ReactNode;
 }) {
-  const gt = useGT();
-  const locale = useLocale();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-  const isZh = locale.toLowerCase().startsWith("zh");
   const planetUrl = isDark ? planetDarkUrl : planetLightUrl;
+  const language = useClientSettings((s) => s.language);
+  const isZh = language === "zh";
+  const gt = useGT();
 
-  const steps: ReadonlyArray<{
-    readonly id: "agents" | "projects" | "ready";
-    readonly number: number;
-    readonly label: string;
-  }> = [
-    { id: "agents", number: 1, label: gt`Connect agents` },
-    { id: "projects", number: 2, label: gt`Import projects` },
-    { id: "ready", number: 3, label: gt`Launch workspace` },
-  ];
-  const activeStepIndex = steps.findIndex((step) => step.id === currentStep);
+  const activeDotIndex = (() => {
+    if (currentStep === "tour") return 0;
+    const idx = WIZARD_DOTS.indexOf(currentStep);
+    return idx >= 0 ? idx : 1;
+  })();
+
+  const frameClass =
+    transitionDirection === "backward" ? "xcode-step-backward" : "xcode-workflow-enter";
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background lg:flex-row">
-      {/* Left Cosmic Brand Pane (Happier-inspired split hero) */}
+      {/* Left Cosmic Brand Pane (Happier BrandPanel fidelity) */}
       <aside
         className={cn(
-          "relative flex shrink-0 flex-col justify-between overflow-hidden border-b px-6 py-5 lg:w-[43%] lg:max-w-[540px] lg:border-r lg:border-b-0 lg:px-9 lg:py-8",
+          "relative flex min-h-[250px] shrink-0 flex-col justify-between overflow-hidden border-b px-6 py-5 lg:min-h-0 lg:flex-1 lg:border-r lg:border-b-0 lg:px-10 lg:py-9",
           isDark
             ? "border-white/10 bg-black text-white"
             : "border-black/10 bg-zinc-25 text-foreground",
@@ -61,20 +67,21 @@ export function XCodeOnboardingShell({
           className="xcode-planet-motion pointer-events-none absolute inset-0 bg-cover bg-no-repeat"
           style={{
             backgroundImage: `url(${planetUrl})`,
-            backgroundPosition: "80% 48%",
+            backgroundPosition: "80% 50%",
           }}
         />
+        {/* Bottom fade matching Happier BrandPanel — top planet curvature stays luminous */}
         <div
           aria-hidden="true"
-          className={cn(
-            "pointer-events-none absolute inset-0",
-            isDark
-              ? "bg-gradient-to-b from-black/25 via-black/45 to-black/95"
-              : "bg-gradient-to-b from-zinc-25/20 via-zinc-25/45 to-zinc-25/95",
-          )}
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[62%]"
+          style={{
+            background: isDark
+              ? "linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.96) 100%)"
+              : "linear-gradient(to bottom, rgba(250, 249, 245, 0) 0%, rgba(250, 249, 245, 0.96) 100%)",
+          }}
         />
 
-        {/* Top bar: Brand mark + quick language toggle */}
+        {/* Top bar: XCode monogram + quick language switch */}
         <div
           className={cn(
             "xcode-hero-stagger-1 relative z-10 flex items-center justify-between gap-3",
@@ -84,18 +91,18 @@ export function XCodeOnboardingShell({
           <div className="inline-flex items-center gap-2.5">
             <span
               className={cn(
-                "inline-flex size-7 items-center justify-center rounded-lg border text-xs font-bold tracking-tight backdrop-blur-md",
+                "inline-flex size-8 items-center justify-center rounded-xl border backdrop-blur-md",
                 isDark
                   ? "border-white/20 bg-white/10 text-white"
                   : "border-black/15 bg-black/5 text-foreground",
               )}
             >
-              {"X"}
+              <T3Wordmark className="size-4" aria-hidden />
             </span>
-            <span className="text-base font-semibold tracking-tight">{APP_BASE_NAME}</span>
+            <span className="text-lg font-semibold tracking-tight">{APP_BASE_NAME}</span>
             <span
               className={cn(
-                "rounded-full border px-2 py-0.5 text-3xs font-medium uppercase tracking-wider",
+                "rounded-full border px-2 py-0.5 text-3xs font-medium tracking-wider uppercase",
                 isDark
                   ? "border-white/15 bg-white/10 text-white/80"
                   : "border-black/10 bg-black/5 text-muted-foreground",
@@ -117,14 +124,14 @@ export function XCodeOnboardingShell({
           </div>
         </div>
 
-        {/* Bottom hero copy, capability pills, and trust strip */}
-        <div className="relative z-10 mt-8 space-y-5 lg:mt-0">
-          <div className="xcode-hero-stagger-2 space-y-1">
-            <h2 className="text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
+        {/* Bottom brand stack matching Happier: 2-line display tagline, sub-tagline, ProviderMarkRow, BrandTrustStrip */}
+        <div className="relative z-10 mt-6 space-y-5 lg:mt-0">
+          <div className="xcode-hero-stagger-2">
+            <h2 className="text-3xl leading-none font-semibold tracking-tight sm:text-4xl xl:text-5xl">
               <span className="block">
                 <T>Start anywhere.</T>
               </span>
-              <span className={cn("block", isDark ? "text-white/65" : "text-muted-foreground")}>
+              <span className={cn("block", isDark ? "text-white/55" : "text-muted-foreground")}>
                 <T>Continue everywhere.</T>
               </span>
             </h2>
@@ -132,7 +139,7 @@ export function XCodeOnboardingShell({
 
           <p
             className={cn(
-              "xcode-hero-stagger-3 max-w-md text-sm leading-relaxed",
+              "xcode-hero-stagger-3 max-w-md text-sm leading-relaxed sm:text-base",
               isDark ? "text-white/75" : "text-muted-foreground",
             )}
           >
@@ -142,26 +149,20 @@ export function XCodeOnboardingShell({
             </T>
           </p>
 
-          <div className="xcode-hero-stagger-3 hidden flex-wrap gap-2 sm:flex">
-            {[
-              { icon: UsersIcon, label: gt`Agent Groups` },
-              { icon: ZapIcon, label: gt`Local API Gateway` },
-              { icon: BrainIcon, label: gt`Shared Memory KB` },
-              { icon: ShieldCheckIcon, label: gt`Zero-Knowledge E2EE` },
-            ].map(({ icon: Icon, label }) => (
-              <span
-                key={label}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs backdrop-blur-md",
-                  isDark
-                    ? "border-white/15 bg-white/10 text-white/90"
-                    : "border-black/10 bg-white/70 text-foreground",
-                )}
-              >
-                <Icon className="size-3.5 opacity-80" aria-hidden />
-                <span>{label}</span>
-              </span>
-            ))}
+          {/* Happier-style quiet monochrome ProviderMarkRow */}
+          <div
+            className={cn(
+              "xcode-hero-stagger-3 flex items-center gap-3.5 overflow-hidden",
+              isDark ? "text-white/60" : "text-muted-foreground/75",
+            )}
+            aria-label={gt`Supported AI coding agents`}
+          >
+            <ClaudeAI className="size-4.5 shrink-0" aria-hidden />
+            <OpenAI className="size-4.5 shrink-0" aria-hidden />
+            <AntigravityIcon className="size-4.5 shrink-0" aria-hidden />
+            <CursorIcon className="size-4.5 shrink-0" aria-hidden />
+            <KiroIcon className="size-4.5 shrink-0" aria-hidden />
+            <ACPRegistryIcon className="size-4.5 shrink-0" aria-hidden />
           </div>
 
           <div
@@ -175,48 +176,82 @@ export function XCodeOnboardingShell({
         </div>
       </aside>
 
-      {/* Right Guided Setup Pane */}
-      <div className="xcode-workflow-enter flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* Right Guided Workflow Pane (Happier WorkflowPanel fidelity) */}
+      <div className="flex min-h-0 w-full shrink-0 flex-col bg-background lg:w-[500px] xl:w-[540px]">
         {isElectron ? <WorkspacePageHeader electron /> : null}
-        <div className="border-b px-6 py-4">
-          <ol className="mx-auto flex max-w-2xl flex-wrap items-center gap-2 sm:gap-4">
-            {steps.map((step, index) => {
-              const completed = index < activeStepIndex;
-              const active = index === activeStepIndex;
+
+        {/* Slim header row with optional BackChevron + Happier WizardStepDots */}
+        <div className="flex items-center justify-between px-6 pt-4 pb-2 lg:px-12 lg:pt-6">
+          <div className="min-h-7">
+            {onBack ? (
+              <Button size="xs" variant="ghost" onClick={onBack}>
+                <ArrowLeftIcon className="size-3.5" aria-hidden />
+                <T>Back</T>
+              </Button>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-1.5" aria-label={gt`Onboarding progress`}>
+            {WIZARD_DOTS.map((dot, index) => {
+              const active = index === activeDotIndex;
+              const passed = index < activeDotIndex;
               return (
-                <li key={step.id} className="flex items-center gap-2 text-xs">
-                  <span
-                    className={cn(
-                      "inline-flex size-5 items-center justify-center rounded-full border font-mono text-2xs transition-colors",
-                      completed
-                        ? "border-success/40 bg-success/15 text-success-foreground"
-                        : active
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border text-muted-foreground",
-                    )}
-                  >
-                    {completed ? <CheckIcon className="size-3" /> : step.number}
-                  </span>
-                  <span
-                    className={cn(
-                      "font-medium",
-                      active || completed ? "text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {step.label}
-                  </span>
-                  {index < steps.length - 1 ? (
-                    <span className="ml-1 hidden h-px w-6 bg-border sm:inline-block" />
-                  ) : null}
-                </li>
+                <span
+                  key={dot}
+                  className={cn(
+                    "h-1.5 rounded-full transition-all duration-300",
+                    active
+                      ? "w-5 bg-foreground"
+                      : passed
+                        ? "w-1.5 bg-foreground/50"
+                        : "w-1.5 bg-muted-foreground/30",
+                  )}
+                />
               );
             })}
-          </ol>
+          </div>
         </div>
 
+        {/* Animated step container (StepTransitionFrame motion) */}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-6 pt-8 pb-8 sm:pt-10">
-            {children}
+          <div
+            key={transitionKey ?? currentStep}
+            className={cn(
+              frameClass,
+              "mx-auto flex min-h-full w-full flex-col px-6 pt-4 pb-6 lg:px-12 lg:pt-6 lg:pb-8",
+            )}
+          >
+            <div className="flex flex-1 flex-col">{children}</div>
+
+            {showWelcomeFooter ? (
+              <footer className="mt-8 flex flex-wrap items-end justify-between gap-4 border-t border-border/50 pt-5 text-xs">
+                <div className="space-y-0.5">
+                  <div className="text-muted-foreground">
+                    <T>Using local API keys or pools?</T>
+                  </div>
+                  <Link
+                    to="/settings/providers"
+                    className="font-semibold text-foreground hover:underline"
+                  >
+                    <T>Configure Local Gateway</T>
+                  </Link>
+                </div>
+                <div className="space-y-0.5 text-right">
+                  <div className="text-muted-foreground">
+                    <T>Need configuration?</T>
+                  </div>
+                  <div className="flex items-center justify-end gap-2 font-semibold text-foreground">
+                    <Link to="/settings/tools" className="hover:underline">
+                      <T>Tools & Memory</T>
+                    </Link>
+                    <span className="text-muted-foreground">·</span>
+                    <Link to="/groups" className="hover:underline">
+                      <T>Agent Groups</T>
+                    </Link>
+                  </div>
+                </div>
+              </footer>
+            ) : null}
           </div>
         </div>
       </div>

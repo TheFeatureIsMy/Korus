@@ -17,6 +17,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
+import { LocalAiDiscoveryCard } from "../onboarding/LocalAiDiscoveryCard";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -188,6 +189,8 @@ export function ToolConfigSyncSection({
           ))
         )}
       </SettingsSection>
+
+      <LocalAiDiscoveryCard environmentId={environmentId} />
 
       <SettingsSection
         {...searchableSetting("tools-sync")}

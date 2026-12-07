@@ -6,7 +6,10 @@ import * as Option from "effect/Option";
 
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
+import { XCodeWelcomeDecision } from "../components/onboarding/XCodeWelcomeDecision";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { isElectron } from "../env";
+import { completeOnboarding } from "../onboarding/firstRun";
 import { useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
@@ -54,15 +57,36 @@ function WelcomeRouteView() {
   // The root can remount this pending outlet after navigation; do not reopen setup.
   const isWelcomeRoute = useLocation({ select: (location) => location.pathname === "/welcome" });
   const [dismissed, setDismissed] = useState(false);
+  const bypassDecision = reviewProjects || resumeAgents || setupForEnvironment !== undefined;
+  const [enteredSetup, setEnteredSetup] = useState(bypassDecision);
   const openNewThread = useNewThreadHandler();
   if (waitingForCatalog) return null;
   if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
+
+  if (!enteredSetup && !bypassDecision) {
+    return (
+      <XCodeWelcomeDecision
+        isElectron={isElectron}
+        onStartSetup={() => setEnteredSetup(true)}
+        onSkipToWorkspace={() => {
+          void completeOnboarding()
+            .catch(() => undefined)
+            .finally(() => {
+              setDismissed(true);
+              void navigate({ to: "/", replace: true });
+            });
+        }}
+      />
+    );
+  }
+
   return (
     <WelcomePage
       key={environmentId}
       environmentId={environmentId}
       reviewProjects={reviewProjects}
       setupInstanceId={setupForEnvironment}
+      onBack={bypassDecision ? undefined : () => setEnteredSetup(false)}
       onDone={async (projectRef) => {
         setDismissed(true);
         if (projectRef !== undefined) {

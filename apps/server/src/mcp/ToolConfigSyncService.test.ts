@@ -51,6 +51,22 @@ it.effect("previews and syncs centralized MCPs & Skills while preserving user-ow
         'model = "gpt-5"\n\n[mcp_servers.user-custom]\ncommand = "npx"\nargs = ["-y", "custom-mcp"]\n',
       );
 
+      // Simulate standalone CLIs / desktop chat app / Antigravity workspace
+      const grokBinDir = path.join(home, ".grok", "bin");
+      yield* fs.makeDirectory(grokBinDir, { recursive: true });
+      yield* fs.writeFileString(path.join(grokBinDir, "grok"), "#!/bin/sh\n");
+      yield* fs.writeFileString(
+        path.join(home, ".grok", "version.json"),
+        '{"version":"1.0.104"}\n',
+      );
+      yield* fs.makeDirectory(path.join(home, ".gemini", "antigravity"), { recursive: true });
+      const userGeminiContentsDir = path.join(home, "Applications", "Gemini.app", "Contents");
+      yield* fs.makeDirectory(userGeminiContentsDir, { recursive: true });
+      yield* fs.writeFileString(
+        path.join(userGeminiContentsDir, "Info.plist"),
+        "<plist><dict><key>CFBundleShortVersionString</key><string>1.150.3</string></dict></plist>",
+      );
+
       let currentSettings: ServerSettings = {
         ...DEFAULT_SERVER_SETTINGS,
         mcpServers: {
@@ -83,6 +99,7 @@ it.effect("previews and syncs centralized MCPs & Skills while preserving user-ow
       const hostLayer = Layer.mergeAll(
         Layer.succeed(HostProcess.HomeDirectory, home),
         Layer.succeed(HostProcess.Environment, {}),
+        Layer.succeed(HostProcess.Platform, "darwin"),
         ServerConfig.layerTest(root, stateDir),
         settingsLayer,
       );
@@ -95,6 +112,12 @@ it.effect("previews and syncs centralized MCPs & Skills while preserving user-ow
       });
 
       const preview = yield* syncService.preview;
+      const discovered = preview.localDiscoveredTools ?? [];
+      expect(discovered.some((t) => t.id === "gemini-desktop-app" && t.acpCapable === false)).toBe(
+        true,
+      );
+      expect(discovered.find((t) => t.id === "grok-cli")?.version).toBe("1.0.104");
+      expect(discovered.some((t) => t.id === "antigravity-ide")).toBe(true);
       const claudePreview = preview.targets.find((t) => t.targetId === "claude")!;
       expect(claudePreview.mcpDiffs.find((d) => d.name === "shared-docs")?.status).toBe("add");
       expect(claudePreview.mcpDiffs.find((d) => d.name === "user-custom")?.status).toBe(

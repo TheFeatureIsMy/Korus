@@ -75,11 +75,30 @@ export const ToolSyncTargetPreview = Schema.Struct({
 });
 export type ToolSyncTargetPreview = typeof ToolSyncTargetPreview.Type;
 
+export const LocalDiscoveredAiToolKind = Schema.Literals([
+  "desktop_chat_app",
+  "standalone_cli",
+  "ide_workspace",
+]);
+export type LocalDiscoveredAiToolKind = typeof LocalDiscoveredAiToolKind.Type;
+
+export const LocalDiscoveredAiTool = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  kind: LocalDiscoveredAiToolKind,
+  path: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  acpCapable: Schema.Boolean,
+  detail: Schema.String,
+});
+export type LocalDiscoveredAiTool = typeof LocalDiscoveredAiTool.Type;
+
 export const ToolSyncPreviewResult = Schema.Struct({
   centralMcpCount: NonNegativeInt,
   centralSkillCount: NonNegativeInt,
   skillsRootDir: Schema.String,
   targets: Schema.Array(ToolSyncTargetPreview),
+  localDiscoveredTools: Schema.optional(Schema.Array(LocalDiscoveredAiTool)),
 });
 export type ToolSyncPreviewResult = typeof ToolSyncPreviewResult.Type;
 

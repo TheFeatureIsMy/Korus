@@ -3,6 +3,7 @@ import {
   type CentralSkillDeleteInput,
   type CentralSkillName,
   type CentralSkillUpsertInput,
+  type LocalDiscoveredAiTool,
   type McpServerConfig,
   ProviderDriverKind,
   type ToolSyncApplyInput,
@@ -60,6 +61,9 @@ const SyncManifestSchema = Schema.Struct({
 });
 
 const decodeSyncManifest = Schema.decodeUnknownOption(Schema.fromJsonString(SyncManifestSchema));
+const decodeGrokVersionJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+);
 
 const UnknownJsonString = Schema.fromJsonString(Schema.Unknown);
 const encodeUnknownJson = Schema.encodeEffect(UnknownJsonString);
@@ -478,6 +482,77 @@ export const make = Effect.gen(function* () {
     } satisfies ToolSyncTargetPreview;
   });
 
+  const platform = yield* HostProcess.Platform;
+
+  const discoverLocalAiTools = Effect.fn("ToolConfigSyncService.discoverLocalAiTools")(
+    function* (): Effect.fn.Return<ReadonlyArray<LocalDiscoveredAiTool>> {
+      const discovered: Array<LocalDiscoveredAiTool> = [];
+
+      if (platform === "darwin") {
+        const geminiAppPaths = [
+          "/Applications/Gemini.app",
+          path.join(home, "Applications", "Gemini.app"),
+        ];
+        for (const appPath of geminiAppPaths) {
+          const plistPath = path.join(appPath, "Contents", "Info.plist");
+          const plistRaw = yield* fs.readFileString(plistPath).pipe(Effect.option);
+          if (Option.isSome(plistRaw)) {
+            const versionMatch = plistRaw.value.match(
+              /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/u,
+            );
+            discovered.push({
+              id: "gemini-desktop-app",
+              name: "Gemini (macOS App)",
+              kind: "desktop_chat_app",
+              path: appPath,
+              version: versionMatch?.[1]?.trim() ?? null,
+              acpCapable: false,
+              detail:
+                "Google Gemini desktop chat app detected (consumer chat wrapper without ACP/CLI interface; install @google/gemini-cli via ACP Registry or use Local API Gateway to run Gemini agents).",
+            });
+            break;
+          }
+        }
+      }
+
+      const grokBinPath = path.join(home, ".grok", "bin", "grok");
+      if (yield* fs.exists(grokBinPath).pipe(Effect.orElseSucceed(() => false))) {
+        const versionRaw = yield* fs
+          .readFileString(path.join(home, ".grok", "version.json"))
+          .pipe(Effect.option);
+        const grokVersion = Option.isSome(versionRaw)
+          ? Option.getOrNull(Option.map(decodeGrokVersionJson(versionRaw.value), (v) => v.version))
+          : null;
+        discovered.push({
+          id: "grok-cli",
+          name: "Grok CLI",
+          kind: "standalone_cli",
+          path: grokBinPath,
+          version: grokVersion,
+          acpCapable: false,
+          detail:
+            "Standalone xAI Grok CLI binary detected (~/.grok/bin/grok). Managed agent sessions use Cursor SDK Grok Build or Local API Gateway.",
+        });
+      }
+
+      const antigravityDir = path.join(home, ".gemini", "antigravity");
+      if (yield* fs.exists(antigravityDir).pipe(Effect.orElseSucceed(() => false))) {
+        discovered.push({
+          id: "antigravity-ide",
+          name: "Antigravity IDE",
+          kind: "ide_workspace",
+          path: antigravityDir,
+          version: null,
+          acpCapable: false,
+          detail:
+            "Antigravity workspace detected (~/.gemini/antigravity). Click Set up on Antigravity to install or link the agy ACP runtime.",
+        });
+      }
+
+      return discovered;
+    },
+  );
+
   const preview: ToolConfigSyncServiceShape["preview"] = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings.pipe(
       Effect.mapError((cause) => new ToolSyncError({ detail: "Failed to read settings.", cause })),
@@ -498,12 +573,14 @@ export const make = Effect.gen(function* () {
       );
     }
 
+    const localDiscoveredTools = yield* discoverLocalAiTools();
     const centralMcpCount = Object.values(settings.mcpServers).filter((s) => s.enabled).length;
     return {
       centralMcpCount,
       centralSkillCount: centralSkills.length,
       skillsRootDir,
       targets: targetPreviews,
+      localDiscoveredTools,
     } satisfies ToolSyncPreviewResult;
   }).pipe(Effect.withSpan("ToolConfigSyncService.preview"));
 

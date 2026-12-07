@@ -117,6 +117,7 @@ import {
   SetupAgentRow,
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
+import { LocalAiDiscoveryCard } from "./LocalAiDiscoveryCard";
 import { XCodeOnboardingShell } from "./XCodeOnboardingShell";
 import { ACPRegistryIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
@@ -142,11 +143,13 @@ const SCAN_LIMIT_MESSAGE = msg(
 export function WelcomePage({
   environmentId,
   onDone,
+  onBack,
   reviewProjects = false,
   setupInstanceId,
 }: {
   readonly environmentId: EnvironmentId;
   readonly onDone: (projectRef?: ScopedProjectRef) => void | Promise<void>;
+  readonly onBack?: (() => void) | undefined;
   readonly reviewProjects?: boolean;
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
@@ -312,7 +315,7 @@ export function WelcomePage({
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <XCodeOnboardingShell isElectron={isElectron} currentStep={onboardingStep}>
+      <XCodeOnboardingShell isElectron={isElectron} currentStep={onboardingStep} onBack={onBack}>
         <AgentsSection
           environmentId={environmentId}
           label={label}
@@ -427,7 +430,7 @@ function TelemetryNotice({ environmentId }: { readonly environmentId: Environmen
     <p className="mt-auto pt-12 text-2xs leading-relaxed text-muted-foreground/70">
       {telemetryOff === undefined ? (
         <T>
-          T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the{" "}
+          XCode collects pseudonymous product usage data to improve the app. To opt out, see the{" "}
           <a
             className="underline decoration-current/40 underline-offset-2 hover:text-muted-foreground"
             href={PRIVACY_POLICY_URL}
@@ -855,6 +858,10 @@ function AgentsSection({
               ) : null}
             </CollapsiblePanel>
           </Collapsible>
+          <LocalAiDiscoveryCard
+            environmentId={environmentId}
+            onBrowseAcp={acpAllowed ? () => setAddingProvider(true) : undefined}
+          />
           {isPrimary ? <CliPathSetup /> : null}
           {terminalSession !== null ? (
             <AgentInstallTerminal
