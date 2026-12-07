@@ -7,6 +7,7 @@ import {
   AuthOrchestrationOperateScope,
   type ChatAttachment,
   type GuestMessageId,
+  type GuestShareExecutionMode,
   type ScopedThreadRef,
   type ThreadGuestShare,
 } from "@t3tools/contracts";
@@ -18,6 +19,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useQuietThreadProjection } from "~/state/entities";
+import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "~/state/threads";
@@ -79,6 +81,9 @@ function GuestShareDialog({
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
   });
+  const revokeGuestShare = useAtomCommand(serverEnvironment.revokeGuestShare, {
+    reportFailure: false,
+  });
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: {
       target: "guest link",
@@ -87,12 +92,35 @@ function GuestShareDialog({
     },
   });
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const [executionMode, setExecutionMode] = useState<GuestShareExecutionMode>("read_only_chat");
+  const [maxTurns, setMaxTurns] = useState(5);
+  const [requireHostApproval, setRequireHostApproval] = useState(true);
+  const [allowedToolsDraft, setAllowedToolsDraft] = useState("");
+  const [revoking, setRevoking] = useState(false);
+  const auditQuery = useEnvironmentQuery(
+    serverEnvironment.guestShareAudit({ environmentId: threadRef.environmentId, input: {} }),
+  );
+  const threadAuditEntries = (auditQuery.data ?? []).filter(
+    (entry) => entry.threadId === threadRef.threadId,
+  );
 
   const create = async () => {
     setState({ status: "creating" });
+    const allowedTools = allowedToolsDraft
+      .split(",")
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0);
     const result = await createGuestShare({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
+      input: {
+        threadId: threadRef.threadId,
+        policy: {
+          executionMode,
+          maxTurns: Math.min(50, Math.max(1, maxTurns)),
+          requireHostApproval,
+          allowedTools,
+        },
+      },
     });
     if (result._tag === "Success") {
       setState({ status: "created", url: result.value.url });
@@ -143,11 +171,87 @@ function GuestShareDialog({
               </Button>
             </div>
           ) : (
-            <p className="text-muted-foreground text-sm">
-              {activeShare !== null
-                ? gt`A new link ends the current one.`
-                : gt`The link works once and expires in 24 hours.`}
-            </p>
+            <div className="space-y-3">
+              <p className="text-muted-foreground text-sm">
+                {activeShare !== null
+                  ? gt`A new link ends the current one.`
+                  : gt`The link works once and expires in 24 hours.`}
+              </p>
+              <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">
+                    <T>Sandbox mode</T>
+                  </span>
+                  <div className="flex gap-1">
+                    <Button
+                      size="xs"
+                      variant={executionMode === "read_only_chat" ? "default" : "outline"}
+                      onClick={() => setExecutionMode("read_only_chat")}
+                    >
+                      <T>Read-only chat</T>
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant={executionMode === "sandbox_worktree" ? "default" : "outline"}
+                      onClick={() => setExecutionMode("sandbox_worktree")}
+                    >
+                      <T>Sandbox worktree</T>
+                    </Button>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">
+                    <T>Max guest turns</T>
+                  </span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={50}
+                    className="h-7 w-20 text-right"
+                    value={String(maxTurns)}
+                    onChange={(event) => {
+                      const next = Number.parseInt(event.currentTarget.value, 10);
+                      if (!Number.isNaN(next)) setMaxTurns(Math.min(50, Math.max(1, next)));
+                    }}
+                  />
+                </div>
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">
+                    <T>Require host approval</T>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={requireHostApproval}
+                    onChange={(event) => setRequireHostApproval(event.currentTarget.checked)}
+                  />
+                </label>
+                <div className="space-y-1">
+                  <span className="font-medium text-foreground">
+                    <T>Allowed MCP servers (optional comma list)</T>
+                  </span>
+                  <Input
+                    size="sm"
+                    placeholder={gt`e.g. codebase-memory, context7`}
+                    value={allowedToolsDraft}
+                    onChange={(event) => setAllowedToolsDraft(event.currentTarget.value)}
+                  />
+                </div>
+                {threadAuditEntries.length > 0 ? (
+                  <div className="space-y-1 border-t border-border/60 pt-2">
+                    <span className="font-medium text-foreground">
+                      <T>Recent audit log</T>
+                    </span>
+                    <div className="max-h-24 space-y-1 overflow-y-auto text-2xs text-muted-foreground">
+                      {threadAuditEntries.slice(0, 5).map((entry) => (
+                        <div key={entry.id} className="truncate">
+                          [{entry.action}] {entry.actor}: {entry.detail}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            </div>
           )}
           {state.status === "failed" ? (
             <p role="alert" className="text-destructive text-xs">
@@ -162,6 +266,24 @@ function GuestShareDialog({
             </Button>
           ) : (
             <>
+              {activeShare !== null ? (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  disabled={!canCreate || revoking || state.status === "creating"}
+                  onClick={async () => {
+                    setRevoking(true);
+                    await revokeGuestShare({
+                      environmentId: threadRef.environmentId,
+                      input: { threadId: threadRef.threadId },
+                    });
+                    setRevoking(false);
+                    onClose();
+                  }}
+                >
+                  {revoking ? gt`Revoking...` : gt`Kill switch`}
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="sm"

@@ -259,7 +259,15 @@ export function listExistingPosixCliDirs(
   return [
     platform === "darwin" ? "/opt/homebrew/bin" : "/home/linuxbrew/.linuxbrew/bin",
     "/usr/local/bin",
-    ...(home ? [`${home}/.local/bin`] : []),
+    ...(home
+      ? [
+          `${home}/.local/bin`,
+          `${home}/.grok/bin`,
+          `${home}/.npm-global/bin`,
+          `${home}/.bun/bin`,
+          `${home}/bin`,
+        ]
+      : []),
   ].filter(isDirectory);
 }
 

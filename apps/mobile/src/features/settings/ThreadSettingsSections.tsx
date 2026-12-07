@@ -3,9 +3,11 @@ import { Button } from "../../components/ui/Button";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
+  type EnvironmentId,
   isManagedSettingPath,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { AutoSettleDaysField } from "./components/AutoSettleDaysField";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -80,6 +82,7 @@ export function SettingsLabsRouteScreen() {
           setting="fastWorktreeCheckout"
           description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
         />
+        <RelayE2eeSection />
         <AgentFeedbackSection />
       </ScrollView>
     </SettingsScreen>
@@ -294,6 +297,71 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
     description: msg("Agents also report T3 Code problems they hit on their own."),
   },
 ];
+
+function RelayE2eeSection() {
+  const { environments } = useEnvironments();
+  const connected = environments.filter((env) => env.connection.phase === "connected");
+  const writable = useEnvironmentsWithScope(connected, AuthSettingsWriteScope);
+  if (connected.length === 0) return null;
+  return (
+    <View className="gap-3">
+      {connected.map((environment) => (
+        <EnvironmentRelayE2eeSection
+          key={environment.environmentId}
+          environmentId={environment.environmentId}
+          label={environment.label}
+          canWrite={writable.has(environment.environmentId)}
+        />
+      ))}
+    </View>
+  );
+}
+
+function EnvironmentRelayE2eeSection({
+  environmentId,
+  label,
+  canWrite,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly canWrite: boolean;
+}) {
+  const gt = useGT();
+  const statusQuery = useEnvironmentQuery(
+    serverEnvironment.privacyStatus({ environmentId, input: {} }),
+  );
+  const setRelayE2ee = useAtomCommand(serverEnvironment.privacySetRelayE2ee);
+  const rotateKey = useAtomCommand(serverEnvironment.privacyRotateKey);
+  const status = statusQuery.data;
+
+  return (
+    <SettingsSection title={gt`Zero-knowledge Relay E2EE · ${{ env: label }}`}>
+      <SettingsSwitchRow
+        icon={{ ios: "lock.fill", android: "lock" }}
+        label={gt`Seal relay payloads`}
+        subtitle={
+          status?.keyFingerprint
+            ? gt`XChaCha20-Poly1305 · fingerprint ${status.keyFingerprint}`
+            : gt`XChaCha20-Poly1305 (HKDF-SHA256)`
+        }
+        disabled={!canWrite || status === undefined}
+        value={status?.relayE2eeEnabled === true}
+        onValueChange={(value) => {
+          void setRelayE2ee({ environmentId, input: { enabled: value } });
+        }}
+      />
+      {status?.keyPresent && canWrite ? (
+        <View className="px-4 py-2">
+          <Button
+            label={gt`Rotate E2EE key`}
+            tone="secondary"
+            onPress={() => void rotateKey({ environmentId, input: {} })}
+          />
+        </View>
+      ) : null}
+    </SettingsSection>
+  );
+}
 
 /** One choice list per connected machine that offers it, since each machine's own setting decides. */
 function AgentFeedbackSection() {

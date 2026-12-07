@@ -1,11 +1,18 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  LanguagesIcon,
+  SettingsIcon,
+  UsersIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { updateClientSettings, useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -15,8 +22,8 @@ import {
 } from "../../navigationHistory";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
+import { APP_BASE_NAME } from "../../branding";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
-import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -171,10 +178,9 @@ function HistoryNavigationButton({
 }
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
-  const gt = useGT();
   return (
     <Link
-      aria-label={gt`T3 Code home`}
+      aria-label={APP_BASE_NAME}
       className={cn(
         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
@@ -188,16 +194,14 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
   return (
-    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
-      <T3Wordmark aria-label="T3" className="h-[1cap] w-auto shrink-0" />
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold tracking-tight">
       <span
         className={cn(
           "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
-          onBackdrop ? "text-white/70" : "text-muted-foreground",
+          onBackdrop ? "text-white" : "text-foreground",
         )}
       >
-        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
-        {"Code"}
+        {APP_BASE_NAME}
       </span>
     </span>
   );
@@ -265,6 +269,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleGroupsClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/groups" });
+  };
+  const activeLocale = useLocale();
+  const isZh = activeLocale.toLowerCase().startsWith("zh");
+  const handleToggleLanguage = () => {
+    void updateClientSettings({ language: isZh ? "en" : "zh" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -309,6 +323,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <SidebarUtilityItem icon={<UsersIcon />} label={gt`Groups`} onClick={handleGroupsClick} />
+          <SidebarUtilityItem
+            icon={<LanguagesIcon />}
+            label={isZh ? gt`Switch to English` : gt`Switch to Simplified Chinese`}
+            onClick={handleToggleLanguage}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />

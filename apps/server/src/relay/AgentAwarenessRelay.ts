@@ -42,6 +42,12 @@ import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
+  E2EE_MASTER_KEY_SECRET,
+  E2EE_RELAY_ENABLED_SECRET,
+  isRelayE2eeEnabledBytes,
+} from "../security/PrivacyService.ts";
+import { deriveEnvelopeKey, sealEnvelope } from "@t3tools/shared/privacyEnvelope";
+import {
   isAgentActivityPublishingEnabledValue,
   PUBLISH_AGENT_ACTIVITY_SECRET,
   RELAY_ENVIRONMENT_CREDENTIAL_SECRET,
@@ -542,11 +548,52 @@ export const make = Effect.gen(function* () {
         cachedRelayClient = yield* makeRelayClient(relayConfig);
       }
       const relayClient = cachedRelayClient;
+      let stateToPublish = input.state;
+      if (stateToPublish !== null) {
+        const [e2eeEnabledOpt, masterKeyOpt] = yield* Effect.all([
+          secrets.get(E2EE_RELAY_ENABLED_SECRET).pipe(Effect.orElseSucceed(() => Option.none())),
+          secrets.get(E2EE_MASTER_KEY_SECRET).pipe(Effect.orElseSucceed(() => Option.none())),
+        ]);
+        if (
+          isRelayE2eeEnabledBytes(e2eeEnabledOpt) &&
+          Option.isSome(masterKeyOpt) &&
+          masterKeyOpt.value.length === 32
+        ) {
+          const relayKey = deriveEnvelopeKey(masterKeyOpt.value, "relay/awareness");
+          stateToPublish = {
+            ...stateToPublish,
+            projectTitle: sealEnvelope(
+              relayKey,
+              stateToPublish.projectTitle,
+              environmentId,
+            ) as typeof stateToPublish.projectTitle,
+            threadTitle: sealEnvelope(
+              relayKey,
+              stateToPublish.threadTitle,
+              environmentId,
+            ) as typeof stateToPublish.threadTitle,
+            headline: sealEnvelope(
+              relayKey,
+              stateToPublish.headline,
+              environmentId,
+            ) as typeof stateToPublish.headline,
+            ...(stateToPublish.detail !== undefined
+              ? {
+                  detail: sealEnvelope(
+                    relayKey,
+                    stateToPublish.detail,
+                    environmentId,
+                  ) as NonNullable<typeof stateToPublish.detail>,
+                }
+              : {}),
+          };
+        }
+      }
       const proof = yield* makePublishProof({
         relayIssuer: relayConfig.issuer,
         environmentId,
         threadId,
-        state: input.state,
+        state: stateToPublish,
         jti: yield* random.uuidV4(),
       }).pipe(Effect.provideService(EnvironmentSigningKey, signingKey));
 
@@ -554,8 +601,8 @@ export const make = Effect.gen(function* () {
         environmentId,
         threadId,
         projectId: input.projectId,
-        statePhase: input.state?.phase ?? null,
-        hasState: input.state !== null,
+        statePhase: stateToPublish?.phase ?? null,
+        hasState: stateToPublish !== null,
         reason: input.reason,
       });
 
@@ -566,7 +613,7 @@ export const make = Effect.gen(function* () {
             threadId,
           },
           payload: {
-            state: input.state,
+            state: stateToPublish,
             proof,
           },
         })

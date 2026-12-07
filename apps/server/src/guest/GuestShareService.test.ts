@@ -1375,3 +1375,82 @@ it.effect(
       );
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );
+
+it.effect("enforces guest capability sandbox maxTurns and revokes shares via Kill Switch", () =>
+  Effect.gen(function* () {
+    const guestShares = yield* GuestShareService.GuestShareService;
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const sandboxThreadId = ThreadId.make("thread:guest-share-sandbox");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("command:sandbox:create-thread"),
+      threadId: sandboxThreadId,
+      projectId: ProjectId.make("project:guest-share-sandbox"),
+      title: "Sandbox share",
+      modelSelection: {
+        instanceId,
+        model: "gpt-5.4",
+      },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+
+    const created = yield* guestShares.create({
+      threadId: sandboxThreadId,
+      policy: {
+        executionMode: "read_only_chat",
+        maxTurns: 2,
+        requireHostApproval: true,
+        allowedTools: ["read_file"],
+      },
+    });
+    const policiesBefore = yield* guestShares.listPolicies;
+    const matched = policiesBefore.find((p) => p.shareId === created.share.id);
+    assert.isDefined(matched);
+    assert.strictEqual(matched?.policy.maxTurns, 2);
+    assert.strictEqual(matched?.turnsUsed, 0);
+    assert.strictEqual(matched?.revoked, false);
+
+    const credential = created.url.split("#")[1]!;
+    const { token: session } = yield* guestShares.redeem({
+      credential,
+      name: "Guest One",
+    });
+    yield* guestShares.submit(session, { shareId: created.share.id, text: "Turn 1" }, []);
+    yield* guestShares.submit(session, { shareId: created.share.id, text: "Turn 2" }, []);
+    const overLimit = yield* Effect.flip(
+      guestShares.submit(session, { shareId: created.share.id, text: "Turn 3" }, []),
+    );
+    assert.strictEqual(overLimit.reason, "rejected");
+
+    const revoked = yield* guestShares.revoke({ threadId: sandboxThreadId });
+    assert.strictEqual(revoked.revokedCount, 1);
+
+    const policiesAfter = yield* guestShares.listPolicies;
+    const matchedAfter = policiesAfter.find((p) => p.shareId === created.share.id);
+    assert.strictEqual(matchedAfter?.turnsUsed, 2);
+    assert.strictEqual(matchedAfter?.revoked, true);
+
+    const checkErr = yield* Effect.flip(guestShares.check(session));
+    assert.strictEqual(checkErr.reason, "inactive");
+
+    const audit = yield* guestShares.listAudit;
+    const threadAudit = audit.filter((entry) => entry.shareId === created.share.id);
+    assert.deepStrictEqual(
+      threadAudit.map((entry) => entry.action),
+      [
+        "share_revoked",
+        "message_blocked",
+        "message_submitted",
+        "message_submitted",
+        "guest_redeemed",
+        "policy_enforced",
+        "share_created",
+      ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);

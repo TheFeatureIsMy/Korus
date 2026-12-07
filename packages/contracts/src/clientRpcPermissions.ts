@@ -101,6 +101,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
+  [WS_METHODS.guestShareRevoke]: AuthAccessWriteScope,
+  [WS_METHODS.guestShareListPolicies]: AuthOrchestrationReadScope,
+  [WS_METHODS.guestShareListAudit]: AuthOrchestrationReadScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksUnlink]: AuthAccessWriteScope,
   // A link lets every agent here reach the other environment: Settings' bar.
@@ -113,6 +116,33 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.gatewayGetStatus]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayUpdateConfig]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayRestart]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayStop]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayStartOAuth]: AuthSettingsWriteScope,
+  [WS_METHODS.memoryGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.memoryList]: AuthOrchestrationReadScope,
+  [WS_METHODS.memorySearch]: AuthOrchestrationReadScope,
+  [WS_METHODS.memoryUpsert]: AuthSettingsWriteScope,
+  [WS_METHODS.memoryDelete]: AuthSettingsWriteScope,
+  [WS_METHODS.memoryRegisterCodebaseMemory]: AuthSettingsWriteScope,
+  [WS_METHODS.toolsSyncPreview]: AuthOrchestrationReadScope,
+  [WS_METHODS.toolsSyncApply]: AuthSettingsWriteScope,
+  [WS_METHODS.toolsSkillsListCentral]: AuthOrchestrationReadScope,
+  [WS_METHODS.toolsSkillsUpsertCentral]: AuthSettingsWriteScope,
+  [WS_METHODS.toolsSkillsDeleteCentral]: AuthSettingsWriteScope,
+  [WS_METHODS.groupThreadsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.groupThreadsGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.groupThreadsCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupThreadsSend]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupThreadsDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupThreadsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.privacyGetStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.privacySetRelayE2ee]: AuthSettingsWriteScope,
+  [WS_METHODS.privacyRotateKey]: AuthSettingsWriteScope,
+  [WS_METHODS.privacySeal]: AuthOrchestrationReadScope,
+  [WS_METHODS.privacyOpen]: AuthOrchestrationReadScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

@@ -267,6 +267,10 @@ function useSettingsIndexSections(): SettingsListSection[] {
       title: gt`Agents`,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        serverPage("SettingsGateway", "server.rack", gt`Gateway`),
+        serverPage("SettingsMemory", "brain", gt`Memory`),
+        serverPage("SettingsTools", "wrench.and.screwdriver", gt`Tools & sync`),
+        serverPage("SettingsGroups", "person.2", gt`Agent groups`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
         page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
       ],

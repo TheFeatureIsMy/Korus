@@ -1,4 +1,5 @@
 import { SettingsGroup } from "./SettingsGroup";
+import { GatewaySettingsSection } from "./GatewaySettingsSection";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   AuthSettingsWriteScope,
@@ -1159,6 +1160,8 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
+
+      <GatewaySettingsSection environmentId={environmentId} readOnly={readOnly} />
 
       <UsageProviderSettings
         key={environmentId}

@@ -738,6 +738,14 @@
     "./hostRequest": {
       "types": "./src/hostRequest.ts",
       "import": "./src/hostRequest.ts"
+    },
+    "./privacyEnvelope": {
+      "types": "./src/privacyEnvelope.ts",
+      "import": "./src/privacyEnvelope.ts"
+    },
+    "./groupMentionRouter": {
+      "types": "./src/groupMentionRouter.ts",
+      "import": "./src/groupMentionRouter.ts"
     }
   },
   "scripts": {
@@ -745,6 +753,7 @@
     "test": "vp test run --config ../../vite.config.ts --dir ."
   },
   "dependencies": {
+    "@noble/ciphers": "2.4.0",
     "@noble/curves": "catalog:",
     "@noble/hashes": "catalog:",
     "@t3tools/contracts": "workspace:*",

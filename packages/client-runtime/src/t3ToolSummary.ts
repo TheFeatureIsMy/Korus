@@ -1573,6 +1573,98 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "memory-search": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Searched memory ${{ count }} time`,
+                other: part`Searched memory ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to search memory ${{ count }} time`,
+                other: part`Tried to search memory ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "memory-read": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Read memory ${{ count }} time`,
+                other: part`Read memory ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to read memory ${{ count }} time`,
+                other: part`Tried to read memory ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "memory-save": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Saved memory ${{ count }} time`,
+                other: part`Saved memory ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to save memory ${{ count }} time`,
+                other: part`Tried to save memory ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
+    case "memory-delete": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Deleted memory ${{ count }} time`,
+                other: part`Deleted memory ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to delete memory ${{ count }} time`,
+                other: part`Tried to delete memory ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "mcp-server-list": {
       const count = selected.length;
       label = done

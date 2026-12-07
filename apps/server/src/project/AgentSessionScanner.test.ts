@@ -1981,4 +1981,29 @@ describe("parseAgentSessionTranscript", () => {
         : { title: thread.title, texts: thread.messages.map((message) => message.text) },
     ).toEqual(expected);
   });
+
+  it("parses Qoder CLI session transcripts into importable threads", () => {
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        JSON.stringify({ type: "session", id: "qoder-sess-1", cwd: "/tmp/qoder-proj" }),
+        JSON.stringify({ type: "user", message: { content: "Explain the gateway routing" } }),
+        JSON.stringify({
+          type: "assistant",
+          message: { content: "It wraps CLIProxyAPI on port 8317." },
+        }),
+      ].join("\n"),
+      source: "qoder",
+      providerInstanceId: ProviderInstanceId.make("qoder"),
+      fallbackSessionId: "qoder-fallback",
+      lastActiveAtMs: Date.parse("2026-08-24T12:00:00.000Z"),
+    });
+
+    expect(thread).not.toBeNull();
+    expect(thread?.source).toBe("qoder");
+    expect(thread?.providerSessionId).toBe("qoder-sess-1");
+    expect(thread?.messages.map((message) => message.text)).toEqual([
+      "Explain the gateway routing",
+      "It wraps CLIProxyAPI on port 8317.",
+    ]);
+  });
 });

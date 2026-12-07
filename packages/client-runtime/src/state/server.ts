@@ -59,6 +59,7 @@ import {
   createEnvironmentRpcCommand,
   createEnvironmentQueryAtomFamily,
   createEnvironmentRpcQueryAtomFamily,
+  createGuardedEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
   createRuntimeCommand,
@@ -1810,6 +1811,75 @@ export function createServerEnvironmentAtoms<R, E>(
   );
   const bumpMcpGateway = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     Effect.sync(() => bumpMcpGatewayRevision(registry, environmentId));
+  const gatewayRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:gateway:revision:${environmentId}`),
+    ),
+  );
+  const bumpGateway = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = gatewayRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const memoryRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:memory:revision:${environmentId}`),
+    ),
+  );
+  const bumpMemory = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = memoryRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const toolSyncRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:tool-sync:revision:${environmentId}`),
+    ),
+  );
+  const bumpToolSync = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = toolSyncRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const guestSharePolicyRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:guest-share-policy:revision:${environmentId}`),
+    ),
+  );
+  const bumpGuestSharePolicies = (
+    registry: AtomRegistry.AtomRegistry,
+    environmentId: EnvironmentId,
+  ) =>
+    Effect.sync(() => {
+      const atom = guestSharePolicyRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const groupThreadsRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:group-threads:revision:${environmentId}`),
+    ),
+  );
+  const bumpGroupThreads = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = groupThreadsRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const privacyRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:privacy:revision:${environmentId}`),
+    ),
+  );
+  const bumpPrivacy = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = privacyRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
   const lifecycleStateFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom(serverLifecycleStateChanges(environmentId), {
@@ -2598,6 +2668,22 @@ export function createServerEnvironmentAtoms<R, E>(
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",
       tag: WS_METHODS.guestShareCreate,
+      onSuccess: ({ environmentId }, registry) => bumpGuestSharePolicies(registry, environmentId),
+    }),
+    revokeGuestShare: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:guest-share:revoke",
+      tag: WS_METHODS.guestShareRevoke,
+      onSuccess: ({ environmentId }, registry) => bumpGuestSharePolicies(registry, environmentId),
+    }),
+    guestSharePolicies: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:guest-share:policies",
+      tag: WS_METHODS.guestShareListPolicies,
+      refreshTrigger: ({ environmentId }) => guestSharePolicyRevision(environmentId),
+    }),
+    guestShareAudit: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:guest-share:audit",
+      tag: WS_METHODS.guestShareListAudit,
+      refreshTrigger: ({ environmentId }) => guestSharePolicyRevision(environmentId),
     }),
     // Off the config lane: answering a card must not queue behind settings
     // edits. One answer per card at a time.
@@ -2637,6 +2723,146 @@ export function createServerEnvironmentAtoms<R, E>(
     checkSecretSource: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-secret-source",
       tag: WS_METHODS.serverCheckSecretSource,
+    }),
+    gatewayStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:gateway:status",
+      tag: WS_METHODS.gatewayGetStatus,
+      refreshTrigger: ({ environmentId }) => gatewayRevision(environmentId),
+    }),
+    gatewayGetStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:get-status",
+      tag: WS_METHODS.gatewayGetStatus,
+    }),
+    gatewayUpdateConfig: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:update-config",
+      tag: WS_METHODS.gatewayUpdateConfig,
+      scheduler: configScheduler,
+      concurrency: configConcurrency,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewayRestart: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:restart",
+      tag: WS_METHODS.gatewayRestart,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewayStop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:stop",
+      tag: WS_METHODS.gatewayStop,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewayStartOAuth: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:start-oauth",
+      tag: WS_METHODS.gatewayStartOAuth,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    memoryStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:memory:status",
+      tag: WS_METHODS.memoryGetStatus,
+      refreshTrigger: ({ environmentId }) => memoryRevision(environmentId),
+    }),
+    memoryEntries: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:memory:entries",
+      tag: WS_METHODS.memoryList,
+      refreshTrigger: ({ environmentId }) => memoryRevision(environmentId),
+    }),
+    memoryGetStatus: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:memory:get-status",
+      tag: WS_METHODS.memoryGetStatus,
+    }),
+    memoryList: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:memory:list",
+      tag: WS_METHODS.memoryList,
+    }),
+    memorySearch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:memory:search",
+      tag: WS_METHODS.memorySearch,
+    }),
+    memoryUpsert: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:memory:upsert",
+      tag: WS_METHODS.memoryUpsert,
+      onSuccess: ({ environmentId }, registry) => bumpMemory(registry, environmentId),
+    }),
+    memoryDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:memory:delete",
+      tag: WS_METHODS.memoryDelete,
+      onSuccess: ({ environmentId }, registry) => bumpMemory(registry, environmentId),
+    }),
+    memoryRegisterCodebaseMemory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:memory:register-codebase-memory",
+      tag: WS_METHODS.memoryRegisterCodebaseMemory,
+      onSuccess: ({ environmentId }, registry) => bumpMemory(registry, environmentId),
+    }),
+    toolsSyncPreview: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:tools:sync-preview",
+      tag: WS_METHODS.toolsSyncPreview,
+      refreshTrigger: ({ environmentId }) => toolSyncRevision(environmentId),
+    }),
+    toolsSyncApply: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:tools:sync-apply",
+      tag: WS_METHODS.toolsSyncApply,
+      onSuccess: ({ environmentId }, registry) =>
+        bumpToolSync(registry, environmentId).pipe(
+          Effect.andThen(bumpMcpGateway(registry, environmentId)),
+        ),
+    }),
+    toolsSkillsCentral: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:tools:skills-central",
+      tag: WS_METHODS.toolsSkillsListCentral,
+      refreshTrigger: ({ environmentId }) => toolSyncRevision(environmentId),
+    }),
+    toolsSkillsUpsertCentral: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:tools:skills-upsert-central",
+      tag: WS_METHODS.toolsSkillsUpsertCentral,
+      onSuccess: ({ environmentId }, registry) => bumpToolSync(registry, environmentId),
+    }),
+    toolsSkillsDeleteCentral: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:tools:skills-delete-central",
+      tag: WS_METHODS.toolsSkillsDeleteCentral,
+      onSuccess: ({ environmentId }, registry) => bumpToolSync(registry, environmentId),
+    }),
+    groupThreads: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:group-threads:list",
+      tag: WS_METHODS.groupThreadsList,
+      refreshTrigger: ({ environmentId }) => groupThreadsRevision(environmentId),
+    }),
+    groupThread: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:group-threads:get",
+      tag: WS_METHODS.groupThreadsGet,
+      refreshTrigger: ({ environmentId }) => groupThreadsRevision(environmentId),
+    }),
+    groupThreadsCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:create",
+      tag: WS_METHODS.groupThreadsCreate,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsSend: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:send",
+      tag: WS_METHODS.groupThreadsSend,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsDelete: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:delete",
+      tag: WS_METHODS.groupThreadsDelete,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsSubscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:group-threads:subscribe",
+      tag: WS_METHODS.groupThreadsSubscribe,
+    }),
+    privacyStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:privacy:status",
+      tag: WS_METHODS.privacyGetStatus,
+      refreshTrigger: ({ environmentId }) => privacyRevision(environmentId),
+    }),
+    privacySetRelayE2ee: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:privacy:set-relay-e2ee",
+      tag: WS_METHODS.privacySetRelayE2ee,
+      onSuccess: ({ environmentId }, registry) => bumpPrivacy(registry, environmentId),
+    }),
+    privacyRotateKey: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:privacy:rotate-key",
+      tag: WS_METHODS.privacyRotateKey,
+      onSuccess: ({ environmentId }, registry) => bumpPrivacy(registry, environmentId),
     }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",

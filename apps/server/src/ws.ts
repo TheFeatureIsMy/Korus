@@ -336,6 +336,11 @@ import {
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import * as GatewaySidecarService from "./gateway/GatewaySidecarService.ts";
+import * as MemoryService from "./memory/MemoryService.ts";
+import * as ToolConfigSyncService from "./mcp/ToolConfigSyncService.ts";
+import * as GroupTurnCoordinator from "./orchestration-v2/GroupTurnCoordinator.ts";
+import * as PrivacyService from "./security/PrivacyService.ts";
 import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
@@ -2069,6 +2074,11 @@ export const layerWsRpc = (
             );
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
+      const gatewaySidecar = yield* GatewaySidecarService.GatewaySidecarService;
+      const memoryService = yield* MemoryService.MemoryService;
+      const toolConfigSync = yield* ToolConfigSyncService.ToolConfigSyncService;
+      const groupTurnCoordinator = yield* GroupTurnCoordinator.GroupTurnCoordinator;
+      const privacyService = yield* PrivacyService.PrivacyService;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
       const repositoryIdentityResolver =
@@ -3043,6 +3053,13 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(guestShares.create(input)),
           ),
+        [WS_METHODS.guestShareRevoke]: (input) =>
+          Effect.annotateCurrentSpan({
+            ...(input.threadId ? { "orchestration_v2.thread_id": input.threadId } : {}),
+            ...(input.shareId ? { "guest_share.id": input.shareId } : {}),
+          }).pipe(Effect.andThen(guestShares.revoke(input))),
+        [WS_METHODS.guestShareListPolicies]: () => guestShares.listPolicies,
+        [WS_METHODS.guestShareListAudit]: () => guestShares.listAudit,
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(secretRequests.answer(input)),
@@ -3543,6 +3560,40 @@ export const layerWsRpc = (
           }),
         [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
         [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
+        [WS_METHODS.gatewayGetStatus]: (_input) => gatewaySidecar.getStatus,
+        [WS_METHODS.gatewayUpdateConfig]: (input) => gatewaySidecar.updateConfig(input),
+        [WS_METHODS.gatewayRestart]: (_input) => gatewaySidecar.restart,
+        [WS_METHODS.gatewayStop]: (_input) => gatewaySidecar.stop,
+        [WS_METHODS.gatewayStartOAuth]: (input) => gatewaySidecar.startOAuth(input),
+        [WS_METHODS.memoryGetStatus]: (_input) => memoryService.getStatus,
+        [WS_METHODS.memoryList]: (input) =>
+          Effect.map(memoryService.list(input), (entries) => ({ entries })),
+        [WS_METHODS.memorySearch]: (input) =>
+          Effect.map(memoryService.search(input), (results) => ({ results })),
+        [WS_METHODS.memoryUpsert]: (input) => memoryService.upsert(input),
+        [WS_METHODS.memoryDelete]: (input) =>
+          Effect.map(memoryService.delete(input), (deleted) => ({ deleted })),
+        [WS_METHODS.memoryRegisterCodebaseMemory]: (_input) => memoryService.registerCodebaseMemory,
+        [WS_METHODS.toolsSyncPreview]: (_input) => toolConfigSync.preview,
+        [WS_METHODS.toolsSyncApply]: (input) => toolConfigSync.apply(input),
+        [WS_METHODS.toolsSkillsListCentral]: (_input) =>
+          Effect.map(toolConfigSync.listCentralSkills, (skills) => ({ skills })),
+        [WS_METHODS.toolsSkillsUpsertCentral]: (input) => toolConfigSync.upsertCentralSkill(input),
+        [WS_METHODS.toolsSkillsDeleteCentral]: (input) =>
+          Effect.map(toolConfigSync.deleteCentralSkill(input), (deleted) => ({ deleted })),
+        [WS_METHODS.groupThreadsList]: (_input) =>
+          Effect.map(groupTurnCoordinator.list, (groups) => ({ groups })),
+        [WS_METHODS.groupThreadsGet]: (input) => groupTurnCoordinator.get(input),
+        [WS_METHODS.groupThreadsCreate]: (input) => groupTurnCoordinator.create(input),
+        [WS_METHODS.groupThreadsSend]: (input) => groupTurnCoordinator.send(input),
+        [WS_METHODS.groupThreadsDelete]: (input) =>
+          Effect.map(groupTurnCoordinator.delete(input), (deleted) => ({ deleted })),
+        [WS_METHODS.groupThreadsSubscribe]: () => groupTurnCoordinator.subscribe,
+        [WS_METHODS.privacyGetStatus]: (_input) => privacyService.getStatus,
+        [WS_METHODS.privacySetRelayE2ee]: (input) => privacyService.setRelayE2ee(input),
+        [WS_METHODS.privacyRotateKey]: (_input) => privacyService.rotateKey,
+        [WS_METHODS.privacySeal]: (input) => privacyService.seal(input),
+        [WS_METHODS.privacyOpen]: (input) => privacyService.open(input),
         [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
           TraceDiagnostics.readTraceDiagnostics({
             traceFilePath: config.serverTracePath,

@@ -41,6 +41,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { useMcpServerDialog } from "./McpServerDialog";
+import { ToolConfigSyncSection } from "./ToolConfigSyncSection";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
@@ -163,6 +164,7 @@ function ToolsSections({ environmentId }: { readonly environmentId: EnvironmentI
           onImport={servers.importServer}
         />
       ) : null}
+      <ToolConfigSyncSection environmentId={environmentId} canEdit={canEdit} />
       {servers.dialog}
     </SettingsPageContainer>
   );

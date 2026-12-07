@@ -37,6 +37,8 @@ import {
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { E2EE_MASTER_KEY_SECRET, E2EE_RELAY_ENABLED_SECRET } from "../security/PrivacyService.ts";
+import { deriveEnvelopeKey, openEnvelope } from "@t3tools/shared/privacyEnvelope";
 import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 
 const THREAD_ID = ThreadId.make("relay-thread");
@@ -685,4 +687,39 @@ it.effect("catches up after startup without polling after success", () =>
     assert.equal(publications.length, 2);
     assert.equal(publications[1]?.state?.threadId, THREAD_ID);
   }),
+);
+
+it.effect(
+  "seals relay activity titles and headlines with XChaCha20-Poly1305 when Relay E2EE is enabled",
+  () =>
+    Effect.gen(function* () {
+      const { relay, secrets, currentShell, publications } = yield* makeTestRelay({
+        catchUpThreads: [shell({ title: "Sensitive Project Secrets" })],
+      });
+      yield* Ref.set(currentShell, shell({ title: "Sensitive Project Secrets" }));
+      const masterKey = new Uint8Array(32).fill(42);
+      yield* secrets.set(E2EE_MASTER_KEY_SECRET, masterKey);
+      yield* secrets.set(E2EE_RELAY_ENABLED_SECRET, new TextEncoder().encode("1"));
+
+      yield* relay.start();
+      yield* TestClock.adjust("1 second");
+      yield* relay.drain;
+
+      assert.equal(publications.length, 1);
+      const published = publications[0]?.state;
+      assert.isDefined(published);
+      assert.isTrue(published?.threadTitle.startsWith("e2ee.v1."));
+      assert.isTrue(published?.projectTitle.startsWith("e2ee.v1."));
+      assert.isTrue(published?.headline.startsWith("e2ee.v1."));
+
+      const relayKey = deriveEnvelopeKey(masterKey, "relay/awareness");
+      assert.strictEqual(
+        openEnvelope(relayKey, published!.threadTitle, published!.environmentId),
+        "Sensitive Project Secrets",
+      );
+      assert.strictEqual(
+        openEnvelope(relayKey, published!.projectTitle, published!.environmentId),
+        "Project",
+      );
+    }),
 );

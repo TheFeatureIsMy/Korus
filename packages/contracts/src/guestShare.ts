@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { ChatAttachment } from "./chatAttachment.ts";
@@ -55,8 +56,71 @@ export type ThreadGuestShare = typeof ThreadGuestShare.Type;
 export const pendingGuestMessageCount = (share: ThreadGuestShare | null | undefined): number =>
   share?.messages.filter((message) => message.status === "pending").length ?? 0;
 
-export const GuestShareCreateInput = Schema.Struct({ threadId: ThreadId });
+export const GuestShareExecutionMode = Schema.Literals(["read_only_chat", "sandbox_worktree"]);
+export type GuestShareExecutionMode = typeof GuestShareExecutionMode.Type;
+
+export const GuestShareCapabilityPolicy = Schema.Struct({
+  executionMode: GuestShareExecutionMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("read_only_chat" as const)),
+  ),
+  maxTurns: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(50)),
+  ),
+  requireHostApproval: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  allowedTools: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+});
+export type GuestShareCapabilityPolicy = typeof GuestShareCapabilityPolicy.Type;
+
+export const GuestShareAuditAction = Schema.Literals([
+  "share_created",
+  "guest_redeemed",
+  "message_submitted",
+  "policy_enforced",
+  "message_blocked",
+  "share_revoked",
+]);
+export type GuestShareAuditAction = typeof GuestShareAuditAction.Type;
+
+export const GuestShareAuditEntry = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  shareId: GuestShareId,
+  threadId: ThreadId,
+  action: GuestShareAuditAction,
+  executionMode: GuestShareExecutionMode,
+  actor: TrimmedNonEmptyString,
+  detail: Schema.String,
+  createdAt: IsoDateTime,
+});
+export type GuestShareAuditEntry = typeof GuestShareAuditEntry.Type;
+
+export const GuestSharePolicyRecord = Schema.Struct({
+  shareId: GuestShareId,
+  threadId: ThreadId,
+  createdAt: IsoDateTime,
+  policy: GuestShareCapabilityPolicy,
+  turnsUsed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  revoked: Schema.Boolean,
+});
+export type GuestSharePolicyRecord = typeof GuestSharePolicyRecord.Type;
+
+export const GuestShareCreateInput = Schema.Struct({
+  threadId: ThreadId,
+  policy: Schema.optional(GuestShareCapabilityPolicy),
+});
 export type GuestShareCreateInput = typeof GuestShareCreateInput.Type;
+
+export const GuestShareRevokeInput = Schema.Struct({
+  threadId: Schema.optional(ThreadId),
+  shareId: Schema.optional(GuestShareId),
+});
+export type GuestShareRevokeInput = typeof GuestShareRevokeInput.Type;
+
+export const GuestShareRevokeResult = Schema.Struct({
+  revokedCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+export type GuestShareRevokeResult = typeof GuestShareRevokeResult.Type;
 
 export const GuestShareCreateResult = Schema.Struct({
   url: TrimmedNonEmptyString,

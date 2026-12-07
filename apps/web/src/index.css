@@ -2799,3 +2799,71 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+@keyframes xcode-planet-rise {
+  0% {
+    opacity: 0.45;
+    transform: scale(1.06) translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes xcode-hero-fade-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes xcode-panel-slide {
+  0% {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.xcode-planet-motion {
+  animation: xcode-planet-rise 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xcode-hero-stagger-1 {
+  animation: xcode-hero-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.xcode-hero-stagger-2 {
+  animation: xcode-hero-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.xcode-hero-stagger-3 {
+  animation: xcode-hero-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+.xcode-hero-stagger-4 {
+  animation: xcode-hero-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) 340ms both;
+}
+
+.xcode-workflow-enter {
+  animation: xcode-panel-slide 460ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xcode-planet-motion,
+  .xcode-hero-stagger-1,
+  .xcode-hero-stagger-2,
+  .xcode-hero-stagger-3,
+  .xcode-hero-stagger-4,
+  .xcode-workflow-enter {
+    animation: none;
+  }
+}

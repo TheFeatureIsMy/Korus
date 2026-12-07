@@ -29,6 +29,7 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/tools"
+  | "/settings/memory"
   | "/settings/threads"
   | "/settings/browser"
   | "/settings/devices"
@@ -115,6 +116,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
   "/settings/tools": msg("Tools"),
+  "/settings/memory": msg("Memory & knowledge"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
@@ -160,6 +162,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/providers",
       "/settings/tools",
+      "/settings/memory",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",
@@ -597,6 +600,13 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+  },
+  {
+    id: "relay-e2ee",
+    title: msg("Zero-knowledge Relay E2EE"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [msg("privacy encryption xchacha20 poly1305 e2ee relay key fingerprint rotate")],
   },
   {
     id: "linked-environments-beta",
@@ -1157,6 +1167,17 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "gateway-sidecar",
+    title: msg("Local API Gateway & Account Pool"),
+    to: "/settings/providers",
+    searchTerms: [
+      msg(
+        "gateway sidecar cliproxyapi oauth grok claude codex antigravity kimi openai_base_url anthropic_base_url routing",
+      ),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "usage-providers",
     title: msg("Usage providers"),
     to: "/settings/providers",
@@ -1202,8 +1223,33 @@ const SETTINGS_SEARCH_ITEMS = [
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
-      msg("import mcp servers claude codex grok cursor kiro antigravity config"),
+      msg("import mcp servers claude codex grok cursor qoder kiro antigravity config"),
     ],
+  },
+  {
+    id: "central-skills",
+    title: msg("Central Skills Hub"),
+    to: "/settings/tools",
+    scope: "environment",
+    mcpGatewayOnly: true,
+    searchTerms: [msg("skills hub skill.md central claude codex qoder cursor kiro antigravity")],
+  },
+  {
+    id: "tools-sync",
+    title: msg("Sync MCP & Skills to CLI Configs"),
+    to: "/settings/tools",
+    scope: "environment",
+    mcpGatewayOnly: true,
+    searchTerms: [
+      msg("sync push claude.json codex config.toml qoder mcp.json backup merge skills"),
+    ],
+  },
+  {
+    id: "memory-knowledge",
+    title: msg("Memory & Knowledge Base"),
+    to: "/settings/memory",
+    scope: "environment",
+    searchTerms: [msg("memory knowledge base markdown codebase-memory-mcp notes runbook snippets")],
   },
   {
     id: "agent-browser-access",
@@ -1638,6 +1684,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
   "/settings/tools": null,
+  "/settings/memory": null,
   "/settings/maintenance": null,
   "/settings/labs": null,
   "/settings/about": null,

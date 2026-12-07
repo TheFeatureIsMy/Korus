@@ -585,8 +585,10 @@ function parseAgentSessionRecords(
   let providerSessionId =
     input.source === "codex"
       ? ""
-      : input.source === "pi"
-        ? records.find((record) => record.type === "session")?.id?.trim() || input.fallbackSessionId
+      : input.source === "pi" || input.source === "qoder"
+        ? records.find((record) => record.type === "session")?.id?.trim() ||
+          claudeFields.sessionId ||
+          input.fallbackSessionId
         : (claudeFields.sessionId ?? input.fallbackSessionId);
   // Pi titles a session by its latest session_info on any branch; an empty name clears it.
   const title =
@@ -707,7 +709,7 @@ function parseAgentSessionRecords(
       });
       continue;
     }
-    if (input.source === "claudeAgent") {
+    if (input.source === "claudeAgent" || input.source === "qoder") {
       if (isHiddenClaudeRecord(record)) continue;
       if (record.type !== "user" && record.type !== "assistant") continue;
       const { text, titleText } = claudeVisibleText(record);
@@ -835,9 +837,9 @@ function shouldRetainDecodedRecord(
 ): boolean {
   // Any Pi entry can be a link on the active branch.
   if (source === "pi") return true;
-  if (source === "claudeAgent") {
+  if (source === "claudeAgent" || source === "qoder") {
     if (isHiddenClaudeRecord(record) || (record.type !== "user" && record.type !== "assistant")) {
-      return false;
+      return source === "qoder" && record.type === "session";
     }
     // Same rule as the parser, so Claude Code's own output never takes a history window slot.
     return claudeVisibleText(record).text.length > 0;
@@ -1460,7 +1462,7 @@ export const make = Effect.gen(function* () {
                 if (source !== "pi" && Option.isNone(cwd)) {
                   cwd = Option.fromNullOr(extractDecodedCwd(decoded.value));
                 }
-                if (source === "claudeAgent") {
+                if (source === "claudeAgent" || source === "qoder") {
                   claudeFields = foldClaudeFields(claudeFields, decoded.value);
                 }
                 if (shouldRetainDecodedRecord(source, decoded.value)) {
@@ -1934,7 +1936,7 @@ export const make = Effect.gen(function* () {
     let truncated = false;
     let metadataTruncated = false;
 
-    for (const source of ["claudeAgent", "codex", "pi"] as const) {
+    for (const source of ["claudeAgent", "codex", "pi", "qoder"] as const) {
       const instances: Array<{
         readonly instanceId: ProviderInstanceId;
         readonly config: ProviderInstanceConfig;
@@ -1964,7 +1966,7 @@ export const make = Effect.gen(function* () {
       const homes: Array<{ homePath: string; providerInstanceId: ProviderInstanceId }> = [];
       const seenHomes = new Set<string>();
       for (const { instanceId, config: instance } of instances) {
-        const environmentHome = (name: "CLAUDE_CONFIG_DIR" | "CODEX_HOME") => {
+        const environmentHome = (name: "CLAUDE_CONFIG_DIR" | "CODEX_HOME" | "QODER_HOME") => {
           const configured = instance.environment?.findLast(
             (variable) => variable.name === name,
           )?.value;
@@ -1972,7 +1974,13 @@ export const make = Effect.gen(function* () {
         };
 
         let homePath: string;
-        if (source === "pi") {
+        if (source === "qoder") {
+          const qoderHome = environmentHome("QODER_HOME");
+          homePath =
+            typeof qoderHome === "string" && qoderHome.trim().length > 0
+              ? path.join(expandHomePath(qoderHome.trim(), homeDir), "sessions")
+              : path.join(homeDir, ".qoder", "sessions");
+        } else if (source === "pi") {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment,
             hostEnvironment,

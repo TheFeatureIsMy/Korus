@@ -57,6 +57,10 @@ export type T3McpToolSummaryAction =
   | "environment-update"
   | "theme-read"
   | "theme-set"
+  | "memory-search"
+  | "memory-read"
+  | "memory-save"
+  | "memory-delete"
   | "mcp-server-list"
   | "mcp-server-update"
   | "mcp-server-remove"
@@ -442,6 +446,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   ),
   t3_theme_read: tool(["Read", "Reading", "Read", "themes"], "theme-read"),
   t3_theme_set: tool(["Set", "Setting", "Set", "the theme"], "theme-set"),
+  t3_memory_search: tool(["Search", "Searching", "Searched", "memory"], "memory-search"),
+  t3_memory_read: tool(["Read", "Reading", "Read", "memory"], "memory-read"),
+  t3_memory_save: tool(["Save", "Saving", "Saved", "memory"], "memory-save"),
+  t3_memory_delete: tool(["Delete", "Deleting", "Deleted", "memory"], "memory-delete"),
   t3_mcp_servers_read: tool(["List", "Listing", "Listed", "MCP servers"], "mcp-server-list"),
   t3_mcp_server_update: tool(
     ["Set up", "Setting up", "Set up", "an MCP server"],

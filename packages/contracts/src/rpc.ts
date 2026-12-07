@@ -248,7 +248,39 @@ import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
+  GuestShareAuditEntry,
+  GuestSharePolicyRecord,
+  GuestShareRevokeInput,
+  GuestShareRevokeResult,
 } from "./guestShare.ts";
+import {
+  CentralSkill,
+  CentralSkillDeleteInput,
+  CentralSkillUpsertInput,
+  ToolSyncApplyInput,
+  ToolSyncApplyResult,
+  ToolSyncError,
+  ToolSyncPreviewResult,
+} from "./toolSync.ts";
+import {
+  GroupThread,
+  GroupThreadCreateInput,
+  GroupThreadDeleteInput,
+  GroupThreadError,
+  GroupThreadGetInput,
+  GroupThreadSendInput,
+  GroupThreadSendResult,
+  GroupThreadSubscribeEvent,
+} from "./groupThread.ts";
+import {
+  PrivacyError,
+  PrivacyOpenInput,
+  PrivacyOpenResult,
+  PrivacySealInput,
+  PrivacySealResult,
+  PrivacySetRelayE2eeInput,
+  PrivacyStatus,
+} from "./privacy.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
   PullRequestActionInput,
@@ -439,6 +471,23 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import {
+  GatewayConfigPatch,
+  GatewayError,
+  GatewayStartOAuthInput,
+  GatewayStartOAuthResult,
+  GatewayStatus,
+} from "./gateway.ts";
+import {
+  MemoryDeleteInput,
+  MemoryEntry,
+  MemoryError,
+  MemoryListInput,
+  MemorySearchInput,
+  MemorySearchResult,
+  MemoryStatus,
+  MemoryUpsertInput,
+} from "./memory.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -701,6 +750,9 @@ export const WS_METHODS = {
   secretsAnswerRequest: "secrets.answerRequest",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
+  guestShareRevoke: "guestShare.revoke",
+  guestShareListPolicies: "guestShare.listPolicies",
+  guestShareListAudit: "guestShare.listAudit",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -787,6 +839,35 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+
+  gatewayGetStatus: "gateway.getStatus",
+  gatewayUpdateConfig: "gateway.updateConfig",
+  gatewayRestart: "gateway.restart",
+  gatewayStop: "gateway.stop",
+  gatewayStartOAuth: "gateway.startOAuth",
+
+  memoryGetStatus: "memory.getStatus",
+  memoryList: "memory.list",
+  memorySearch: "memory.search",
+  memoryUpsert: "memory.upsert",
+  memoryDelete: "memory.delete",
+  memoryRegisterCodebaseMemory: "memory.registerCodebaseMemory",
+  toolsSyncPreview: "tools.syncPreview",
+  toolsSyncApply: "tools.syncApply",
+  toolsSkillsListCentral: "tools.skillsListCentral",
+  toolsSkillsUpsertCentral: "tools.skillsUpsertCentral",
+  toolsSkillsDeleteCentral: "tools.skillsDeleteCentral",
+  groupThreadsList: "groupThreads.list",
+  groupThreadsGet: "groupThreads.get",
+  groupThreadsCreate: "groupThreads.create",
+  groupThreadsSend: "groupThreads.send",
+  groupThreadsDelete: "groupThreads.delete",
+  groupThreadsSubscribe: "groupThreads.subscribe",
+  privacyGetStatus: "privacy.getStatus",
+  privacySetRelayE2ee: "privacy.setRelayE2ee",
+  privacyRotateKey: "privacy.rotateKey",
+  privacySeal: "privacy.seal",
+  privacyOpen: "privacy.open",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -1171,6 +1252,169 @@ const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource
   payload: Schema.Struct({ source: SecretReference }),
   success: SecretSourceCheckResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsGatewayGetStatusRpc = Rpc.make(WS_METHODS.gatewayGetStatus, {
+  payload: Schema.Struct({}),
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayUpdateConfigRpc = Rpc.make(WS_METHODS.gatewayUpdateConfig, {
+  payload: GatewayConfigPatch,
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayRestartRpc = Rpc.make(WS_METHODS.gatewayRestart, {
+  payload: Schema.Struct({}),
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayStopRpc = Rpc.make(WS_METHODS.gatewayStop, {
+  payload: Schema.Struct({}),
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayStartOAuthRpc = Rpc.make(WS_METHODS.gatewayStartOAuth, {
+  payload: GatewayStartOAuthInput,
+  success: GatewayStartOAuthResult,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryGetStatusRpc = Rpc.make(WS_METHODS.memoryGetStatus, {
+  payload: Schema.Struct({}),
+  success: MemoryStatus,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryListRpc = Rpc.make(WS_METHODS.memoryList, {
+  payload: MemoryListInput,
+  success: Schema.Struct({ entries: Schema.Array(MemoryEntry) }),
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemorySearchRpc = Rpc.make(WS_METHODS.memorySearch, {
+  payload: MemorySearchInput,
+  success: Schema.Struct({ results: Schema.Array(MemorySearchResult) }),
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryUpsertRpc = Rpc.make(WS_METHODS.memoryUpsert, {
+  payload: MemoryUpsertInput,
+  success: MemoryEntry,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryDeleteRpc = Rpc.make(WS_METHODS.memoryDelete, {
+  payload: MemoryDeleteInput,
+  success: Schema.Struct({ deleted: Schema.Boolean }),
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryRegisterCodebaseMemoryRpc = Rpc.make(WS_METHODS.memoryRegisterCodebaseMemory, {
+  payload: Schema.Struct({}),
+  success: MemoryStatus,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsSyncPreviewRpc = Rpc.make(WS_METHODS.toolsSyncPreview, {
+  payload: Schema.Struct({}),
+  success: ToolSyncPreviewResult,
+  error: Schema.Union([ToolSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsSyncApplyRpc = Rpc.make(WS_METHODS.toolsSyncApply, {
+  payload: ToolSyncApplyInput,
+  success: ToolSyncApplyResult,
+  error: Schema.Union([ToolSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsSkillsListCentralRpc = Rpc.make(WS_METHODS.toolsSkillsListCentral, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ skills: Schema.Array(CentralSkill) }),
+  error: Schema.Union([ToolSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsSkillsUpsertCentralRpc = Rpc.make(WS_METHODS.toolsSkillsUpsertCentral, {
+  payload: CentralSkillUpsertInput,
+  success: CentralSkill,
+  error: Schema.Union([ToolSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsToolsSkillsDeleteCentralRpc = Rpc.make(WS_METHODS.toolsSkillsDeleteCentral, {
+  payload: CentralSkillDeleteInput,
+  success: Schema.Struct({ deleted: Schema.Boolean }),
+  error: Schema.Union([ToolSyncError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsListRpc = Rpc.make(WS_METHODS.groupThreadsList, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ groups: Schema.Array(GroupThread) }),
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsGetRpc = Rpc.make(WS_METHODS.groupThreadsGet, {
+  payload: GroupThreadGetInput,
+  success: GroupThread,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsCreateRpc = Rpc.make(WS_METHODS.groupThreadsCreate, {
+  payload: GroupThreadCreateInput,
+  success: GroupThread,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsSendRpc = Rpc.make(WS_METHODS.groupThreadsSend, {
+  payload: GroupThreadSendInput,
+  success: GroupThreadSendResult,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsDeleteRpc = Rpc.make(WS_METHODS.groupThreadsDelete, {
+  payload: GroupThreadDeleteInput,
+  success: Schema.Struct({ deleted: Schema.Boolean }),
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsSubscribeRpc = Rpc.make(WS_METHODS.groupThreadsSubscribe, {
+  payload: Schema.Struct({}),
+  success: GroupThreadSubscribeEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
+});
+
+const WsPrivacyGetStatusRpc = Rpc.make(WS_METHODS.privacyGetStatus, {
+  payload: Schema.Struct({}),
+  success: PrivacyStatus,
+  error: Schema.Union([PrivacyError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivacySetRelayE2eeRpc = Rpc.make(WS_METHODS.privacySetRelayE2ee, {
+  payload: PrivacySetRelayE2eeInput,
+  success: PrivacyStatus,
+  error: Schema.Union([PrivacyError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivacyRotateKeyRpc = Rpc.make(WS_METHODS.privacyRotateKey, {
+  payload: Schema.Struct({}),
+  success: PrivacyStatus,
+  error: Schema.Union([PrivacyError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivacySealRpc = Rpc.make(WS_METHODS.privacySeal, {
+  payload: PrivacySealInput,
+  success: PrivacySealResult,
+  error: Schema.Union([PrivacyError, EnvironmentAuthorizationError]),
+});
+
+const WsPrivacyOpenRpc = Rpc.make(WS_METHODS.privacyOpen, {
+  payload: PrivacyOpenInput,
+  success: PrivacyOpenResult,
+  error: Schema.Union([PrivacyError, EnvironmentAuthorizationError]),
 });
 
 const WsServerSearchAcpRegistryRpc = Rpc.make(WS_METHODS.serverSearchAcpRegistry, {
@@ -2637,6 +2881,24 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
 });
 
+const WsGuestShareRevokeRpc = Rpc.make(WS_METHODS.guestShareRevoke, {
+  payload: GuestShareRevokeInput,
+  success: GuestShareRevokeResult,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsGuestShareListPoliciesRpc = Rpc.make(WS_METHODS.guestShareListPolicies, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(GuestSharePolicyRecord),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsGuestShareListAuditRpc = Rpc.make(WS_METHODS.guestShareListAudit, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(GuestShareAuditEntry),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -2700,6 +2962,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsIssueTrackersConnectRpc,
   WsIssueTrackersBindProjectRpc,
   WsGuestShareCreateRpc,
+  WsGuestShareRevokeRpc,
+  WsGuestShareListPoliciesRpc,
+  WsGuestShareListAuditRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
@@ -2959,4 +3224,31 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsGatewayGetStatusRpc,
+  WsGatewayUpdateConfigRpc,
+  WsGatewayRestartRpc,
+  WsGatewayStopRpc,
+  WsGatewayStartOAuthRpc,
+  WsMemoryGetStatusRpc,
+  WsMemoryListRpc,
+  WsMemorySearchRpc,
+  WsMemoryUpsertRpc,
+  WsMemoryDeleteRpc,
+  WsMemoryRegisterCodebaseMemoryRpc,
+  WsToolsSyncPreviewRpc,
+  WsToolsSyncApplyRpc,
+  WsToolsSkillsListCentralRpc,
+  WsToolsSkillsUpsertCentralRpc,
+  WsToolsSkillsDeleteCentralRpc,
+  WsGroupThreadsListRpc,
+  WsGroupThreadsGetRpc,
+  WsGroupThreadsCreateRpc,
+  WsGroupThreadsSendRpc,
+  WsGroupThreadsDeleteRpc,
+  WsGroupThreadsSubscribeRpc,
+  WsPrivacyGetStatusRpc,
+  WsPrivacySetRelayE2eeRpc,
+  WsPrivacyRotateKeyRpc,
+  WsPrivacySealRpc,
+  WsPrivacyOpenRpc,
 ).middleware(RpcScopeAuthorization);

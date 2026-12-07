@@ -4,10 +4,16 @@ import {
   CommandId,
   GUEST_SHARE_TTL_MS,
   GuestMessageId,
+  type GuestShareAuditAction,
+  GuestShareAuditEntry,
+  GuestShareCapabilityPolicy,
   GuestShareCreateError,
   type GuestShareCreateInput,
   type GuestShareCreateResult,
   GuestShareId,
+  GuestSharePolicyRecord,
+  type GuestShareRevokeInput,
+  type GuestShareRevokeResult,
   type GuestRedeemRequest,
   type GuestStreamEvent,
   type GuestSubmitRequest,
@@ -20,6 +26,8 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";
@@ -69,6 +77,16 @@ import {
   matchesImageSignature,
   repliesShowImage,
 } from "./guestAttachments.ts";
+
+const PolicyListSchema = Schema.fromJsonString(Schema.Array(GuestSharePolicyRecord));
+const decodePolicyList = Schema.decodeEffect(PolicyListSchema);
+const encodePolicyList = Schema.encodeEffect(PolicyListSchema);
+
+const AuditListSchema = Schema.fromJsonString(Schema.Array(GuestShareAuditEntry));
+const decodeAuditList = Schema.decodeEffect(AuditListSchema);
+const encodeAuditList = Schema.encodeEffect(AuditListSchema);
+
+const decodeDefaultCapabilityPolicy = Schema.decodeEffect(GuestShareCapabilityPolicy);
 
 const SIGNING_SECRET_NAME = "guest-share-signing-key";
 const SHARE_ID_BYTES = 16;
@@ -202,6 +220,12 @@ export class GuestShareService extends Context.Service<
       session: string,
       path: string,
     ) => Effect.Effect<{ readonly path: string; readonly mimeType: string }, GuestShareAccessError>;
+    /** Emergency Kill Switch: revokes active guest share policies and closes their shares. */
+    readonly revoke: (input: GuestShareRevokeInput) => Effect.Effect<GuestShareRevokeResult>;
+    /** Lists recorded capability sandbox policies across guest shares (newest first). */
+    readonly listPolicies: Effect.Effect<ReadonlyArray<GuestSharePolicyRecord>>;
+    /** Lists security & execution audit entries across guest shares (newest first). */
+    readonly listAudit: Effect.Effect<ReadonlyArray<GuestShareAuditEntry>>;
   }
 >()("t3/guest/GuestShareService") {}
 
@@ -240,12 +264,68 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const managedEndpoint = yield* CloudManagedEndpointRuntime;
-  const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+  const { attachmentsDir, stateDir } = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const analytics = yield* AnalyticsService.AnalyticsService;
   const documents = yield* DocumentText.DocumentText;
   const signer = yield* PayloadSigner.make(SIGNING_SECRET_NAME);
+
+  const policyStorePath = path.join(stateDir, "guest-share-policies.json");
+  const initialPolicies = yield* fileSystem.readFileString(policyStorePath).pipe(
+    Effect.flatMap(decodePolicyList),
+    Effect.orElseSucceed(() => [] as ReadonlyArray<GuestSharePolicyRecord>),
+  );
+  const policyMapRef = yield* Ref.make<ReadonlyMap<string, GuestSharePolicyRecord>>(
+    new Map(initialPolicies.map((record) => [record.shareId, record])),
+  );
+
+  const persistPolicies = Effect.fn("GuestShareService.persistPolicies")(function* (
+    map: ReadonlyMap<string, GuestSharePolicyRecord>,
+  ) {
+    const encoded = yield* encodePolicyList([...map.values()]).pipe(
+      Effect.orElseSucceed(() => "[]"),
+    );
+    yield* fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(Effect.ignore);
+    yield* fileSystem.writeFileString(policyStorePath, encoded).pipe(Effect.ignore);
+  });
+
+  const getPolicyRecord = (shareId: GuestShareId) =>
+    Ref.get(policyMapRef).pipe(Effect.map((map) => map.get(shareId) ?? null));
+
+  const auditStorePath = path.join(stateDir, "guest-share-audit.json");
+  const initialAudit = yield* fileSystem.readFileString(auditStorePath).pipe(
+    Effect.flatMap(decodeAuditList),
+    Effect.orElseSucceed(() => [] as ReadonlyArray<GuestShareAuditEntry>),
+  );
+  const auditRef = yield* Ref.make<ReadonlyArray<GuestShareAuditEntry>>(initialAudit);
+
+  const recordAudit = Effect.fn("GuestShareService.recordAudit")(function* (input: {
+    readonly shareId: GuestShareId;
+    readonly threadId: ThreadId;
+    readonly action: GuestShareAuditAction;
+    readonly executionMode: GuestShareCapabilityPolicy["executionMode"];
+    readonly actor: string;
+    readonly detail: string;
+  }) {
+    const id = yield* random.uuidV4();
+    const now = yield* DateTime.now;
+    const entry: GuestShareAuditEntry = {
+      id: `audit-${id.slice(0, 12)}`,
+      shareId: input.shareId,
+      threadId: input.threadId,
+      action: input.action,
+      executionMode: input.executionMode,
+      actor: input.actor,
+      detail: input.detail,
+      createdAt: DateTime.formatIso(now),
+    };
+    const next = yield* Ref.updateAndGet(auditRef, (prev) => [entry, ...prev].slice(0, 500));
+    const encoded = yield* encodeAuditList(next).pipe(Effect.orElseSucceed(() => "[]"));
+    yield* fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(Effect.ignore);
+    yield* fileSystem.writeFileString(auditStorePath, encoded).pipe(Effect.ignore);
+  });
   /** A truncated HMAC keeps invite links short. 128 bits is still far beyond guessing range. */
   const inviteSignature = (shareId: string) =>
     signer.sign(`guest-invite:${shareId}`).pipe(
@@ -338,10 +418,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(() => inactive));
     const share = thread.guestShare;
     const now = yield* DateTime.now;
+    const policyRecord = share ? yield* getPolicyRecord(share.id) : null;
     if (
       !(yield* sharingEnabled) ||
       !share ||
       share.id !== claims.value.shareId ||
+      policyRecord?.revoked === true ||
       thread.archivedAt !== null ||
       thread.deletedAt !== null ||
       DateTime.toEpochMillis(now) >= Date.parse(share.expiresAt) ||
@@ -380,6 +462,77 @@ const make = Effect.gen(function* () {
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
       return yield* new GuestShareCreateError({ reason: "changed" });
     }
+    const defaultPolicy = yield* decodeDefaultCapabilityPolicy({}).pipe(Effect.orDie);
+    const activePolicy = input.policy ?? defaultPolicy;
+    const createdAtIso = DateTime.formatIso(now);
+    const nextMap = yield* Ref.modify(policyMapRef, (prev) => {
+      const updated = new Map(prev);
+      for (const [existingId, existing] of updated.entries()) {
+        if (existing.threadId === input.threadId && !existing.revoked) {
+          updated.set(existingId, { ...existing, revoked: true });
+        }
+      }
+      updated.set(shareId, {
+        shareId,
+        threadId: input.threadId,
+        createdAt: createdAtIso,
+        policy: activePolicy,
+        turnsUsed: 0,
+        revoked: false,
+      });
+      return [updated, updated] as const;
+    });
+    yield* persistPolicies(nextMap);
+
+    yield* recordAudit({
+      shareId,
+      threadId: input.threadId,
+      action: "share_created",
+      executionMode: activePolicy.executionMode,
+      actor: "host",
+      detail: `Created guest share (mode=${activePolicy.executionMode}, maxTurns=${activePolicy.maxTurns}, approval=${String(activePolicy.requireHostApproval)})`,
+    });
+
+    if (activePolicy.requireHostApproval || activePolicy.executionMode === "read_only_chat") {
+      yield* orchestrator
+        .dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: yield* commandId("enforce-runtime"),
+          threadId: input.threadId,
+          runtimeMode: "approval-required",
+        })
+        .pipe(Effect.ignore);
+    }
+
+    if (activePolicy.allowedTools.length > 0) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.orElseSucceed(() => undefined),
+      );
+      if (settings !== undefined) {
+        const allowSet = new Set(activePolicy.allowedTools);
+        const mcpServers: Record<string, boolean> = {};
+        for (const name of Object.keys(settings.mcpServers)) {
+          mcpServers[name] = allowSet.has(name);
+        }
+        yield* orchestrator
+          .dispatch({
+            type: "thread.tool-overrides.set",
+            commandId: yield* commandId("enforce-tools"),
+            threadId: input.threadId,
+            toolOverrides: { mcpServers },
+          })
+          .pipe(Effect.ignore);
+      }
+      yield* recordAudit({
+        shareId,
+        threadId: input.threadId,
+        action: "policy_enforced",
+        executionMode: activePolicy.executionMode,
+        actor: "host:sandbox",
+        detail: `Restricted MCP tools to [${activePolicy.allowedTools.join(", ")}]`,
+      });
+    }
+
     const credential = yield* signInvite(shareId);
     return { url: `https://${host}/guest#${credential}`, share: thread.guestShare };
   });
@@ -395,6 +548,15 @@ const make = Effect.gen(function* () {
     });
     // Guests have no client connection, so their events carry no surface.
     yield* analytics.record("feature.used", { feature: "guest_share.join" });
+    const policyRecord = yield* getPolicyRecord(share.id);
+    yield* recordAudit({
+      shareId: share.id,
+      threadId: thread.id,
+      action: "guest_redeemed",
+      executionMode: policyRecord?.policy.executionMode ?? "read_only_chat",
+      actor: `guest:${request.name}`,
+      detail: `Guest "${request.name}" joined thread share`,
+    });
     const token = yield* signSession({ kind: "session", threadId: thread.id, shareId: share.id });
     return { token, shareId: share.id };
   });
@@ -481,6 +643,18 @@ const make = Effect.gen(function* () {
     if (request.text === "" && uploads.length === 0) {
       return yield* new GuestShareAccessError({ reason: "empty" });
     }
+    const policyRecord = yield* getPolicyRecord(share.id);
+    if (policyRecord !== null && policyRecord.turnsUsed >= policyRecord.policy.maxTurns) {
+      yield* recordAudit({
+        shareId: share.id,
+        threadId: thread.id,
+        action: "message_blocked",
+        executionMode: policyRecord.policy.executionMode,
+        actor: `guest:${share.guestName ?? "unknown"}`,
+        detail: `Blocked guest message after reaching maxTurns=${policyRecord.policy.maxTurns}`,
+      });
+      return yield* new GuestShareAccessError({ reason: "rejected" });
+    }
     const attachments = yield* storeUploads(thread.id, uploads);
     yield* dispatchGuestCommand({
       type: "thread.guest-message.submit",
@@ -491,6 +665,24 @@ const make = Effect.gen(function* () {
       text: request.text,
       ...(attachments.length === 0 ? {} : { attachments }),
     }).pipe(Effect.onError(() => removeStored(attachments)));
+    const nextMap = yield* Ref.modify(policyMapRef, (prev) => {
+      const existing = prev.get(share.id);
+      if (!existing) return [null, prev] as const;
+      const updated = new Map(prev);
+      updated.set(share.id, { ...existing, turnsUsed: existing.turnsUsed + 1 });
+      return [updated, updated] as const;
+    });
+    if (nextMap !== null) {
+      yield* persistPolicies(nextMap);
+    }
+    yield* recordAudit({
+      shareId: share.id,
+      threadId: thread.id,
+      action: "message_submitted",
+      executionMode: policyRecord?.policy.executionMode ?? "read_only_chat",
+      actor: `guest:${share.guestName ?? "unknown"}`,
+      detail: `Submitted guest turn ${(policyRecord?.turnsUsed ?? 0) + 1}${policyRecord ? `/${policyRecord.policy.maxTurns}` : ""}`,
+    });
     yield* analytics.record("feature.used", {
       feature: "guest_message.submit",
       variant: attachments.length === 0 ? "text_only" : "with_files",
@@ -825,6 +1017,82 @@ const make = Effect.gen(function* () {
     return { path, mimeType };
   });
 
+  const revoke = Effect.fn("GuestShareService.revoke")(function* (input: GuestShareRevokeInput) {
+    const { nextMap, revokedCount, threadIds, revokedRecords } = yield* Ref.modify(
+      policyMapRef,
+      (prev) => {
+        const updated = new Map(prev);
+        const targets = new Set<ThreadId>();
+        const revoked: Array<GuestSharePolicyRecord> = [];
+        let count = 0;
+        const matchesAll = input.shareId === undefined && input.threadId === undefined;
+        for (const [shareId, record] of updated.entries()) {
+          const matchesShare = input.shareId !== undefined && record.shareId === input.shareId;
+          const matchesThread = input.threadId !== undefined && record.threadId === input.threadId;
+          if (matchesAll || matchesShare || matchesThread) {
+            if (!record.revoked) {
+              const nextRec = { ...record, revoked: true };
+              updated.set(shareId, nextRec);
+              revoked.push(nextRec);
+              count += 1;
+              targets.add(record.threadId);
+            }
+          }
+        }
+        if (input.threadId !== undefined) {
+          targets.add(input.threadId);
+        }
+        return [
+          {
+            nextMap: count > 0 ? updated : null,
+            revokedCount: count,
+            threadIds: [...targets],
+            revokedRecords: revoked,
+          },
+          updated,
+        ] as const;
+      },
+    );
+    if (nextMap !== null) {
+      yield* persistPolicies(nextMap);
+    }
+    for (const record of revokedRecords) {
+      yield* recordAudit({
+        shareId: record.shareId,
+        threadId: record.threadId,
+        action: "share_revoked",
+        executionMode: record.policy.executionMode,
+        actor: "host:kill-switch",
+        detail: "Guest share revoked immediately via Kill Switch",
+      });
+    }
+    yield* Effect.forEach(threadIds, (threadId) =>
+      Effect.gen(function* () {
+        yield* orchestrator
+          .dispatch({
+            type: "thread.guest-share.close",
+            commandId: yield* commandId("revoke"),
+            threadId,
+          })
+          .pipe(Effect.ignore);
+      }),
+    );
+    return { revokedCount };
+  });
+
+  const listPolicies: Effect.Effect<ReadonlyArray<GuestSharePolicyRecord>> = Ref.get(
+    policyMapRef,
+  ).pipe(
+    Effect.map((map) =>
+      [...map.values()].toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    ),
+    Effect.withSpan("GuestShareService.listPolicies"),
+  );
+
+  const listAudit: Effect.Effect<ReadonlyArray<GuestShareAuditEntry>> = Ref.get(auditRef).pipe(
+    Effect.withSpan("GuestShareService.listAudit"),
+  );
+
   return GuestShareService.of({
     create,
     redeem,
@@ -837,6 +1105,9 @@ const make = Effect.gen(function* () {
     commandOutput,
     attachment,
     media,
+    revoke,
+    listPolicies,
+    listAudit,
   });
 });
 

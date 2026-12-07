@@ -5,6 +5,7 @@ import { usePaneRole } from "../../components/ui/Pane";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { AppText } from "../../components/ui/AppText";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { AnimatedLegendList } from "@legendapp/list/reanimated";
@@ -15,6 +16,7 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -28,6 +30,7 @@ import {
 } from "react";
 import {
   Platform,
+  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -147,6 +150,7 @@ interface HomeScreenProps {
   readonly onProjectChange: (projectKey: string | null) => void;
   readonly onAddConnection: () => void;
   readonly onOpenSettings: () => void;
+  readonly onOpenGroups?: () => void;
   readonly onStartNewTask: () => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
@@ -833,6 +837,23 @@ export function HomeScreen(props: HomeScreenProps) {
 
   const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
 
+  const attentionThreads = useMemo(() => {
+    if (hasSearchQuery) return [];
+    return props.threads
+      .filter((thread) => !thread.archivedAt)
+      .filter((thread) => {
+        if (
+          props.selectedEnvironmentId !== null &&
+          thread.environmentId !== props.selectedEnvironmentId
+        ) {
+          return false;
+        }
+        const status = resolveThreadListStatus(thread);
+        return status === "approval" || status === "input" || status === "request";
+      })
+      .slice(0, 4);
+  }, [hasSearchQuery, props.selectedEnvironmentId, props.threads]);
+
   const v2ListHeader = (
     <>
       {listHeader}
@@ -856,6 +877,46 @@ export function HomeScreen(props: HomeScreenProps) {
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
         />
+      ) : null}
+      {props.onOpenGroups ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={props.onOpenGroups}
+          className="mx-3 mb-2 flex-row items-center justify-between rounded-2xl border border-border bg-card px-3.5 py-2.5"
+        >
+          <View className="flex-row items-center gap-2">
+            <AppText className="text-sm font-medium text-foreground">{gt`Agent Groups`}</AppText>
+            <AppText className="text-xs text-foreground-muted">{gt`@mention rooms`}</AppText>
+          </View>
+          <AppText className="text-xs font-medium text-primary">{gt`Open`}</AppText>
+        </Pressable>
+      ) : null}
+      {attentionThreads.length > 0 ? (
+        <View className="mx-3 mb-2 rounded-2xl border border-warning/30 bg-warning/10 p-3">
+          <AppText className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-warning">
+            {gt`Needs Attention`} ({attentionThreads.length})
+          </AppText>
+          <View className="gap-1.5">
+            {attentionThreads.map((thread) => {
+              const status = resolveThreadListStatus(thread);
+              const badge =
+                status === "approval" ? gt`Approval` : status === "input" ? gt`Input` : gt`Guest`;
+              return (
+                <Pressable
+                  key={scopedThreadKey(thread.environmentId, thread.id)}
+                  accessibilityRole="button"
+                  onPress={() => props.onSelectThread(thread)}
+                  className="flex-row items-center justify-between gap-2 rounded-xl bg-grouped-card px-3 py-2"
+                >
+                  <AppText numberOfLines={1} className="flex-1 text-sm font-medium text-foreground">
+                    {thread.title}
+                  </AppText>
+                  <AppText className="text-xs font-semibold text-warning">{badge}</AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
       ) : null}
     </>
   );

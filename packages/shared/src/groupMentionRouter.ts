@@ -1,0 +1,67 @@
+export interface GroupMentionTarget {
+  readonly handle: string;
+}
+
+const MENTION_REGEX = /(?:^|[\s(])@([a-z0-9][a-z0-9_-]*)/gi;
+
+/**
+ * Extracts explicit `@handle` mentions from a group message and resolves which participant handles
+ * should execute next, respecting peer-mention policy and the `maxAutoTurns` hop budget.
+ */
+export function resolveGroupMentionTargets(input: {
+  readonly text: string;
+  readonly senderKind: "user" | "agent" | "system";
+  readonly senderHandle: string;
+  readonly hopDepth: number;
+  readonly maxAutoTurns: number;
+  readonly allowPeerMentions: boolean;
+  readonly participants: ReadonlyArray<GroupMentionTarget>;
+}): ReadonlyArray<string> {
+  if (input.participants.length === 0) return [];
+  if (input.senderKind === "system") return [];
+
+  if (input.senderKind === "agent") {
+    if (!input.allowPeerMentions) return [];
+    if (input.hopDepth >= input.maxAutoTurns) return [];
+  }
+
+  const validHandles = new Map(
+    input.participants.map((p) => [p.handle.toLowerCase(), p.handle] as const),
+  );
+  const resolved: Array<string> = [];
+  const seen = new Set<string>();
+  const senderLower = input.senderHandle.toLowerCase();
+
+  let match: RegExpExecArray | null;
+  MENTION_REGEX.lastIndex = 0;
+  while ((match = MENTION_REGEX.exec(input.text)) !== null) {
+    const token = (match[1] ?? "").toLowerCase();
+    if (!token) continue;
+    if (token === "all" || token === "everyone") {
+      for (const participant of input.participants) {
+        const lower = participant.handle.toLowerCase();
+        if (input.senderKind === "agent" && lower === senderLower) continue;
+        if (!seen.has(participant.handle)) {
+          seen.add(participant.handle);
+          resolved.push(participant.handle);
+        }
+      }
+      continue;
+    }
+    const canonical = validHandles.get(token);
+    if (!canonical) continue;
+    if (input.senderKind === "agent" && token === senderLower) continue;
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      resolved.push(canonical);
+    }
+  }
+
+  // User messages with no explicit @mention route to the lead (first) participant cleanly.
+  if (resolved.length === 0 && input.senderKind === "user") {
+    const first = input.participants[0];
+    if (first) resolved.push(first.handle);
+  }
+
+  return resolved;
+}

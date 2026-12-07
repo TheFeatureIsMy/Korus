@@ -5,8 +5,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contracts";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import type {
+  EnvironmentId,
+  GuestShareExecutionMode,
+  ThreadGuestShare,
+  ThreadId,
+} from "@t3tools/contracts";
+import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";
 import { Platform, ScrollView, Share, View } from "react-native";
@@ -22,6 +27,7 @@ import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useDeadlinePassed } from "../../lib/clock";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -71,7 +77,17 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
   const createGuestShare = useAtomCommand(serverEnvironment.createGuestShare, {
     reportFailure: false,
   });
+  const revokeGuestShare = useAtomCommand(serverEnvironment.revokeGuestShare, {
+    reportFailure: false,
+  });
+  const auditQuery = useEnvironmentQuery(
+    serverEnvironment.guestShareAudit({ environmentId, input: {} }),
+  );
+  const threadAuditEntries = (auditQuery.data ?? []).filter((entry) => entry.threadId === threadId);
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const [executionMode, setExecutionMode] = useState<GuestShareExecutionMode>("read_only_chat");
+  const [maxTurns, setMaxTurns] = useState(5);
+  const [revoking, setRevoking] = useState(false);
   const [copiedAtMs, setCopiedAtMs] = useState<number | null>(null);
   const copyFeedbackEnded = useDeadlinePassed(
     copiedAtMs === null ? null : copiedAtMs + COPY_FEEDBACK_DURATION_MS,
@@ -88,7 +104,18 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
       return;
     }
     setState({ status: "creating" });
-    const result = await createGuestShare({ environmentId, input: { threadId } });
+    const result = await createGuestShare({
+      environmentId,
+      input: {
+        threadId,
+        policy: {
+          executionMode,
+          maxTurns,
+          requireHostApproval: true,
+          allowedTools: [],
+        },
+      },
+    });
     if (result._tag === "Success") {
       setState({ status: "created", url: result.value.url, share: result.value.share });
       return;
@@ -172,6 +199,22 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
                 onPress={() => share(createdLink.url)}
               />
             </View>
+            {threadAuditEntries.length > 0 ? (
+              <View className="gap-1 border-t border-border pt-2">
+                <Text className="text-xs font-medium text-foreground">
+                  <T>Recent audit log</T>
+                </Text>
+                {threadAuditEntries.slice(0, 4).map((entry) => (
+                  <Text
+                    key={entry.id}
+                    numberOfLines={1}
+                    className="text-[11px] text-foreground-muted"
+                  >
+                    [{entry.action}] {entry.actor}: {entry.detail}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
           </View>
         </>
       ) : (
@@ -218,6 +261,77 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
               </Text>
             ) : null}
           </View>
+          <View className="gap-2 rounded-2xl border border-border bg-card p-3.5">
+            <Text className="text-xs font-medium text-foreground">
+              <T>Sandbox policy</T>
+            </Text>
+            <View className="flex-row gap-2">
+              <View className="flex-1">
+                <Button
+                  label={gt`Read-only`}
+                  tone={executionMode === "read_only_chat" ? "primary" : "secondary"}
+                  fullWidth
+                  onPress={() => setExecutionMode("read_only_chat")}
+                />
+              </View>
+              <View className="flex-1">
+                <Button
+                  label={gt`Worktree`}
+                  tone={executionMode === "sandbox_worktree" ? "primary" : "secondary"}
+                  fullWidth
+                  onPress={() => setExecutionMode("sandbox_worktree")}
+                />
+              </View>
+            </View>
+            <View className="flex-row items-center justify-between pt-1">
+              <Text className="text-xs text-foreground-secondary">
+                <T>
+                  Max turns: <Var>{maxTurns}</Var>
+                </T>
+              </Text>
+              <View className="flex-row gap-2">
+                {([3, 5, 10] as const).map((count) => (
+                  <Button
+                    key={count}
+                    label={String(count)}
+                    tone={maxTurns === count ? "primary" : "secondary"}
+                    onPress={() => setMaxTurns(count)}
+                  />
+                ))}
+              </View>
+            </View>
+            {threadAuditEntries.length > 0 ? (
+              <View className="gap-1 border-t border-border pt-2">
+                <Text className="text-xs font-medium text-foreground">
+                  <T>Recent audit log</T>
+                </Text>
+                {threadAuditEntries.slice(0, 4).map((entry) => (
+                  <Text
+                    key={entry.id}
+                    numberOfLines={1}
+                    className="text-[11px] text-foreground-muted"
+                  >
+                    [{entry.action}] {entry.actor}: {entry.detail}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+          </View>
+          {activeShare !== null ? (
+            <Button
+              label={revoking ? gt`Revoking…` : gt`Kill switch (revoke now)`}
+              tone="danger"
+              fullWidth
+              loading={revoking}
+              disabled={!canCreate || creating || revoking}
+              onPress={async () => {
+                setRevoking(true);
+                await revokeGuestShare({ environmentId, input: { threadId } });
+                setRevoking(false);
+                close();
+              }}
+            />
+          ) : null}
           <Button
             label={
               creating

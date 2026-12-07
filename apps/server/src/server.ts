@@ -150,6 +150,11 @@ import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegi
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
+import * as GatewaySidecarService from "./gateway/GatewaySidecarService.ts";
+import * as MemoryService from "./memory/MemoryService.ts";
+import * as ToolConfigSyncService from "./mcp/ToolConfigSyncService.ts";
+import * as GroupTurnCoordinator from "./orchestration-v2/GroupTurnCoordinator.ts";
+import * as PrivacyService from "./security/PrivacyService.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
@@ -757,6 +762,7 @@ const layerServerRestart = Layer.effect(
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   AgentAwarenessRelay.layer,
+  GroupTurnCoordinator.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
@@ -898,6 +904,14 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 
 const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
+  Layer.provideMerge(GatewaySidecarService.layer),
+  Layer.provideMerge(MemoryService.layer),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      ToolConfigSyncService.layer,
+      PrivacyService.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+    ),
+  ),
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
   Layer.provideMerge(ThreadViewers.layer),

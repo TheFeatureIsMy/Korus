@@ -4,10 +4,16 @@ import { useAuth } from "@clerk/react";
 import { Link } from "@tanstack/react-router";
 import {
   AgentFeedbackMode,
+  AuthSettingsWriteScope,
   DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
+  type EnvironmentId,
   MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 
 import { hasCloudPublicConfig } from "~/cloud/publicConfig";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -48,6 +54,7 @@ export function LabsSettingsPanel() {
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
+        <RelayE2eeRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
@@ -471,6 +478,63 @@ function AgentFeedbackRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+function RelayE2eeRow() {
+  const { environment } = useSettingsScope();
+  if (environment === null) return null;
+  return (
+    <RelayE2eeRowInner key={environment.environmentId} environmentId={environment.environmentId} />
+  );
+}
+
+function RelayE2eeRowInner({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const statusQuery = useEnvironmentQuery(
+    serverEnvironment.privacyStatus({ environmentId, input: {} }),
+  );
+  const setRelayE2ee = useAtomCommand(serverEnvironment.privacySetRelayE2ee);
+  const rotateKey = useAtomCommand(serverEnvironment.privacyRotateKey);
+  const status = statusQuery.data;
+
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting("relay-e2ee")}
+      description={
+        status?.keyFingerprint
+          ? gt`Seal relay titles and alerts with XChaCha20-Poly1305 before leaving this host. Key fingerprint: ${status.keyFingerprint}`
+          : gt`Seal relay titles and alerts with XChaCha20-Poly1305 (HKDF-SHA256) before leaving this host.`
+      }
+      control={
+        <div className="flex items-center gap-2">
+          {status?.keyPresent ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={!canWrite}
+              onClick={() => void rotateKey({ environmentId, input: {} })}
+            >
+              <T>Rotate key</T>
+            </Button>
+          ) : null}
+          <Switch
+            disabled={!canWrite || status === undefined}
+            checked={status?.relayE2eeEnabled === true}
+            onCheckedChange={(checked) => {
+              void setRelayE2ee({
+                environmentId,
+                input: { enabled: Boolean(checked) },
+              });
+            }}
+            aria-label={gt`Zero-knowledge Relay E2EE`}
+          />
+        </div>
       }
     />
   );

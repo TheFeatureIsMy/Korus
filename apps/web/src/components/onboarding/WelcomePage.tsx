@@ -117,6 +117,7 @@ import {
   SetupAgentRow,
   useWelcomeSetup,
 } from "./WelcomeAgentSetup";
+import { XCodeOnboardingShell } from "./XCodeOnboardingShell";
 import { ACPRegistryIcon } from "../Icons";
 import { Button, InlineButton } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -125,7 +126,6 @@ import { QRCodeSvg } from "../ui/qr-code";
 import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
-import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -299,81 +299,82 @@ export function WelcomePage({
     void projectImport.runImport(selected);
   };
 
+  const onboardingStep: "agents" | "projects" | "ready" =
+    agentReady && (scanRequested || selected.length > 0)
+      ? "ready"
+      : agentReady
+        ? "projects"
+        : "agents";
+
   return (
     <SidebarInset
       {...workspaceAreaProps("home", 1, gt`Welcome`)}
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-        {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
-        {isElectron ? <WorkspacePageHeader electron /> : null}
-        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
-            <AgentsSection
-              environmentId={environmentId}
-              label={label}
-              isPrimary={isPrimary}
-              setupInstanceId={setupInstanceId}
-              onImportSourceEnabled={() => scans[0]?.refresh()}
-            />
-            {projectsOpen ? (
-              <div id={`projects:${environmentId}`}>
-                {scanRequested ? (
-                  <ProjectsSection
-                    environmentId={environmentId}
-                    scan={scans[0]}
-                    projectImport={projectImport}
-                    isImporting={isImporting}
-                    initiallyReviewing={reviewProjects}
-                  />
-                ) : (
-                  <FindProjectsSection
-                    environmentId={environmentId}
-                    disabled={isImporting}
-                    onFind={() => setScanRequested(true)}
-                  />
-                )}
-              </div>
-            ) : null}
-            {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              {projectsOpen ? (
-                <span />
-              ) : (
-                <span className="text-sm text-muted-foreground/60">
-                  {gt`Projects · after your first agent is ready`}
-                </span>
-              )}
-              <div className="flex items-center gap-3">
-                {agentReady ? null : (
-                  <InlineButton tone="muted" disabled={isImporting} onClick={start}>
-                    <T>Start without an agent</T>
-                  </InlineButton>
-                )}
-                <Button disabled={!agentReady || isImporting} onClick={start}>
-                  {isImporting
-                    ? selected.length > 0
-                      ? gt`Importing…`
-                      : gt`Starting…`
-                    : newCount > 0
-                      ? gt`${plural(
-                          { count: newCount },
-                          {
-                            one: part`Import ${{ count: newCount }} project and start`,
-                            other: part`Import ${{ count: newCount }} projects and start`,
-                          },
-                        )}`
-                      : selected.length > 0
-                        ? gt`Import threads and start`
-                        : gt({ context: "verb, finishes setup" })`Start`}
-                </Button>
-              </div>
-            </div>
-            <TelemetryNotice environmentId={environmentId} />
+      <XCodeOnboardingShell isElectron={isElectron} currentStep={onboardingStep}>
+        <AgentsSection
+          environmentId={environmentId}
+          label={label}
+          isPrimary={isPrimary}
+          setupInstanceId={setupInstanceId}
+          onImportSourceEnabled={() => scans[0]?.refresh()}
+        />
+        {projectsOpen ? (
+          <div id={`projects:${environmentId}`}>
+            {scanRequested ? (
+              <ProjectsSection
+                environmentId={environmentId}
+                scan={scans[0]}
+                projectImport={projectImport}
+                isImporting={isImporting}
+                initiallyReviewing={reviewProjects}
+              />
+            ) : (
+              <FindProjectsSection
+                environmentId={environmentId}
+                disabled={isImporting}
+                onFind={() => setScanRequested(true)}
+              />
+            )}
+          </div>
+        ) : null}
+        {projectsOpen && showPhone ? <PhoneSection environmentId={environmentId} /> : null}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          {projectsOpen ? (
+            <span />
+          ) : (
+            <span className="text-sm text-muted-foreground/60">
+              {gt`Projects · after your first agent is ready`}
+            </span>
+          )}
+          <div className="flex items-center gap-3">
+            {agentReady ? null : (
+              <InlineButton tone="muted" disabled={isImporting} onClick={start}>
+                <T>Start without an agent</T>
+              </InlineButton>
+            )}
+            <Button disabled={!agentReady || isImporting} onClick={start}>
+              {isImporting
+                ? selected.length > 0
+                  ? gt`Importing…`
+                  : gt`Starting…`
+                : newCount > 0
+                  ? gt`${plural(
+                      { count: newCount },
+                      {
+                        one: part`Import ${{ count: newCount }} project and start`,
+                        other: part`Import ${{ count: newCount }} projects and start`,
+                      },
+                    )}`
+                  : selected.length > 0
+                    ? gt`Import threads and start`
+                    : gt({ context: "verb, finishes setup" })`Start`}
+            </Button>
           </div>
         </div>
-      </div>
+        <TelemetryNotice environmentId={environmentId} />
+      </XCodeOnboardingShell>
     </SidebarInset>
   );
 }
@@ -2084,6 +2085,7 @@ const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
   claudeAgent: "Claude Code",
   codex: "Codex",
   pi: "Pi",
+  qoder: "Qoder",
 };
 // The scan reads only agents that are turned on, so name only those.
 function useImportSourcesLabel(environmentId: EnvironmentId) {

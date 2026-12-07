@@ -80,3 +80,8 @@ export * from "./agentFeedback.ts";
 export * from "./secretReference.ts";
 export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
+export * from "./gateway.ts";
+export * from "./memory.ts";
+export * from "./toolSync.ts";
+export * from "./groupThread.ts";
+export * from "./privacy.ts";
