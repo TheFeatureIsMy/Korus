@@ -43,13 +43,40 @@ it.effect("manages E2EE key initialization, seal/open roundtrip, and key rotatio
     const rotated = yield* privacy.rotateKey;
     assert.notStrictEqual(rotated.keyFingerprint, enabled.keyFingerprint);
 
-    const failAfterRotate = yield* Effect.flip(
+    // Envelopes sealed prior to key rotation remain decryptable using archived keys.
+    const openedAfterRotate = yield* privacy.open({
+      contextPath: "relay/awareness",
+      envelope: sealed.envelope,
+      aad: "env-1",
+    });
+    assert.strictEqual(openedAfterRotate.plaintext, "Secret thread title");
+
+    // Newly sealed envelopes use the rotated key fingerprint.
+    const sealedWithNewKey = yield* privacy.seal({
+      contextPath: "relay/awareness",
+      plaintext: "Rotated secret",
+      aad: "env-1",
+    });
+    assert.strictEqual(sealedWithNewKey.keyFingerprint, rotated.keyFingerprint);
+    assert.strictEqual(
+      (
+        yield* privacy.open({
+          contextPath: "relay/awareness",
+          envelope: sealedWithNewKey.envelope,
+          aad: "env-1",
+        })
+      ).plaintext,
+      "Rotated secret",
+    );
+
+    // Mismatched AAD or contextPath still fails authentication.
+    const failWrongAad = yield* Effect.flip(
       privacy.open({
         contextPath: "relay/awareness",
         envelope: sealed.envelope,
-        aad: "env-1",
+        aad: "env-2",
       }),
     );
-    assert.include(failAfterRotate.message, "decrypt");
+    assert.include(failWrongAad.message, "decrypt");
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

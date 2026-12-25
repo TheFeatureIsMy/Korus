@@ -18,9 +18,9 @@ import {
 } from "../../state/environments";
 import { useWorkflowEnvironmentIds, useWorkflowsStarting } from "./useWorkflowEnvironmentIds";
 import { Button } from "../ui/button";
+import { PillNav } from "../reactbits/PillNav";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SidebarInset, useSidebar } from "../ui/sidebar";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -270,7 +270,7 @@ export function WorkflowsPage() {
                 <SelectTrigger
                   size="sm"
                   className="w-auto max-w-72"
-                  aria-label={gt({ context: "a T3 Code server to pick" })`Environment`}
+                  aria-label={gt({ context: "a Korus server to pick" })`Environment`}
                 >
                   <SelectValue>
                     {away ??
@@ -296,23 +296,24 @@ export function WorkflowsPage() {
               <div ref={setFileActions} className="flex shrink-0 items-center gap-2" />
             )}
             {environmentId === null || editing ? null : (
-              <ToggleGroup
-                aria-label={gt`How to show workflows`}
+              <PillNav
+                ariaLabel={gt`How to show workflows`}
                 size="sm"
-                value={[queue ? "queue" : "all"]}
-                onValueChange={(next) => {
-                  if (next[0] === "queue" || next[0] === "all") switchView(next[0]);
+                value={queue ? "queue" : "all"}
+                onChange={(next) => {
+                  if (next === "queue" || next === "all") switchView(next);
                 }}
-              >
-                <Toggle value="queue">
-                  <T context="workflow runs that wait on the user, worked through one by one">
-                    Needs you
-                  </T>
-                </Toggle>
-                <Toggle value="all">
-                  <T context="every workflow run">All runs</T>
-                </Toggle>
-              </ToggleGroup>
+                items={[
+                  {
+                    value: "queue",
+                    label: gt({ context: "workflow runs that wait on the user, worked through one by one" })`Needs you`,
+                  },
+                  {
+                    value: "all",
+                    label: gt({ context: "every workflow run" })`All runs`,
+                  },
+                ]}
+              />
             )}
             {environmentId === null || editing ? null : (
               <Button

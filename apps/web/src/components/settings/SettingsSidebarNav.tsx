@@ -2,10 +2,12 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import {
   ArchiveIcon,
@@ -22,9 +24,11 @@ import {
   InfoIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
+  NetworkIcon,
   PanelsTopLeftIcon,
   KeyboardIcon,
   KeyRoundIcon,
+  LayersIcon,
   MicIcon,
   PaletteIcon,
   SearchIcon,
@@ -39,7 +43,9 @@ import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import { observeResize } from "../../lib/observeResize";
 import { cn } from "../../lib/utils";
+import "../reactbits/reactbits.css";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { PickerRowContent } from "../ui/picker-row-content";
@@ -70,6 +76,7 @@ import {
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -107,6 +114,8 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
+  "/settings/account-pool": LayersIcon,
+  "/settings/gateway": NetworkIcon,
   "/settings/tools": PlugIcon,
   "/settings/memory": BrainIcon,
   "/settings/threads": MessagesSquareIcon,
@@ -126,6 +135,8 @@ const SETTINGS_SECTION_ICONS: Readonly<
 
 // Detail pages without a nav entry highlight the page that links to them.
 const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
+  "/settings/account-pool": "/settings/providers",
+  "/settings/gateway": "/settings/providers",
   "/settings/diagnostics": "/settings/maintenance",
   "/settings/open-source-licenses": "/settings/about",
 };
@@ -147,7 +158,27 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
+  const environmentId = usePrimaryEnvironmentId();
+  const providersByEnvironment = useEnvironmentProviders();
+  const seatCount =
+    environmentId === null
+      ? 0
+      : (providersByEnvironment.get(environmentId) ?? []).filter(
+          (provider) => provider.driver !== "replay",
+        ).length;
+  const navBadge = (to: SettingsPath): ReactNode => {
+    if (to === "/settings/providers" && seatCount > 0) {
+      return (
+        <span className="ml-auto shrink-0 rounded-full bg-muted px-1.5 text-2xs text-muted-foreground tabular-nums group-data-[collapsible=icon]:hidden max-md:sr-only">
+          {seatCount}
+        </span>
+      );
+    }
+    return null;
+  };
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const navGroupsContainerRef = useRef<HTMLDivElement>(null);
+  const activeBarRef = useRef<HTMLSpanElement>(null);
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
@@ -212,6 +243,32 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   useEffect(() => {
     if (compactSearchOpen) searchInputRef.current?.focus();
   }, [compactSearchOpen]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the active settings nav item to glide the vertical indicator bar
+  useLayoutEffect(() => {
+    const container = navGroupsContainerRef.current;
+    const bar = activeBarRef.current;
+    if (!container || !bar || isSearching) return;
+
+    const sync = () => {
+      const activeEl =
+        container.querySelector<HTMLElement>('[data-settings-section][aria-current="page"]') ??
+        container.querySelector<HTMLElement>(`[data-settings-section="${CSS.escape(activePath)}"]`);
+      if (!activeEl) {
+        bar.style.opacity = "0";
+        return;
+      }
+      const containerRect = container.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      const top = activeRect.top - containerRect.top;
+      bar.style.transform = `translateY(${top}px)`;
+      bar.style.height = `${activeRect.height}px`;
+      bar.style.opacity = "1";
+    };
+
+    sync();
+    return observeResize(container, sync);
+  }, [activePath, isSearching]);
 
   const handleSectionClick = (to: SettingsPath) => {
     void navigate({
@@ -416,7 +473,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </SidebarMenuItem>
                   </SidebarMenu>
                 )}
-                <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
+                <div
+                  ref={navGroupsContainerRef}
+                  onKeyDown={handleSettingsSectionKeyDown}
+                  className="relative flex flex-col gap-4"
+                >
+                  <span
+                    ref={activeBarRef}
+                    aria-hidden="true"
+                    className="rb-settings-nav-bar pointer-events-none absolute inset-x-0 top-0 z-0 rounded-lg bg-primary/10 opacity-0 ring-1 ring-primary/15 before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary"
+                  />
                   {navGroups.map((group, index) => (
                     <div
                       key={group.heading}
@@ -456,6 +522,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                   >
                                     {m(SETTINGS_NAV_LABELS[to])}
                                   </span>
+                                  {navBadge(to)}
                                 </SidebarMenuButton>
                               </SidebarMenuItem>
                             );

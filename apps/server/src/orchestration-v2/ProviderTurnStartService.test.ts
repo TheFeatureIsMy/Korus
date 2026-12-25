@@ -20,6 +20,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
   ProjectId,
   WORKSPACE_MISSING_ERROR_CODE,
   missingWorkspaceMessage,
@@ -527,6 +528,7 @@ function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
+  readonly usageLimitResume?: boolean;
   readonly steeringRestart?: boolean;
   readonly nativeGoals?: boolean;
   readonly canForkWhileSourceRunning?: boolean;
@@ -957,6 +959,51 @@ function makeLocalCommandHarness(input: {
       messages: [
         { ...message, id: originalMessageId, text: "Original request" },
         ...projection.messages,
+      ],
+    };
+  }
+  if (input.usageLimitResume) {
+    const sourceRunId = RunId.make("stopped-run");
+    const sourceRootNodeId = NodeId.make("stopped-usage-limit-root");
+    projection = {
+      ...projection,
+      runs: [
+        {
+          ...run,
+          id: sourceRunId,
+          manualContinuationOfRunId: undefined,
+          rootNodeId: sourceRootNodeId,
+          status: "failed",
+          ordinal: 1,
+          completedAt: now,
+        },
+        ...projection.runs,
+      ],
+      turnItems: [
+        ...projection.turnItems,
+        {
+          id: TurnItemId.make("stopped-usage-limit-error"),
+          threadId,
+          runId: sourceRunId,
+          nodeId: sourceRootNodeId,
+          providerThreadId: oldProviderThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          type: "error",
+          status: "failed",
+          title: "Usage limit reached",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          failure: {
+            class: "usage_limit",
+            message: "Plan limit reached",
+            code: "usageLimitExceeded",
+            retryable: null,
+          },
+        },
       ],
     };
   }
@@ -1671,7 +1718,7 @@ effectIt.effect(
           failure: {
             class: "unknown",
             message:
-              "T3 Code could not start this turn. Send the message again; if it keeps failing, check the server logs.",
+              "Korus could not start this turn. Send the message again; if it keeps failing, check the server logs.",
           },
         },
       ]);
@@ -2251,6 +2298,22 @@ effectIt.effect("refuses unsupported resume instead of manufacturing a user prom
         }),
       ]),
     );
+  }),
+);
+
+effectIt.effect("starts a fresh prompted turn for usage-limit recovery without native resume", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue where you left off.",
+      manualContinuation: true,
+      nativeResumeUnsupported: true,
+      usageLimitResume: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("Continue where you left off.");
+    expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
+    expect(harness.settledRuns).not.toEqual(["failed"]);
   }),
 );
 

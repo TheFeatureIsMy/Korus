@@ -122,16 +122,23 @@ export function registerMistralVibeAcpExtensions(context: AcpAdapterV2ExtensionC
 }
 
 export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
+  const errorMessage = isAcpRequestError(cause) ? cause.errorMessage : "";
+  const draining = /\b(?:instance is draining|http 423|status 423)\b/iu.test(errorMessage);
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause)
       ? {
-          message: cause.errorMessage,
+          message: draining
+            ? "Qoder's inference instance is restarting (HTTP 423). Retry in a moment."
+            : cause.errorMessage,
           code: String(cause.code),
           class:
-            agentId === "mistral-vibe" && cause.code === MISTRAL_VIBE_RATE_LIMITED
+            draining
+              ? ("transport_error" as const)
+              : agentId === "mistral-vibe" && cause.code === MISTRAL_VIBE_RATE_LIMITED
               ? ("usage_limit" as const)
               : ("provider_error" as const),
+          ...(draining ? { retryable: true } : {}),
         }
       : { class: "provider_error" as const }),
   });

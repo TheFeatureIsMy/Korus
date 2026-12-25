@@ -90,7 +90,12 @@ import {
   AntigravityProbeIncompatibility,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
-import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
+import {
+  makeAntigravityAccountProbe,
+  makeAntigravityDesktopProbe,
+  makeAntigravityQuotaApiProbe,
+  makeAntigravityUsageProbe,
+} from "../antigravityUsageLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
@@ -467,7 +472,11 @@ export const AntigravityDriver: ProviderDriver<
       cachedStatus?.instanceId === instanceId &&
       cachedStatus.driver === DRIVER &&
       cachedStatus.auth.type === auth.authMethod
-        ? { version: cachedStatus.version, slashCommands: cachedStatus.slashCommands }
+        ? {
+            version: cachedStatus.version,
+            slashCommands: cachedStatus.slashCommands,
+            models: cachedStatus.models,
+          }
         : undefined;
     for (const directory of [
       directories.runtimeTemp,
@@ -642,13 +651,19 @@ export const AntigravityDriver: ProviderDriver<
             : cause,
         ),
       );
+      // Go binaries (antigravity-acp) read SSL_CERT_FILE rather than NODE_EXTRA_CA_CERTS.
+      const extraCaCert = baseEnv.NODE_EXTRA_CA_CERTS?.trim() || baseEnv.AGY_CA_CERT?.trim();
+      const spawnBaseEnv =
+        !baseEnv.SSL_CERT_FILE && extraCaCert
+          ? { ...baseEnv, SSL_CERT_FILE: extraCaCert }
+          : baseEnv;
       return {
         executable,
         spawn: buildAntigravityAcpSpawnInput({
           installation: executable,
           profile,
           cwd,
-          baseEnv,
+          baseEnv: spawnBaseEnv,
           auth,
         }),
       };
@@ -676,7 +691,7 @@ export const AntigravityDriver: ProviderDriver<
         return new ProviderSetupError({
           instanceId,
           operation: "runtime",
-          detail: `Antigravity ${version} only serves allowlisted editors, not T3 Code. ${action} to ${OPEN_MODEL_ACCESS_RELEASE.join(".")} or newer, then retry.`,
+          detail: `Antigravity ${version} only serves allowlisted editors, not Korus. ${action} to ${OPEN_MODEL_ACCESS_RELEASE.join(".")} or newer, then retry.`,
         });
       }
     });
@@ -854,18 +869,40 @@ export const AntigravityDriver: ProviderDriver<
         Effect.ignore,
         Effect.forkScoped,
       );
+      const outputLines: string[] = [];
       const output = yield* child.stdout.pipe(
         Stream.decodeText(),
         Stream.splitLines,
         Stream.map((line) => line.trim()),
-        Stream.runForEach((line) =>
-          line.startsWith("https://accounts.google.com/")
-            ? input.onAuthorizationUrl(line)
-            : Effect.void,
-        ),
+        Stream.runForEach((line) => {
+          if (line.startsWith("https://accounts.google.com/")) {
+            return input.onAuthorizationUrl(line);
+          }
+          if (
+            line.length > 0 &&
+            !line.startsWith("Open this link in a browser") &&
+            !line.startsWith("Then paste the authorization code")
+          ) {
+            if (outputLines.length < 20) outputLines.push(line);
+          }
+          return Effect.void;
+        }),
         Effect.forkScoped,
       );
-      yield* Stream.runDrain(child.stderr).pipe(Effect.ignore, Effect.forkScoped);
+      const stderrLines: string[] = [];
+      const stderrFiber = yield* child.stderr.pipe(
+        Stream.decodeText(),
+        Stream.splitLines,
+        Stream.map((line) => line.trim()),
+        Stream.filter((line) => line.length > 0),
+        Stream.runForEach((line) =>
+          Effect.sync(() => {
+            if (stderrLines.length < 20) stderrLines.push(line);
+          }),
+        ),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
       return {
         submit: (response: string) => Deferred.succeed(code, response).pipe(Effect.asVoid),
         completed: Effect.gen(function* () {
@@ -878,9 +915,21 @@ export const AntigravityDriver: ProviderDriver<
           const exitCode = yield* child.exitCode.pipe(
             Effect.mapError((cause) => failed("Antigravity sign-in stopped unexpectedly.", cause)),
           );
+          yield* Fiber.await(stderrFiber);
           if (Number(exitCode) !== 0) {
+            const detailSummary = [...stderrLines, ...outputLines]
+              .slice(-3)
+              .join(" | ")
+              .slice(0, 320);
+            yield* Effect.logWarning("AntigravityDriver.codeLogin.failed", {
+              instanceId,
+              exitCode: Number(exitCode),
+              detail: detailSummary,
+            });
             return yield* failed(
-              "Antigravity could not finish Google sign-in. Start sign-in again.",
+              detailSummary.length > 0
+                ? `Antigravity could not finish Google sign-in: ${detailSummary}`
+                : "Antigravity could not finish Google sign-in. Start sign-in again.",
             );
           }
         }),
@@ -1044,6 +1093,23 @@ export const AntigravityDriver: ProviderDriver<
       Effect.provideService(Path.Path, path),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
+    const account = yield* makeAntigravityAccountProbe({
+      profileDirectory,
+      environment: processEnvironment,
+      executable: installation.acquire(settings.binaryPath, processEnvironment),
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
+    const quotaApi = yield* makeAntigravityQuotaApiProbe({ profileDirectory }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+    );
+    const desktopProbe = yield* makeAntigravityDesktopProbe();
+    const probeUsage = quotaApi.probe.pipe(
+      Effect.flatMap((limits) => (limits === null ? usage.probe : Effect.succeed(limits))),
+    );
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
@@ -1079,8 +1145,10 @@ export const AntigravityDriver: ProviderDriver<
         ),
       ),
       probe,
-      probeUsage: usage.probe,
+      probeUsage,
       clearUsage: usage.clear,
+      probeAccount: account.probe,
+      probeDesktop: desktopProbe.probe,
       auth: { type: auth.authMethod, label: antigravityAuthLabel(auth.authMethod) },
       ...(rememberedRuntimeModes ? { rememberedRuntimeModes } : {}),
       rememberRuntimeModes: (modes) =>

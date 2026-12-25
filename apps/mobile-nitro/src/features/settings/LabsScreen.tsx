@@ -8,15 +8,22 @@ import {
   isManagedSettingPath,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";
+import { useState } from "react";
 
+import {
+  clearRelayE2eeKeys,
+  getRelayE2eeKeyCount,
+  importRelayE2eeKey,
+} from "../../connection/relayE2eeKeyring.ts";
 import { useMessages } from "../../i18n/messages.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
-import { ChoiceRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
+import { ActionRow, ChoiceRow, FieldRow, Note, SettingsPage, ToggleRow } from "./controls.tsx";
 
 interface LabsEnvironment {
   readonly environmentId: EnvironmentId;
@@ -140,6 +147,9 @@ export function LabsScreen() {
           single={feedback.length === 1}
         />
       ))}
+      {environments.map((entry) => (
+        <RelayE2eeSection key={`e2ee:${entry.environmentId}`} environment={entry} />
+      ))}
       {feedback.length === 0 ? null : (
         <Note key="feedback-note">
           {m(
@@ -149,7 +159,7 @@ export function LabsScreen() {
           )}
         </Note>
       )}
-      {peerLinks.length + fastCheckout.length + feedback.length === 0 ? (
+      {environments.length + peerLinks.length + fastCheckout.length + feedback.length === 0 ? (
         <Note key="empty">{m(msg("Connect an environment to try its betas."))}</Note>
       ) : null}
     </SettingsPage>
@@ -220,6 +230,96 @@ function AgentFeedbackSection(props: {
           }
         />
       ))}
+    </GroupedSection>
+  );
+}
+
+function RelayE2eeSection(props: { readonly environment: LabsEnvironment }) {
+  const { environment } = props;
+  const m = useMessages();
+  const writable = useEnvironmentScope(environment.environmentId, AuthSettingsWriteScope);
+  const statusResult = useAtomValue(
+    serverEnvironment.privacyStatus({ environmentId: environment.environmentId, input: {} }),
+  );
+  const status = AsyncResult.getOrElse(statusResult, () => undefined);
+  const [keyDraft, setKeyDraft] = useState("");
+  const [keyCount, setKeyCount] = useState(() => getRelayE2eeKeyCount(environment.environmentId));
+  const [keyNotice, setKeyNotice] = useState<string | null>(null);
+
+  const handleImportKey = () => {
+    const imported = importRelayE2eeKey(environment.environmentId, keyDraft);
+    if (!imported) {
+      setKeyNotice(m(msg("Invalid key format (expected 32-byte base64url).")));
+      return;
+    }
+    setKeyDraft("");
+    setKeyCount(imported.keyCount);
+    setKeyNotice(
+      m(
+        msg`Saved key fingerprint ${{ fingerprint: imported.fingerprint }} (${{ count: imported.keyCount }} stored).`,
+      ),
+    );
+  };
+
+  return (
+    <GroupedSection
+      title={m(msg`Zero-knowledge Relay E2EE · ${{ label: environment.label }}`)}
+      footer={
+        keyNotice ??
+        (status?.keyFingerprint
+          ? m(
+              msg`Experimental outbound encryption (XChaCha20-Poly1305) · host fingerprint ${{ fingerprint: status.keyFingerprint }} · ${{ count: keyCount }} local key(s)`,
+            )
+          : m(
+              msg`Experimental outbound encryption (XChaCha20-Poly1305, HKDF-SHA256) · ${{ count: keyCount }} local key(s)`,
+            ))
+      }
+    >
+      <ToggleRow
+        title={m(msg("Seal relay payloads"))}
+        value={status?.relayE2eeEnabled === true}
+        disabled={!writable || status === undefined}
+        onChange={(value) =>
+          void runAtomCommand(appAtomRegistry, serverEnvironment.privacySetRelayE2ee, {
+            environmentId: environment.environmentId,
+            input: { enabled: value },
+          })
+        }
+      />
+      <FieldRow
+        placeholder={m(msg("Paste host E2EE master key (base64url)…"))}
+        defaultValue={keyDraft}
+        onChange={setKeyDraft}
+      />
+      <ActionRow
+        icon="key"
+        title={m(msg("Import decryption key"))}
+        disabled={keyDraft.trim().length === 0}
+        onPress={handleImportKey}
+      />
+      {keyCount > 0 ? (
+        <ActionRow
+          icon="trash"
+          title={m(msg("Clear saved decryption keys"))}
+          onPress={() => {
+            clearRelayE2eeKeys(environment.environmentId);
+            setKeyCount(0);
+            setKeyNotice(m(msg("Cleared local decryption keys for this environment.")));
+          }}
+        />
+      ) : null}
+      {status?.keyPresent && writable ? (
+        <ActionRow
+          icon="arrow.triangle.2.circlepath"
+          title={m(msg("Rotate E2EE key"))}
+          onPress={() =>
+            void runAtomCommand(appAtomRegistry, serverEnvironment.privacyRotateKey, {
+              environmentId: environment.environmentId,
+              input: {},
+            })
+          }
+        />
+      ) : null}
     </GroupedSection>
   );
 }

@@ -188,6 +188,55 @@ describe("thread execution presentation", () => {
     expect(deriveResumableRunId(projection, null)).toBe(resumes ? stopped.id : null);
   });
 
+  it("offers usage-limit recovery without native resume after a delivered turn", () => {
+    const providerThreadId = ProviderThreadId.make("limited-acp-thread");
+    const sessionId = ProviderSessionId.make("limited-acp-session");
+    const attemptId = RunAttemptId.make("limited-acp-attempt");
+    const failed = {
+      ...run("limited-acp", 1, "failed"),
+      providerThreadId,
+      rootNodeId: NodeId.make("limited-acp-root"),
+      completedAt: now,
+    };
+    const projection = {
+      ...v2Projection,
+      runs: [failed],
+      attempts: [{ id: attemptId, runId: failed.id, attemptOrdinal: 1, reason: "initial" }],
+      providerTurns: [{ runAttemptId: attemptId }],
+      providerThreads: [{ id: providerThreadId, providerSessionId: sessionId }],
+      providerSessions: [
+        { id: sessionId, capabilities: { turns: { supportsNativeResume: false } } },
+      ],
+      turnItems: [
+        {
+          id: TurnItemId.make("limited-acp-error"),
+          threadId: failed.threadId,
+          runId: failed.id,
+          nodeId: failed.rootNodeId,
+          providerThreadId,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          type: "error",
+          status: "failed",
+          title: "Usage limit reached",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          failure: {
+            class: "usage_limit",
+            message: "Plan limit reached",
+            code: "usageLimitExceeded",
+            retryable: null,
+          },
+        },
+      ],
+    } as unknown as typeof v2Projection;
+
+    expect(deriveResumableRunId(projection, deriveThreadRuntime(projection))).toBe(failed.id);
+  });
+
   it("keeps a subscription limit visible while later messages stay queued", () => {
     const failed = {
       ...run("limited", 1, "failed"),

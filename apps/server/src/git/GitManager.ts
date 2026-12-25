@@ -4431,6 +4431,7 @@ export const make = Effect.gen(function* () {
           {
             ...(onWorktreeClaimed ? { progress: { onWorktreeClaimed } } : {}),
             ...(yield* readWorktreeCreationSettings),
+            skipWorktreeInclude: pullRequestWithRemoteInfo.isCrossRepository === true,
             submodules: yield* projectSettingsFor(input).pipe(
               Effect.map(({ settings }) => settings.worktreeSubmodules),
               Effect.orElseSucceed(() => null),

@@ -557,6 +557,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarInboxTriageEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled
+      ? [gt`Inbox triage mode`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -569,6 +572,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
       ? [gt`Resume after usage limits`]
+      : []),
+    ...(settings.autoFailoverLimitedThreads !==
+    DEFAULT_UNIFIED_SETTINGS.autoFailoverLimitedThreads
+      ? [gt`Failover to another account on usage limits`]
       : []),
     ...(settings.snoozeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads
       ? [gt`Snooze until limits reset`]
@@ -754,10 +761,12 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarInboxTriageEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
+      autoFailoverLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoFailoverLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       snoozePresets: DEFAULT_UNIFIED_SETTINGS.snoozePresets,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
@@ -990,6 +999,7 @@ export function GeneralSettingsPanel() {
                 onClick={() =>
                   updateSettings({
                     sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarInboxTriageEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled,
                   })
                 }
               />
@@ -1002,6 +1012,37 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("inbox-triage")}
+          description={
+            <T>
+              Show Settle and Snooze actions on sidebar thread rows instead of keeping only Archive
+              and the More menu.
+            </T>
+          }
+          resetAction={
+            settings.sidebarInboxTriageEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset inbox triage mode to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarInboxTriageEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarInboxTriageEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarInboxTriageEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Inbox triage mode`}
             />
           }
         />
@@ -2062,6 +2103,22 @@ export function ThreadsSettingsPanel() {
         />
         <SettingsRow
           serverScoped
+          {...setting("auto-failover-limited-threads")}
+          description={gt`Automatically move usage-limited threads to another healthy account or fallback model.`}
+          settingKeys={["autoFailoverLimitedThreads"]}
+          control={
+            <ScopedSwitch
+              settingKeys={["autoFailoverLimitedThreads"]}
+              checked={settings.autoFailoverLimitedThreads}
+              onCheckedChange={(checked) =>
+                updateSettings({ autoFailoverLimitedThreads: Boolean(checked) })
+              }
+              aria-label={gt`Failover to another account on usage limits`}
+            />
+          }
+        />
+        <SettingsRow
+          serverScoped
           {...setting("snooze-limited-threads")}
           description={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
           settingKeys={["snoozeLimitedThreads"]}
@@ -2545,11 +2602,12 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
+        {PRIVACY_POLICY_URL === null ? null : (
         <SettingsRow
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+              ? gt`How we handle your data, including the pseudonymous product usage data Korus collects.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={
@@ -2562,9 +2620,10 @@ export function AboutSettingsPanel() {
             </Button>
           }
         />
+        )}
         <SettingsRow
           {...setting("open-source-licenses")}
-          description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}
+          description={gt`Notices for dependencies, assets, and optional tools used by Korus.`}
           control={
             <Button
               render={<Link to="/settings/open-source-licenses" />}

@@ -27,6 +27,7 @@ import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
@@ -66,7 +67,11 @@ interface ThreadBinding {
   readonly groupId: GroupId;
   readonly participantHandle: string;
   readonly activeHopDepth: number;
+  readonly pendingDispatches: number;
 }
+
+const MAX_GROUP_MESSAGES = 200;
+const MAX_PROCESSED_MESSAGE_IDS = 10_000;
 
 const GroupThreadJson = Schema.fromJsonString(GroupThread);
 const decodeGroupThreadJson = Schema.decodeEffect(GroupThreadJson);
@@ -136,11 +141,13 @@ export const make = Effect.gen(function* () {
         groupId: group.groupId,
         participantHandle: participant.handle,
         activeHopDepth: 0,
+        pendingDispatches: 0,
       });
     }
   }
   const bindingsRef = yield* Ref.make<ReadonlyMap<string, ThreadBinding>>(initialBindings);
   const processedMessageIdsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
+  const writeLock = yield* Semaphore.make(1);
   const updatesPubSub = yield* PubSub.unbounded<GroupThreadSubscribeEvent>();
 
   const persistGroup = Effect.fn("GroupTurnCoordinator.persistGroup")(function* (
@@ -182,10 +189,12 @@ export const make = Effect.gen(function* () {
       if (!target) continue;
       yield* Ref.update(bindingsRef, (prev) => {
         const updated = new Map(prev);
+        const existing = updated.get(target.threadId);
         updated.set(target.threadId, {
           groupId: group.groupId,
           participantHandle: target.handle,
           activeHopDepth: nextHopDepth,
+          pendingDispatches: (existing?.pendingDispatches ?? 0) + 1,
         });
         return updated;
       });
@@ -205,6 +214,18 @@ export const make = Effect.gen(function* () {
           creationSource: "server",
         })
         .pipe(
+          Effect.onError(() =>
+            Ref.update(bindingsRef, (prev) => {
+              const current = prev.get(target.threadId);
+              if (!current || current.pendingDispatches <= 0) return prev;
+              const updated = new Map(prev);
+              updated.set(target.threadId, {
+                ...current,
+                pendingDispatches: current.pendingDispatches - 1,
+              });
+              return updated;
+            }),
+          ),
           Effect.mapError(
             (cause) =>
               new GroupThreadError({
@@ -226,13 +247,16 @@ export const make = Effect.gen(function* () {
     const text = event.payload.text.trim();
     if (text.length === 0) return;
 
+    const initialBinding = (yield* Ref.get(bindingsRef)).get(event.threadId);
+    if (!initialBinding || initialBinding.pendingDispatches <= 0) return;
+
     const alreadyProcessed = yield* Ref.modify(processedMessageIdsRef, (prev) => {
       if (prev.has(event.payload.id)) {
         return [true, prev] as const;
       }
       const next = new Set(prev);
       next.add(event.payload.id);
-      if (next.size > 1000) {
+      if (next.size > MAX_PROCESSED_MESSAGE_IDS) {
         const oldest = next.values().next().value;
         if (oldest !== undefined) next.delete(oldest);
       }
@@ -240,57 +264,100 @@ export const make = Effect.gen(function* () {
     });
     if (alreadyProcessed) return;
 
-    const binding = (yield* Ref.get(bindingsRef)).get(event.threadId);
-    if (!binding) return;
-
-    const group = (yield* Ref.get(groupsRef)).get(binding.groupId);
-    if (!group) return;
-
-    const participant = group.participants.find((p) => p.handle === binding.participantHandle);
-    if (!participant) return;
-
-    const hopDepth = Math.max(1, binding.activeHopDepth);
-    const peerTargets = resolveGroupMentionTargets({
-      text,
-      senderKind: "agent",
-      senderHandle: participant.handle,
-      hopDepth,
-      maxAutoTurns: group.maxAutoTurns,
-      allowPeerMentions: group.allowPeerMentions,
-      participants: group.participants,
+    const binding = yield* Ref.modify(bindingsRef, (prev) => {
+      const current = prev.get(event.threadId);
+      if (!current || current.pendingDispatches <= 0) {
+        return [undefined, prev] as const;
+      }
+      const next = new Map(prev);
+      next.set(event.threadId, {
+        ...current,
+        pendingDispatches: current.pendingDispatches - 1,
+      });
+      return [current, next] as const;
     });
+    if (!binding) return;
 
     const nowIso = DateTime.formatIso(yield* DateTime.now);
     const msgId = `msg-${yield* random.uuidV4()}`;
-    const replyMessage: GroupMessage = {
-      id: msgId,
-      senderKind: "agent",
-      senderHandle: participant.handle,
-      senderLabel: participant.label,
-      text,
-      mentions: peerTargets,
-      hopDepth,
-      createdAt: nowIso,
-    };
-    const updatedGroup: GroupThread = {
-      ...group,
-      messages: [...group.messages, replyMessage],
-      updatedAt: nowIso,
-    };
-    yield* Ref.update(groupsRef, (prev) => {
-      const next = new Map(prev);
-      next.set(updatedGroup.groupId, updatedGroup);
+
+    const restoreFailedIngest = Ref.update(processedMessageIdsRef, (prev) => {
+      if (!prev.has(event.payload.id)) return prev;
+      const next = new Set(prev);
+      next.delete(event.payload.id);
       return next;
-    });
-    yield* persistGroup(updatedGroup).pipe(Effect.ignore);
-    yield* PubSub.publish(updatesPubSub, { type: "updated", group: updatedGroup }).pipe(
-      Effect.ignore,
+    }).pipe(
+      Effect.andThen(
+        Ref.update(bindingsRef, (prev) => {
+          const current = prev.get(event.threadId);
+          if (!current || current.groupId !== binding.groupId) return prev;
+          const next = new Map(prev);
+          next.set(event.threadId, {
+            ...current,
+            pendingDispatches: current.pendingDispatches + 1,
+          });
+          return next;
+        }),
+      ),
     );
 
-    if (peerTargets.length > 0) {
-      yield* dispatchTargets(updatedGroup, replyMessage, peerTargets, hopDepth + 1).pipe(
-        Effect.ignore,
-      );
+    const lockedResult = yield* writeLock.withPermits(1)(
+      Effect.gen(function* () {
+        const group = (yield* Ref.get(groupsRef)).get(binding.groupId);
+        if (!group) return null;
+
+        const participant = group.participants.find((p) => p.handle === binding.participantHandle);
+        if (!participant) return null;
+
+        const hopDepth = Math.max(1, binding.activeHopDepth);
+        const peerTargets = resolveGroupMentionTargets({
+          text,
+          senderKind: "agent",
+          senderHandle: participant.handle,
+          hopDepth,
+          maxAutoTurns: group.maxAutoTurns,
+          allowPeerMentions: group.allowPeerMentions,
+          participants: group.participants,
+        });
+
+        const replyMessage: GroupMessage = {
+          id: msgId,
+          senderKind: "agent",
+          senderHandle: participant.handle,
+          senderLabel: participant.label,
+          text,
+          mentions: peerTargets,
+          hopDepth,
+          createdAt: nowIso,
+        };
+        const updatedGroup: GroupThread = {
+          ...group,
+          messages: [...group.messages, replyMessage].slice(-MAX_GROUP_MESSAGES),
+          updatedAt: nowIso,
+        };
+        yield* persistGroup(updatedGroup);
+        yield* Ref.update(groupsRef, (prev) => {
+          const next = new Map(prev);
+          next.set(updatedGroup.groupId, updatedGroup);
+          return next;
+        });
+        yield* PubSub.publish(updatesPubSub, {
+          type: "messageAdded",
+          groupId: updatedGroup.groupId,
+          message: replyMessage,
+          updatedAt: nowIso,
+        }).pipe(Effect.ignore);
+        return { updatedGroup, replyMessage, peerTargets, hopDepth };
+      }),
+    ).pipe(Effect.tapError(() => restoreFailedIngest));
+
+    if (lockedResult && lockedResult.peerTargets.length > 0) {
+      yield* dispatchTargets(
+        lockedResult.updatedGroup,
+        lockedResult.replyMessage,
+        lockedResult.peerTargets,
+        lockedResult.hopDepth + 1,
+      ).pipe(Effect.ignore);
     }
   });
 
@@ -320,6 +387,8 @@ export const make = Effect.gen(function* () {
     input: GroupThreadCreateInput,
   ) {
     const handleSet = new Set<string>();
+    const existingBindings = yield* Ref.get(bindingsRef);
+    const requestedThreadIds = new Set<string>();
     for (const draft of input.participants) {
       const key = draft.handle.toLowerCase();
       if (handleSet.has(key)) {
@@ -328,6 +397,14 @@ export const make = Effect.gen(function* () {
         });
       }
       handleSet.add(key);
+      if (draft.threadId !== undefined) {
+        if (existingBindings.has(draft.threadId) || requestedThreadIds.has(draft.threadId)) {
+          return yield* new GroupThreadError({
+            detail: `Thread "${draft.threadId}" is already bound to a group participant.`,
+          });
+        }
+        requestedThreadIds.add(draft.threadId);
+      }
     }
 
     const groupUuid = yield* random.uuidV4();
@@ -404,6 +481,7 @@ export const make = Effect.gen(function* () {
           groupId: group.groupId,
           participantHandle: p.handle,
           activeHopDepth: 0,
+          pendingDispatches: 0,
         });
       }
       return next;
@@ -413,55 +491,65 @@ export const make = Effect.gen(function* () {
   });
 
   const send = Effect.fn("GroupTurnCoordinator.send")(function* (input: GroupThreadSendInput) {
-    const group = (yield* Ref.get(groupsRef)).get(input.groupId);
-    if (!group) {
-      return yield* new GroupThreadError({ detail: `Group ${input.groupId} was not found.` });
-    }
-    const senderHandle = input.senderHandle?.trim() || "user";
-    const participantSender =
-      senderHandle === "user"
-        ? undefined
-        : group.participants.find((p) => p.handle === senderHandle);
-    const senderKind = participantSender ? "agent" : "user";
-    const senderLabel = participantSender ? participantSender.label : "You";
-    const hopDepth = participantSender ? 1 : 0;
-
-    const targetHandles = resolveGroupMentionTargets({
-      text: input.text,
-      senderKind,
-      senderHandle,
-      hopDepth,
-      maxAutoTurns: group.maxAutoTurns,
-      allowPeerMentions: group.allowPeerMentions,
-      participants: group.participants,
-    });
-
     const nowIso = DateTime.formatIso(yield* DateTime.now);
     const msgId = `msg-${yield* random.uuidV4()}`;
-    const newMessage: GroupMessage = {
-      id: msgId,
-      senderKind,
-      senderHandle,
-      senderLabel,
-      text: input.text,
-      mentions: targetHandles,
-      hopDepth,
-      createdAt: nowIso,
-    };
-    const updatedGroup: GroupThread = {
-      ...group,
-      messages: [...group.messages, newMessage],
-      updatedAt: nowIso,
-    };
 
-    yield* Ref.update(groupsRef, (prev) => {
-      const next = new Map(prev);
-      next.set(updatedGroup.groupId, updatedGroup);
-      return next;
-    });
-    yield* persistGroup(updatedGroup);
-    yield* PubSub.publish(updatesPubSub, { type: "updated", group: updatedGroup }).pipe(
-      Effect.ignore,
+    const { updatedGroup, newMessage, targetHandles, hopDepth } = yield* writeLock.withPermits(1)(
+      Effect.gen(function* () {
+        const group = (yield* Ref.get(groupsRef)).get(input.groupId);
+        if (!group) {
+          return yield* new GroupThreadError({ detail: `Group ${input.groupId} was not found.` });
+        }
+        const senderHandle = input.senderHandle?.trim() || "user";
+        const participantSender =
+          senderHandle === "user"
+            ? undefined
+            : group.participants.find((p) => p.handle === senderHandle);
+        const senderKind = participantSender ? "agent" : "user";
+        const senderLabel = participantSender ? participantSender.label : "You";
+        const hopDepth = participantSender ? 1 : 0;
+
+        const targetHandles = resolveGroupMentionTargets({
+          text: input.text,
+          senderKind,
+          senderHandle,
+          hopDepth,
+          maxAutoTurns: group.maxAutoTurns,
+          allowPeerMentions: group.allowPeerMentions,
+          participants: group.participants,
+        });
+
+        const newMessage: GroupMessage = {
+          id: msgId,
+          senderKind,
+          senderHandle,
+          senderLabel,
+          text: input.text,
+          mentions: targetHandles,
+          hopDepth,
+          createdAt: nowIso,
+        };
+        const updatedGroup: GroupThread = {
+          ...group,
+          messages: [...group.messages, newMessage].slice(-MAX_GROUP_MESSAGES),
+          updatedAt: nowIso,
+        };
+
+        yield* persistGroup(updatedGroup);
+        yield* Ref.update(groupsRef, (prev) => {
+          const next = new Map(prev);
+          next.set(updatedGroup.groupId, updatedGroup);
+          return next;
+        });
+        yield* PubSub.publish(updatesPubSub, {
+          type: "messageAdded",
+          groupId: updatedGroup.groupId,
+          message: newMessage,
+          updatedAt: nowIso,
+        }).pipe(Effect.ignore);
+
+        return { updatedGroup, newMessage, targetHandles, hopDepth };
+      }),
     );
 
     const dispatchedHandles = yield* dispatchTargets(
@@ -470,34 +558,39 @@ export const make = Effect.gen(function* () {
       targetHandles,
       hopDepth + 1,
     );
+    const latestGroup = (yield* Ref.get(groupsRef)).get(updatedGroup.groupId) ?? updatedGroup;
     return {
-      group: updatedGroup,
+      group: latestGroup,
       dispatchedHandles,
     };
   });
 
   const del = Effect.fn("GroupTurnCoordinator.delete")(function* (input: GroupThreadDeleteInput) {
-    const existing = (yield* Ref.get(groupsRef)).get(input.groupId);
-    if (!existing) return false;
-    yield* Ref.update(groupsRef, (prev) => {
-      const next = new Map(prev);
-      next.delete(input.groupId);
-      return next;
-    });
-    yield* Ref.update(bindingsRef, (prev) => {
-      const next = new Map(prev);
-      for (const p of existing.participants) {
-        if (next.get(p.threadId)?.groupId === input.groupId) {
-          next.delete(p.threadId);
-        }
-      }
-      return next;
-    });
-    yield* fs.remove(path.join(groupsDir, `${input.groupId}.json`)).pipe(Effect.ignore);
-    yield* PubSub.publish(updatesPubSub, { type: "deleted", groupId: input.groupId }).pipe(
-      Effect.ignore,
+    return yield* writeLock.withPermits(1)(
+      Effect.gen(function* () {
+        const existing = (yield* Ref.get(groupsRef)).get(input.groupId);
+        if (!existing) return false;
+        yield* Ref.update(groupsRef, (prev) => {
+          const next = new Map(prev);
+          next.delete(input.groupId);
+          return next;
+        });
+        yield* Ref.update(bindingsRef, (prev) => {
+          const next = new Map(prev);
+          for (const p of existing.participants) {
+            if (next.get(p.threadId)?.groupId === input.groupId) {
+              next.delete(p.threadId);
+            }
+          }
+          return next;
+        });
+        yield* fs.remove(path.join(groupsDir, `${input.groupId}.json`)).pipe(Effect.ignore);
+        yield* PubSub.publish(updatesPubSub, { type: "deleted", groupId: input.groupId }).pipe(
+          Effect.ignore,
+        );
+        return true;
+      }),
     );
-    return true;
   });
 
   const subscribe = Stream.fromPubSub(updatesPubSub);

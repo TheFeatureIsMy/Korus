@@ -65,7 +65,6 @@ import {
   collapseExpandedComposerCursor,
 } from "../../composer-logic";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
@@ -1540,29 +1539,30 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let failure: AtomCommandResult<unknown, unknown> | null = null;
 
-    if (failure === null && isServerThread) {
-      const settingsResult = await persistThreadSettingsForNextTurn({
-        threadId: threadIdForSend,
-        createdAt: messageCreatedAt,
-        ...(localCheckoutBranchMismatch
-          ? { branch: localCheckoutBranchMismatch.currentBranch }
-          : {}),
-        runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
-      });
-      if (settingsResult._tag === "Failure") {
-        failure = settingsResult;
-      }
+    const [settingsResult, turnAttachmentsResult] = await Promise.all([
+      isServerThread
+        ? persistThreadSettingsForNextTurn({
+            threadId: threadIdForSend,
+            createdAt: messageCreatedAt,
+            ...(localCheckoutBranchMismatch
+              ? { branch: localCheckoutBranchMismatch.currentBranch }
+              : {}),
+            runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+          })
+        : Promise.resolve(null),
+      settlePromise(async () => {
+        const turnAttachments = await turnAttachmentsPromise;
+        const liveFileBlockReason = readLiveAttachmentCapabilities().fileBlockReason;
+        if (liveFileBlockReason !== null) {
+          throw new Error(liveFileBlockReason);
+        }
+        return turnAttachments;
+      }),
+    ]);
+    if (settingsResult !== null && settingsResult._tag === "Failure") {
+      failure = settingsResult;
     }
-
-    const turnAttachmentsResult = await settlePromise(async () => {
-      const turnAttachments = await turnAttachmentsPromise;
-      const liveFileBlockReason = readLiveAttachmentCapabilities().fileBlockReason;
-      if (liveFileBlockReason !== null) {
-        throw new Error(liveFileBlockReason);
-      }
-      return turnAttachments;
-    });
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
       failure = turnAttachmentsResult;
     }
@@ -1745,7 +1745,6 @@ export function useComposerSend(input: ComposerSendInput) {
           if (submissionIntent === "background") handleNewThreadInActiveProject();
           else advanceToNextThread?.();
         }
-        void recordPromptSent(environmentId);
       }
     }
 

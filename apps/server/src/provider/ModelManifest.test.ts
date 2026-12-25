@@ -118,11 +118,13 @@ const INVALID_REMOTE_MANIFESTS: ReadonlyArray<ModelManifest.ModelManifestData> =
   }),
 ];
 
-const layerHttpClient = (handler: () => Response) =>
-  Layer.succeed(
+const layerHttpClient = (handler: () => Response) => {
+  process.env.XCODE_MODEL_MANIFEST_URL = "https://manifest.example.test/model-manifest.json";
+  return Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request) => Effect.succeed(HttpClientResponse.fromWeb(request, handler()))),
   );
+};
 
 const layerService = (input: {
   readonly prefix: string;

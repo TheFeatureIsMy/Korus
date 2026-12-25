@@ -336,6 +336,12 @@ interface TerminalOutputDeltaEntry {
   readonly pendingAfter: boolean;
 }
 
+interface TerminalCustomCommand {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly label: string;
+}
+
 interface TerminalSessionState {
   threadId: string;
   terminalId: string;
@@ -372,6 +378,7 @@ interface TerminalSessionState {
   runtimeEnv: Record<string, string> | null;
   /** Inherited variables the shell must not see, such as an instance secret that did not resolve. */
   runtimeUnsetEnv: ReadonlyArray<string>;
+  customCommand: TerminalCustomCommand | null;
   stopOnSettle: boolean;
   startupError: string | null;
 }
@@ -452,12 +459,42 @@ function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): stri
   return withoutExe.length > 0 ? withoutExe : null;
 }
 
+function normalizeCustomCommand(
+  command: string | undefined,
+  args: ReadonlyArray<string> | undefined,
+  platform: NodeJS.Platform,
+): TerminalCustomCommand | null {
+  if (command === undefined) return null;
+  const trimmed = command.trim();
+  if (trimmed.length === 0) return null;
+  return {
+    command: trimmed,
+    args: [...(args ?? [])],
+    label: normalizeChildCommandName(trimmed, platform) ?? trimmed,
+  };
+}
+
+function sameCustomCommand(
+  left: TerminalCustomCommand | null,
+  right: TerminalCustomCommand | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  if (left.command !== right.command || left.args.length !== right.args.length) {
+    return false;
+  }
+  return left.args.every((arg, index) => arg === right.args[index]);
+}
+
 function terminalWireLabel(session: TerminalSessionState): string {
   if (session.hasRunningSubprocess && session.childCommandLabel) {
     const trimmed = session.childCommandLabel.trim();
     if (trimmed.length > 0) {
       return truncateTerminalWireLabel(trimmed);
     }
+  }
+  if (session.customCommand !== null) {
+    return truncateTerminalWireLabel(session.customCommand.label);
   }
   return truncateTerminalWireLabel(getTerminalLabel(session.terminalId));
 }
@@ -589,7 +626,9 @@ function summary(session: TerminalSessionState): TerminalSummary {
     pid: session.pid,
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
-    hasRunningSubprocess: session.hasRunningSubprocess,
+    hasRunningSubprocess:
+      session.hasRunningSubprocess ||
+      (session.customCommand !== null && session.status === "running"),
     label: terminalWireLabel(session),
     updatedAt: session.updatedAt,
   };
@@ -1898,7 +1937,7 @@ function createTerminalSpawnEnv(
     spawnEnv[key] = value;
   }
   // The server inherits its launcher's identity (e.g. Apple_Terminal); shells
-  // and tools inside the integrated terminal should see T3 Code instead.
+  // and tools inside the integrated terminal should see Korus instead.
   spawnEnv.TERM_PROGRAM = "t3code";
   spawnEnv.TERM_PROGRAM_VERSION = packageJson.version;
   if (runtimeEnv) {
@@ -3403,15 +3442,25 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
+            const shellCandidates =
+              session.customCommand !== null
+                ? [
+                    {
+                      shell: session.customCommand.command,
+                      ...(session.customCommand.args.length > 0
+                        ? { args: [...session.customCommand.args] }
+                        : {}),
+                    },
+                  ]
+                : yield* resolveShellCandidates(
+                    shellResolver,
+                    platform,
+                    baseEnv,
+                    session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+                  ).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    withShellPreparationTimeout,
+                  );
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,
               session.runtimeEnv,
@@ -3901,6 +3950,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         childCommandLabel: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
+        customCommand: normalizeCustomCommand(input.command, input.args, platform),
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
       };
@@ -3937,6 +3987,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const currentRuntimeEnv = liveSession.runtimeEnv;
     const targetCols = input.cols ?? liveSession.cols;
     const targetRows = input.rows ?? liveSession.rows;
+    const requestedCustomCommand =
+      input.command !== undefined
+        ? normalizeCustomCommand(input.command, input.args, platform)
+        : undefined;
+    const customCommandChanged =
+      requestedCustomCommand !== undefined &&
+      !sameCustomCommand(liveSession.customCommand, requestedCustomCommand);
     const runtimeEnvChanged =
       !Equal.equals(currentRuntimeEnv, nextRuntimeEnv) ||
       liveSession.runtimeUnsetEnv.join("\0") !== nextRuntimeUnsetEnv.join("\0");
@@ -3945,7 +4002,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const launchContextChanged =
       liveSession.cwd !== input.cwd ||
       runtimeEnvChanged ||
-      liveSession.worktreePath !== nextWorktreePath;
+      liveSession.worktreePath !== nextWorktreePath ||
+      customCommandChanged;
 
     if (launchContextChanged) {
       yield* stopProcess(liveSession);
@@ -3953,6 +4011,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.worktreePath = nextWorktreePath;
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
+      if (requestedCustomCommand !== undefined) {
+        liveSession.customCommand = requestedCustomCommand;
+      }
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
@@ -3964,6 +4025,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.worktreePath = nextWorktreePath;
+      if (requestedCustomCommand !== undefined) {
+        liveSession.customCommand = requestedCustomCommand;
+      }
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];

@@ -576,8 +576,12 @@ export function usePendingThreadRequests(input: {
       });
       return false;
     }
-    if (nextPrompt !== currentPrompt) {
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    const hasDisplacedText = nextPrompt !== currentPrompt;
+    const hasDisplacedAttachments = attachmentIds.length > 0;
+    if (hasDisplacedText || hasDisplacedAttachments) {
+      if (hasDisplacedText) {
+        setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+      }
       displacedAnswers.current.push({
         draft: displacedDraftKey,
         key: `${activePendingRequestKey}:${questionId}`,
@@ -590,7 +594,7 @@ export function usePendingThreadRequests(input: {
         description: m(msg("It will be back in the composer once the question is answered.")),
         data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
       });
-      if (questionTarget) {
+      if (hasDisplacedText && questionTarget) {
         const store = useComposerDraftStore.getState();
         store.addThreadContexts(
           composerDraftTarget,

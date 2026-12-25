@@ -11,6 +11,8 @@ import {
   type CloudSpeechProvider,
   EnvironmentSpeechTranscriptionResult,
   type SpeechTranscriptionOptions,
+  type VoiceTtsSynthesizeRequest,
+  type VoiceTtsSynthesizeResult,
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
@@ -32,6 +34,8 @@ const endpoints = {
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
 };
+const OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech";
+const MAX_TTS_AUDIO_BYTES = 10 * 1024 * 1024;
 const OPENROUTER_CATALOG_URL =
   "https://openrouter.ai/api/v1/models?output_modalities=transcription&zdr=true";
 const isApiKey = Schema.is(CloudSpeechApiKey);
@@ -120,6 +124,9 @@ export class CloudSpeech extends Context.Service<
       options: SpeechTranscriptionOptions,
       model?: string | undefined,
     ) => Effect.Effect<string, CloudSpeechError | SpeechInvalidAudioError | ServerSettingsError>;
+    readonly synthesize: (
+      input: VoiceTtsSynthesizeRequest,
+    ) => Effect.Effect<VoiceTtsSynthesizeResult, CloudSpeechError | ServerSettingsError>;
   }
 >()("t3/speech/CloudSpeech") {}
 
@@ -181,6 +188,37 @@ export const layer = Layer.effect(
         },
       });
     });
+    const mapStatusReason = (provider: CloudSpeechProvider, status: number) =>
+      status === 429
+        ? ("rate-limit" as const)
+        : [401, 402, 403].includes(status)
+          ? ("rejected-key" as const)
+          : status === 404 && (provider === "openrouter" || provider === "openai")
+            ? ("model-unavailable" as const)
+            : ("unavailable" as const);
+    const resolveProviderCredential = Effect.fn("CloudSpeech.resolveProviderCredential")(function* (
+      provider: CloudSpeechProvider,
+    ) {
+      const source = (yield* credentials)[provider];
+      if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
+      // A vault that locked since the last recording must not authorize a new request.
+      if (isSecretReference(source)) yield* resolver.invalidate([source]);
+      const unreadable = () => new CloudSpeechError({ provider, reason: "unreadable-key" });
+      const key = yield* requireSettingsSecret(resolver, source).pipe(Effect.mapError(unreadable));
+      if (!isApiKey(key)) return yield* unreadable();
+      return { source, key } as const;
+    });
+    const assertCredentialUnchanged = Effect.fn("CloudSpeech.assertCredentialUnchanged")(
+      function* (provider: CloudSpeechProvider, source: SettingsSecretValue) {
+        const current = (yield* credentials)[provider];
+        if (!current || !sameCredential(source, current)) {
+          return yield* new CloudSpeechError({
+            provider,
+            reason: current ? "key-changed" : "missing-key",
+          });
+        }
+      },
+    );
     const transcribe = Effect.fn("CloudSpeech.transcribe")(
       function* (
         provider: CloudSpeechProvider,
@@ -188,10 +226,9 @@ export const layer = Layer.effect(
         options: SpeechTranscriptionOptions,
         model?: string,
       ) {
-        const source = (yield* credentials)[provider];
-        if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
+        const { source, key } = yield* resolveProviderCredential(provider);
         const samples = yield* Effect.try({
           try: () => decodeSpeechPcm(pcm),
           catch: () =>
@@ -203,13 +240,6 @@ export const layer = Layer.effect(
         const language = effectiveSpeechLanguage(cloudSpeechLanguages, options.speechLanguage);
         if (provider === "openrouter" && !(yield* models).some((entry) => entry.id === model))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
-        // A vault that locked since the last recording must not authorize a new upload.
-        if (isSecretReference(source)) yield* resolver.invalidate([source]);
-        const unreadable = () => new CloudSpeechError({ provider, reason: "unreadable-key" });
-        const key = yield* requireSettingsSecret(resolver, source).pipe(
-          Effect.mapError(unreadable),
-        );
-        if (!isApiKey(key)) return yield* unreadable();
         const audio = wave(samples);
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
           HttpClientRequest.bearerToken(Redacted.make(key)),
@@ -219,24 +249,12 @@ export const layer = Layer.effect(
         );
         const unavailable = () => new CloudSpeechError({ provider, reason: "unavailable" });
         // A catalog fetch or vault lookup may have outlived the credential it started with.
-        const current = (yield* credentials)[provider];
-        if (!current || !sameCredential(source, current))
-          return yield* new CloudSpeechError({
-            provider,
-            reason: current ? "key-changed" : "missing-key",
-          });
+        yield* assertCredentialUnchanged(provider, source);
         const response = yield* execute(request).pipe(Effect.mapError(unavailable));
         if (response.status < 200 || response.status >= 300)
           return yield* new CloudSpeechError({
             provider,
-            reason:
-              response.status === 429
-                ? "rate-limit"
-                : [401, 402, 403].includes(response.status)
-                  ? "rejected-key"
-                  : response.status === 404 && provider === "openrouter"
-                    ? "model-unavailable"
-                    : "unavailable",
+            reason: mapStatusReason(provider, response.status),
           });
         const { text } = yield* HttpClientResponse.schemaBodyJson(
           EnvironmentSpeechTranscriptionResult,
@@ -256,6 +274,44 @@ export const layer = Layer.effect(
           }),
         ),
     );
-    return CloudSpeech.of({ configured, models, setKey, transcribe });
+    const synthesize = Effect.fn("CloudSpeech.synthesize")(function* (
+      input: VoiceTtsSynthesizeRequest,
+    ) {
+      const { source, key } = yield* resolveProviderCredential("openai");
+      const request = HttpClientRequest.post(OPENAI_TTS_URL).pipe(
+        HttpClientRequest.bearerToken(Redacted.make(key)),
+        HttpClientRequest.bodyJsonUnsafe({
+          model: input.model ?? "gpt-4o-mini-tts",
+          voice: input.voice ?? "coral",
+          input: input.text,
+          speed: input.speed ?? 1,
+          response_format: "mp3",
+        }),
+      );
+      const unavailable = () => new CloudSpeechError({ provider: "openai", reason: "unavailable" });
+      yield* assertCredentialUnchanged("openai", source);
+      const response = yield* execute(request).pipe(
+        Effect.timeoutOrElse({
+          duration: "30 seconds",
+          orElse: () => Effect.fail(unavailable()),
+        }),
+        Effect.mapError(unavailable),
+      );
+      if (response.status < 200 || response.status >= 300) {
+        return yield* new CloudSpeechError({
+          provider: "openai",
+          reason: mapStatusReason("openai", response.status),
+        });
+      }
+      const bytes = yield* response.arrayBuffer.pipe(Effect.mapError(unavailable));
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_TTS_AUDIO_BYTES) {
+        return yield* unavailable();
+      }
+      return {
+        audioBase64: Buffer.from(bytes).toString("base64"),
+        mimeType: "audio/mpeg",
+      } satisfies VoiceTtsSynthesizeResult;
+    });
+    return CloudSpeech.of({ configured, models, setKey, transcribe, synthesize });
   }),
 );

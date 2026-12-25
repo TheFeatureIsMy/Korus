@@ -25,8 +25,11 @@ import {
 } from "./providerCompatibility.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 
-const MODEL_MANIFEST_URL =
-  "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";
+// No built-in remote manifest host: operators set XCODE_MODEL_MANIFEST_URL to enable live refreshes.
+const resolveModelManifestUrl = (): string | null =>
+  process.env.XCODE_MODEL_MANIFEST_URL?.trim() ||
+  process.env.T3CODE_MODEL_MANIFEST_URL?.trim() ||
+  null;
 
 const MANIFEST_TTL_MS = 60 * 60 * 1000;
 
@@ -253,8 +256,11 @@ export const make = Effect.gen(function* () {
     );
     if (settings !== null && !settings.enableProviderUpdateChecks) return manifest;
 
+    const manifestUrl = resolveModelManifestUrl();
+    if (manifestUrl === null) return manifest;
+
     lastAttemptMs = now;
-    const fetched = yield* httpClient.get(MODEL_MANIFEST_URL).pipe(
+    const fetched = yield* httpClient.get(manifestUrl).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
       Effect.flatMap((response) => response.json),
       Effect.flatMap((json) => decodeManifest(json)),

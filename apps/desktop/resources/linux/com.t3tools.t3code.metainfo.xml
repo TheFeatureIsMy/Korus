@@ -3,14 +3,14 @@
   <id>com.t3tools.t3code</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>XCode</name>
+  <name>Korus</name>
   <summary>Desktop GUI for coding agents</summary>
   <developer id="com.t3tools">
-    <name>XCode Contributors</name>
+    <name>Korus Contributors</name>
   </developer>
   <description>
     <p>
-      XCode is an open-source desktop app for coding agents. Work with your
+      Korus is an open-source desktop app for coding agents. Work with your
       existing agent subscriptions, review code changes, and run commands in
       your projects.
     </p>

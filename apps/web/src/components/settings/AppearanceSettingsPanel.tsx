@@ -1,13 +1,14 @@
-import type { CSSProperties } from "react";
 import { useState } from "react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
+  DEFAULT_SIDEBAR_WEATHER_BACKDROP_MODE,
   DEFAULT_UNIFIED_SETTINGS,
   type ChatWidth,
   type HtmlPreviewWidth,
   type EffortDisplay,
   type EnvironmentIdentificationMode,
+  type SidebarWeatherBackdropMode,
   MAX_APPEARANCE_CONTRAST,
   MAX_GLASS_OPACITY,
   MAX_PANEL_ANIMATION_DURATION_MS,
@@ -24,6 +25,8 @@ import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
+import { ElasticSlider } from "../reactbits/ElasticSlider";
+import { PillNav } from "../reactbits/PillNav";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { ThemeLibrary } from "./ThemeSettings";
@@ -93,6 +96,15 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   bars: msg({ context: "show effort as bars" })`Bars`,
 };
 
+const SIDEBAR_WEATHER_BACKDROP_LABELS: Record<SidebarWeatherBackdropMode, string | Msg> = {
+  auto: msg("Auto (Live weather)"),
+  sunny: msg("Sunny"),
+  rain: msg("Rain"),
+  snow: msg("Snow"),
+  moon: msg("Midnight moon"),
+  off: msg("Off"),
+};
+
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const {
@@ -134,26 +146,6 @@ export function AppearanceSettingsPanel() {
     : environmentStageVariant
       ? gt`Choose how Dev and Nightly environments are identified.`
       : gt`Show Dev or Nightly artwork in the sidebar header.`;
-  const glassOpacityRatio =
-    (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
-  const glassOpacitySliderStyle = {
-    "--settings-slider-progress": `${glassOpacityRatio * 100}%`,
-    "--settings-slider-fill-offset": `${0.5 - glassOpacityRatio}rem`,
-  } as CSSProperties;
-  const appearanceContrastRatio =
-    (settings.appearanceContrast - MIN_APPEARANCE_CONTRAST) /
-    (MAX_APPEARANCE_CONTRAST - MIN_APPEARANCE_CONTRAST);
-  const appearanceContrastSliderStyle = {
-    "--settings-slider-progress": `${appearanceContrastRatio * 100}%`,
-    "--settings-slider-fill-offset": `${0.5 - appearanceContrastRatio}rem`,
-  } as CSSProperties;
-  const panelAnimationDurationRatio =
-    (settings.panelAnimationDurationMs - MIN_PANEL_ANIMATION_DURATION_MS) /
-    (MAX_PANEL_ANIMATION_DURATION_MS - MIN_PANEL_ANIMATION_DURATION_MS);
-  const panelAnimationDurationSliderStyle = {
-    "--settings-slider-progress": `${panelAnimationDurationRatio * 100}%`,
-    "--settings-slider-fill-offset": `${0.5 - panelAnimationDurationRatio}rem`,
-  } as CSSProperties;
 
   return (
     <SettingsPageContainer>
@@ -199,14 +191,13 @@ export function AppearanceSettingsPanel() {
               >
                 {settings.appearanceContrast}%
               </output>
-              <input
-                aria-label={gt`Contrast`}
-                className="settings-slider min-w-0 flex-1"
+              <ElasticSlider
                 id="appearance-contrast"
+                ariaLabel={gt`Contrast`}
+                className="min-w-0 flex-1"
                 max={MAX_APPEARANCE_CONTRAST}
                 min={MIN_APPEARANCE_CONTRAST}
-                onChange={(event) => {
-                  const appearanceContrast = Number(event.currentTarget.value);
+                onChange={(appearanceContrast) => {
                   if (
                     Number.isInteger(appearanceContrast) &&
                     appearanceContrast >= MIN_APPEARANCE_CONTRAST &&
@@ -216,8 +207,6 @@ export function AppearanceSettingsPanel() {
                   }
                 }}
                 step={5}
-                style={appearanceContrastSliderStyle}
-                type="range"
                 value={settings.appearanceContrast}
               />
             </div>
@@ -226,7 +215,7 @@ export function AppearanceSettingsPanel() {
 
         <SettingsRow
           {...searchableSetting("setting-glass-opacity")}
-          description={gt`Higher values make menus, dialogs, and the composer more solid.`}
+          description={gt`Higher values make menus, dialogs, and the composer more solid. Setting 100% reduces blur and compositor overhead.`}
           resetAction={
             settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
               <SettingResetButton
@@ -245,14 +234,13 @@ export function AppearanceSettingsPanel() {
               >
                 {settings.glassOpacity}%
               </output>
-              <input
-                aria-label={gt`Glass opacity`}
-                className="settings-slider min-w-0 flex-1"
+              <ElasticSlider
                 id="glass-opacity"
+                ariaLabel={gt`Glass opacity`}
+                className="min-w-0 flex-1"
                 max={MAX_GLASS_OPACITY}
                 min={MIN_GLASS_OPACITY}
-                onChange={(event) => {
-                  const glassOpacity = Number(event.currentTarget.value);
+                onChange={(glassOpacity) => {
                   if (
                     Number.isInteger(glassOpacity) &&
                     glassOpacity >= MIN_GLASS_OPACITY &&
@@ -262,8 +250,6 @@ export function AppearanceSettingsPanel() {
                   }
                 }}
                 step={5}
-                style={glassOpacitySliderStyle}
-                type="range"
                 value={settings.glassOpacity}
               />
             </div>
@@ -282,24 +268,16 @@ export function AppearanceSettingsPanel() {
             ) : null
           }
           control={
-            <div className="w-full sm:w-40">
-              <Select
-                value={settings.chatWidth}
-                onValueChange={(value) => {
-                  if (value === "comfortable" || value === "wide" || value === "full")
-                    updateSettings({ chatWidth: value });
-                }}
-              >
-                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Chat width`}>
-                  <SelectValue>{m(CHAT_WIDTH_LABELS[settings.chatWidth])}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="comfortable">{gt`Comfortable (default)`}</SelectItem>
-                  <SelectItem value="wide">{m(CHAT_WIDTH_LABELS.wide)}</SelectItem>
-                  <SelectItem value="full">{m(CHAT_WIDTH_LABELS.full)}</SelectItem>
-                </SelectPopup>
-              </Select>
-            </div>
+            <PillNav
+              ariaLabel={gt`Chat width`}
+              value={settings.chatWidth}
+              onChange={(chatWidth) => updateSettings({ chatWidth })}
+              items={[
+                { value: "comfortable", label: m(CHAT_WIDTH_LABELS.comfortable) },
+                { value: "wide", label: m(CHAT_WIDTH_LABELS.wide) },
+                { value: "full", label: m(CHAT_WIDTH_LABELS.full) },
+              ]}
+            />
           }
         />
         <SettingsRow
@@ -316,30 +294,16 @@ export function AppearanceSettingsPanel() {
             ) : null
           }
           control={
-            <div className="w-full sm:w-40">
-              <Select
-                value={settings.htmlPreviewWidth}
-                onValueChange={(value) => {
-                  if (value === "chat" || value === "wide" || value === "full")
-                    updateSettings({ htmlPreviewWidth: value });
-                }}
-              >
-                <SelectTrigger
-                  size="sm"
-                  className="w-full min-w-0"
-                  aria-label={gt`HTML preview width`}
-                >
-                  <SelectValue>
-                    {m(HTML_PREVIEW_WIDTH_LABELS[settings.htmlPreviewWidth])}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="chat">{gt`Match chat (default)`}</SelectItem>
-                  <SelectItem value="wide">{m(HTML_PREVIEW_WIDTH_LABELS.wide)}</SelectItem>
-                  <SelectItem value="full">{m(HTML_PREVIEW_WIDTH_LABELS.full)}</SelectItem>
-                </SelectPopup>
-              </Select>
-            </div>
+            <PillNav
+              ariaLabel={gt`HTML preview width`}
+              value={settings.htmlPreviewWidth}
+              onChange={(htmlPreviewWidth) => updateSettings({ htmlPreviewWidth })}
+              items={[
+                { value: "chat", label: m(HTML_PREVIEW_WIDTH_LABELS.chat) },
+                { value: "wide", label: m(HTML_PREVIEW_WIDTH_LABELS.wide) },
+                { value: "full", label: m(HTML_PREVIEW_WIDTH_LABELS.full) },
+              ]}
+            />
           }
         />
         <ThreadDetailsItemsRow />
@@ -358,23 +322,15 @@ export function AppearanceSettingsPanel() {
             ) : null
           }
           control={
-            <div className="w-full sm:w-40">
-              <Select
-                value={settings.effortDisplay}
-                onValueChange={(value) => {
-                  if (value === "bars" || value === "label")
-                    updateSettings({ effortDisplay: value });
-                }}
-              >
-                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={gt`Effort display`}>
-                  <SelectValue>{m(EFFORT_DISPLAY_LABELS[settings.effortDisplay])}</SelectValue>
-                </SelectTrigger>
-                <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem value="label">{gt`Word (default)`}</SelectItem>
-                  <SelectItem value="bars">{m(EFFORT_DISPLAY_LABELS.bars)}</SelectItem>
-                </SelectPopup>
-              </Select>
-            </div>
+            <PillNav
+              ariaLabel={gt`Effort display`}
+              value={settings.effortDisplay}
+              onChange={(effortDisplay) => updateSettings({ effortDisplay })}
+              items={[
+                { value: "label", label: m(EFFORT_DISPLAY_LABELS.label) },
+                { value: "bars", label: m(EFFORT_DISPLAY_LABELS.bars) },
+              ]}
+            />
           }
         />
         <SettingsRow
@@ -402,6 +358,62 @@ export function AppearanceSettingsPanel() {
             />
           }
         />
+        <SettingsRow
+          {...searchableSetting("sidebar-weather-backdrop")}
+          description={gt`Render a live WebGL sky, rain, snow, or moonlight backdrop in the top-left sidebar header.`}
+          resetAction={
+            settings.sidebarWeatherBackdrop !== DEFAULT_SIDEBAR_WEATHER_BACKDROP_MODE ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset sidebar weather backdrop to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarWeatherBackdrop: DEFAULT_SIDEBAR_WEATHER_BACKDROP_MODE,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <div className="w-full sm:w-44">
+              <Select
+                value={settings.sidebarWeatherBackdrop}
+                onValueChange={(value) => {
+                  if (
+                    value === "auto" ||
+                    value === "sunny" ||
+                    value === "rain" ||
+                    value === "snow" ||
+                    value === "moon" ||
+                    value === "off"
+                  ) {
+                    updateSettings({ sidebarWeatherBackdrop: value });
+                  }
+                }}
+              >
+                <SelectTrigger
+                  size="sm"
+                  className="w-full min-w-0"
+                  aria-label={gt`Sidebar weather backdrop`}
+                >
+                  <SelectValue>
+                    {m(SIDEBAR_WEATHER_BACKDROP_LABELS[settings.sidebarWeatherBackdrop])}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {(
+                    Object.entries(SIDEBAR_WEATHER_BACKDROP_LABELS) as ReadonlyArray<
+                      readonly [SidebarWeatherBackdropMode, string | Msg]
+                    >
+                  ).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {m(label)}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </div>
+          }
+        />
         <AdvancedSettings
           targetIds={[
             searchableSetting("panel-animations").id,
@@ -424,14 +436,13 @@ export function AppearanceSettingsPanel() {
                   >
                     {settings.panelAnimationDurationMs} ms
                   </output>
-                  <input
-                    aria-label={gt`Panel animation duration`}
-                    className="settings-slider min-w-0 flex-1"
+                  <ElasticSlider
                     id="panel-animation-duration"
+                    ariaLabel={gt`Panel animation duration`}
+                    className="min-w-0 flex-1"
                     max={MAX_PANEL_ANIMATION_DURATION_MS}
                     min={MIN_PANEL_ANIMATION_DURATION_MS}
-                    onChange={(event) => {
-                      const panelAnimationDurationMs = Number(event.currentTarget.value);
+                    onChange={(panelAnimationDurationMs) => {
                       if (
                         Number.isInteger(panelAnimationDurationMs) &&
                         panelAnimationDurationMs >= MIN_PANEL_ANIMATION_DURATION_MS &&
@@ -441,8 +452,6 @@ export function AppearanceSettingsPanel() {
                       }
                     }}
                     step={25}
-                    style={panelAnimationDurationSliderStyle}
-                    type="range"
                     value={settings.panelAnimationDurationMs}
                   />
                 </div>

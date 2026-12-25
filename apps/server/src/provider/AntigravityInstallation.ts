@@ -152,8 +152,60 @@ export class AntigravityInstallation extends Context.Service<
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const settings = yield* ServerSettings.ServerSettingsService;
+      const path = yield* Path.Path;
+      const homeDirectory = yield* HostProcess.HomeDirectory;
+      const cwd = yield* HostProcess.WorkingDirectory;
+      const resolvedBaseDir = path.resolve(config.baseDir);
+      const fallbackSet = new Set<string>();
+      const addFallback = (candidate: string) => {
+        const resolved = path.resolve(candidate);
+        if (resolved !== resolvedBaseDir) fallbackSet.add(resolved);
+      };
+      if (homeDirectory.length > 0) {
+        addFallback(path.join(homeDirectory, ".t3"));
+      }
+      let current = path.resolve(cwd);
+      for (let depth = 0; depth < 4; depth += 1) {
+        addFallback(path.join(current, ".t3"));
+        const parent = path.dirname(current);
+        if (parent === current) break;
+        current = parent;
+      }
+      const platform = yield* HostProcess.Platform;
+      const env = yield* HostProcess.Environment;
+      const fallbackPathDirs: string[] = [];
+      if (platform === "win32") {
+        const localAppData = env.LOCALAPPDATA ?? env.LocalAppData;
+        if (localAppData) {
+          fallbackPathDirs.push(
+            path.join(localAppData, "Programs", "antigravity"),
+            path.join(localAppData, "antigravity", "bin"),
+          );
+        }
+        if (homeDirectory.length > 0) {
+          fallbackPathDirs.push(
+            path.join(homeDirectory, ".local", "bin"),
+            path.join(homeDirectory, ".antigravity", "bin"),
+          );
+        }
+      } else {
+        if (homeDirectory.length > 0) {
+          fallbackPathDirs.push(
+            path.join(homeDirectory, ".local", "bin"),
+            path.join(homeDirectory, ".antigravity", "bin"),
+            path.join(homeDirectory, ".gemini", "antigravity", "bin"),
+          );
+        }
+        if (platform === "darwin") {
+          fallbackPathDirs.push("/opt/homebrew/bin", "/usr/local/bin");
+        } else {
+          fallbackPathDirs.push("/usr/local/bin", "/snap/bin");
+        }
+      }
       return yield* makeAntigravityInstallation({
         baseDir: config.baseDir,
+        fallbackManagedBaseDirs: Array.from(fallbackSet),
+        fallbackPathDirs,
         updateChecksEnabled: settings.getSettings.pipe(
           Effect.map((value) => value.enableProviderUpdateChecks),
           Effect.orElseSucceed(() => false),
@@ -165,6 +217,8 @@ export class AntigravityInstallation extends Context.Service<
 
 export interface AntigravityInstallationOptions {
   readonly baseDir: string;
+  readonly fallbackManagedBaseDirs?: ReadonlyArray<string>;
+  readonly fallbackPathDirs?: ReadonlyArray<string>;
   readonly releaseAsset?: AntigravityCliReleaseAsset | null;
   readonly updateChecksEnabled?: Effect.Effect<boolean>;
   readonly validate?: (
@@ -558,7 +612,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         legacyVersion: Option.getOrUndefined(decodeInstallVersion(record.version)),
         error: installationError(
           "resolve",
-          `Antigravity ${record.version} predates the Antigravity CLI and no longer works with this T3 Code release. Update it in Antigravity setup.`,
+          `Antigravity ${record.version} predates the Antigravity CLI and no longer works with this Korus release. Update it in Antigravity setup.`,
         ),
       };
     }
@@ -759,8 +813,14 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
         ? Object.entries(processEnvironment).findLast(([key]) => key.toUpperCase() === "PATH")?.[1]
         : processEnvironment.PATH;
     const candidates: string[] = [];
-    for (const entry of (pathValue ?? "").split(platform === "win32" ? ";" : ":")) {
-      if (entry.length === 0) continue;
+    const seen = new Set<string>();
+    const pathEntries = [
+      ...(pathValue ?? "").split(platform === "win32" ? ";" : ":"),
+      ...(options.fallbackPathDirs ?? []),
+    ];
+    for (const entry of pathEntries) {
+      if (entry.length === 0 || seen.has(entry)) continue;
+      seen.add(entry);
       const resolved = yield* commandPath(command, { ...processEnvironment, PATH: entry });
       if (resolved !== null) candidates.push(resolved);
     }
@@ -776,7 +836,7 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       if (yield* isWithdrawn(installed.version))
         return yield* installationError(
           "resolve",
-          `Antigravity ${installed.version} no longer works with this T3 Code release. Update it in Antigravity setup.`,
+          `Antigravity ${installed.version} no longer works with this Korus release. Update it in Antigravity setup.`,
         );
       return installed;
     },
@@ -787,6 +847,46 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     if (!(yield* fs.exists(activePath))) return null;
     return yield* withManagedLock("resolve", resolveManagedUnlocked());
   });
+
+  // Read-only reuse of a managed runtime installed under another local baseDir (e.g. ~/.t3 or repo .t3).
+  const resolveFallbackManaged = Effect.fn("AntigravityInstallation.resolveFallbackManaged")(
+    function* () {
+      for (const candidateBaseDir of options.fallbackManagedBaseDirs ?? []) {
+        const candidateManagedDir = path.join(
+          candidateBaseDir,
+          "tools",
+          "antigravity-acp",
+          `${platform}-${arch}`,
+        );
+        const candidateActivePath = path.join(candidateManagedDir, "active.json");
+        if (!(yield* fs.exists(candidateActivePath).pipe(Effect.orElseSucceed(() => false)))) {
+          continue;
+        }
+        const active = yield* readRecord(candidateActivePath, ActiveRelease).pipe(
+          Effect.orElseSucceed(() => null),
+        );
+        if (active === null) continue;
+        const versionDir = path.join(candidateManagedDir, "versions", active.releaseId);
+        const executablePath = path.join(versionDir, cliExecutableName);
+        if (!(yield* executableFile(executablePath).pipe(Effect.orElseSucceed(() => false)))) {
+          continue;
+        }
+        const record = yield* readRecord(
+          path.join(versionDir, RELEASE_RECORD),
+          InstalledRelease,
+        ).pipe(Effect.orElseSucceed(() => null));
+        const version = record?.version ?? null;
+        if (version !== null && (yield* isWithdrawn(version))) continue;
+        return {
+          executablePath,
+          source: "path",
+          version,
+          managedVersionDirectory: null,
+        } satisfies AntigravityExecutable;
+      }
+      return null;
+    },
+  );
 
   const resolveOverrideUnlocked = Effect.fn("AntigravityInstallation.resolveOverrideUnlocked")(
     function* (override: string, processEnvironment: NodeJS.ProcessEnv) {
@@ -889,11 +989,32 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
     return fallback === null ? null : { _tag: "incompatible" as const, executable: fallback };
   });
 
+  const hasLocalAntigravityDesktopApp = Effect.fn(
+    "AntigravityInstallation.hasLocalDesktopApp",
+  )(function* (homeDirectory: string) {
+    const candidates: string[] = [];
+    if (platform === "darwin") {
+      candidates.push("/Applications/Antigravity.app", "/Applications/Antigravity IDE.app");
+      if (homeDirectory.length > 0) {
+        candidates.push(path.join(homeDirectory, "Applications", "Antigravity.app"));
+      }
+    }
+    if (homeDirectory.length > 0) {
+      candidates.push(path.join(homeDirectory, ".gemini", "antigravity"));
+    }
+    for (const candidate of candidates) {
+      const exists = yield* fs.exists(candidate).pipe(Effect.orElseSucceed(() => false));
+      if (exists) return true;
+    }
+    return false;
+  });
+
   const resolve: AntigravityInstallationService["resolve"] = Effect.fn(
     "AntigravityInstallation.resolve",
   )(
     function* (binaryPath?: string, processEnvironment = environment) {
-      const override = expandHomePath(binaryPath?.trim() ?? "", yield* HostProcess.HomeDirectory);
+      const homeDirectory = yield* HostProcess.HomeDirectory;
+      const override = expandHomePath(binaryPath?.trim() ?? "", homeDirectory);
       if (override) {
         return yield* resolveOverride(override, processEnvironment);
       }
@@ -901,11 +1022,16 @@ export const makeAntigravityInstallation = Effect.fn("AntigravityInstallation.ma
       if (fromPath?._tag === "compatible") return fromPath.executable;
       const managed = yield* resolveManaged();
       if (managed !== null) return managed;
+      const fallbackManaged = yield* resolveFallbackManaged();
+      if (fallbackManaged !== null) return fallbackManaged;
       if (fromPath !== null) return fromPath.executable;
+      const desktopAppDetected = supported && (yield* hasLocalAntigravityDesktopApp(homeDirectory));
       return yield* installationError(
         "resolve",
         supported
-          ? "Antigravity ACP runtime is not installed. Install it in this environment's provider settings or set a custom ACP executable path. The Antigravity app, IDE, and CLI are separate installations."
+          ? desktopAppDetected
+            ? "Antigravity ACP runtime is not installed. Detected the local Antigravity desktop app, which does not include the standalone ACP CLI (agy). Click Install to download the managed runtime, or set a custom executable path."
+            : "Antigravity ACP runtime is not installed. Install it in this environment's provider settings or set a custom ACP executable path. The Antigravity app, IDE, and CLI are separate installations."
           : `Google does not publish an Antigravity runtime for ${platform}-${arch}. Use a supported environment or a custom executable.`,
       );
     },

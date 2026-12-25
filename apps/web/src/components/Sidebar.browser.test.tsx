@@ -91,6 +91,7 @@ vi.mock("../commandPaletteBus", () => ({
 vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarChromeHeader: () => null,
   SidebarChromeFooter: () => null,
+  SidebarUtilityRail: () => null,
 }));
 
 function project(id: string): Project {
@@ -239,6 +240,7 @@ describe("sidebar render isolation", () => {
     };
     threads.unshift(threadShell(activeProject.id, 100));
     // A real wall-clock minute tick mid-test re-renders every row and reads as a leak.
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarInboxTriageEnabled: true });
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
@@ -322,6 +324,7 @@ describe("sidebar render isolation", () => {
     stack.defer(() => ThreadUndo.invalidate("settle", keys[1]!));
 
     const settle = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarInboxTriageEnabled: true });
     vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue(threads);
@@ -342,6 +345,7 @@ describe("sidebar render isolation", () => {
         : (threads.find((thread) => thread.id === ref.threadId) ?? null),
     );
     stack.defer(() => {
+      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
       vi.mocked(useNowMinute).mockReset();
       vi.mocked(useProjects).mockReset();
       vi.mocked(useQuietThreadShells).mockReset();

@@ -2,13 +2,9 @@
   "name": "t3",
   "version": "0.1.14",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/pingdotgg/t3code",
-    "directory": "apps/server"
-  },
   "bin": {
-    "t3": "./dist/bin.mjs"
+    "t3": "./dist/bin.mjs",
+    "xcode": "./dist/bin.mjs"
   },
   "files": [
     "dist"
@@ -47,6 +43,8 @@
     "@t3tools/provider-core": "workspace:*",
     "@t3tools/provider-cursor": "workspace:*",
     "@t3tools/provider-fx": "workspace:*",
+    "@t3tools/provider-grok": "workspace:*",
+    "@t3tools/provider-kimi": "workspace:*",
     "@t3tools/provider-kiro": "workspace:*",
     "@t3tools/provider-muse": "workspace:*",
     "@t3tools/provider-opencode": "workspace:*",

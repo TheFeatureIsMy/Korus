@@ -2,7 +2,13 @@ import * as Schema from "effect/Schema";
 import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
-export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi", "qoder"]);
+export const AgentSessionSource = Schema.Literals([
+  "claudeAgent",
+  "codex",
+  "pi",
+  "qoder",
+  "antigravity",
+]);
 export type AgentSessionSource = typeof AgentSessionSource.Type;
 
 export const AgentSessionImportSource = Schema.Struct({

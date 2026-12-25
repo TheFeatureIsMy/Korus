@@ -16,11 +16,16 @@ function Sheet<Payload>(props: SheetPrimitive.Root.Props<Payload>) {
 
 const SheetPortal = SheetPrimitive.Portal;
 
-function SheetBackdrop({ className, ...props }: SheetPrimitive.Backdrop.Props) {
+function SheetBackdrop({
+  className,
+  blur = true,
+  ...props
+}: SheetPrimitive.Backdrop.Props & { blur?: boolean }) {
   return (
     <SheetPrimitive.Backdrop
       className={cn(
-        "fixed inset-0 z-(--z-sheet) bg-background/60 backdrop-blur-xs transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        "fixed inset-0 z-(--z-sheet) bg-background/60 transition-all duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0",
+        blur && "backdrop-blur-xs",
         className,
       )}
       data-slot="sheet-backdrop"
@@ -60,6 +65,7 @@ function SheetPopup({
   children,
   showCloseButton = true,
   keepMounted = false,
+  backdropBlur = true,
   transitionDurationMs,
   side = "right",
   variant = "default",
@@ -68,6 +74,7 @@ function SheetPopup({
 }: SheetPrimitive.Popup.Props & {
   showCloseButton?: boolean;
   keepMounted?: boolean;
+  backdropBlur?: boolean;
   transitionDurationMs?: number;
   side?: "right" | "left" | "top" | "bottom";
   variant?: "default" | "inset";
@@ -82,6 +89,7 @@ function SheetPopup({
   return (
     <SheetPortal keepMounted={keepMounted}>
       <SheetBackdrop
+        blur={backdropBlur}
         className={
           instant
             ? "transition-none! data-ending-style:opacity-100! data-starting-style:opacity-100!"

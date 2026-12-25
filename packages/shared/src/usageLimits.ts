@@ -76,6 +76,63 @@ export function exhaustedUsageWindow(
   }
 }
 
+/**
+ * The seat about to send has no quota left for this model.
+ * A sibling or fallback can still take over after a failure; this only describes the selection.
+ */
+export function selectionQuotaExhausted(input: {
+  readonly providers: readonly ServerProvider[];
+  readonly selection: ModelSelection | null;
+  readonly now: number;
+}): boolean {
+  const selection = input.selection;
+  if (!selection) return false;
+  const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
+  return exhaustedUsageWindow(provider, input.now, selection.model) !== undefined;
+}
+
+/** A post-failure quota read can make the failed account immediately resumable. */
+export function hasFreshUsageLimitRecovery(input: {
+  readonly provider: ServerProvider | undefined;
+  readonly model: string;
+  readonly stoppedAt: string;
+  readonly now: number;
+}): boolean {
+  const limits = input.provider?.usageLimits;
+  if (!limits || limits.unavailable !== undefined) return false;
+  const checkedAt = Date.parse(limits.checkedAt);
+  const stoppedAt = Date.parse(input.stoppedAt);
+  if (!Number.isFinite(checkedAt) || !Number.isFinite(stoppedAt) || checkedAt <= stoppedAt) {
+    return false;
+  }
+  return exhaustedUsageWindow(input.provider, input.now, input.model) === undefined;
+}
+
+export function providerRemainingQuotaPercent(
+  provider: ServerProvider | undefined,
+  now: number,
+  model?: string,
+): number | null {
+  const windows = provider?.usageLimits?.windows ?? [];
+  const active = windows.filter(
+    (window) =>
+      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
+      (model === undefined ||
+        window.providerIds === undefined ||
+        window.providerIds.includes(model.split("/")[0] ?? "")) &&
+      (!window.resetsAt ||
+        !Number.isFinite(Date.parse(window.resetsAt)) ||
+        Date.parse(window.resetsAt) > now),
+  );
+  if (active.length === 0) return null;
+  let minRemaining = 100;
+  for (const window of active) {
+    const remaining = remainingPercent(window);
+    if (remaining < minRemaining) minRemaining = remaining;
+  }
+  return minRemaining;
+}
+
 export function resolveNewThreadModelSelection(input: {
   readonly defaultSelection: ModelSelection | null;
   readonly explicitSelection?: ModelSelection | null;
@@ -87,32 +144,180 @@ export function resolveNewThreadModelSelection(input: {
 }) {
   const selection = input.explicitSelection ?? input.defaultSelection;
   const unchanged = { selection, fallback: null };
-  if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
+  if (input.explicitSelection || !selection) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
-  const fallback = input.providers.find(
-    (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
-  );
-  if (
-    !provider ||
-    !window ||
-    !fallback?.enabled ||
-    !fallback.installed ||
-    fallback.auth.status === "unauthenticated" ||
-    !isProviderAvailable(fallback) ||
-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
-    (input.settings &&
-      !resolveProjectProviderInstanceEnabled(
-        input.settings,
-        input.projectId ?? null,
-        fallback.instanceId,
-      ))
-  )
-    return unchanged;
+  if (!provider || !window) return unchanged;
+
+  const target = resolveUsageLimitFailoverSelection({
+    currentSelection: selection,
+    fallbackSelection: input.fallbackSelection,
+    providers: input.providers,
+    now: input.now,
+    ...(input.settings ? { settings: input.settings } : {}),
+    ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+  });
+  if (!target) return unchanged;
   return {
-    selection: input.fallbackSelection,
+    selection: target.selection,
     fallback: { provider, resetsAt: window.resetsAt ?? null },
   };
+}
+
+export interface UsageLimitFailoverTarget {
+  readonly selection: ModelSelection;
+  readonly provider: ServerProvider;
+  readonly reason: "sibling-account" | "fallback-model";
+}
+
+export function providerAccountKey(
+  provider: Pick<ServerProvider, "driver" | "auth"> | undefined,
+): string | null {
+  const email = provider?.auth.email?.trim().toLowerCase();
+  return email ? `${provider!.driver}:${email}` : null;
+}
+
+function isFailoverCandidateEligible(input: {
+  readonly candidate: ServerProvider | undefined;
+  readonly model: string | undefined;
+  readonly excluded: ReadonlySet<ProviderInstanceId>;
+  readonly excludedAccountKeys?: ReadonlySet<string> | undefined;
+  readonly now: number;
+  readonly settings?:
+    | Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">
+    | undefined;
+  readonly projectId?: ProjectId | null | undefined;
+}): boolean {
+  const { candidate, model } = input;
+  if (!candidate || !model) return false;
+  if (input.excluded.has(candidate.instanceId)) return false;
+  const candidateAccountKey = providerAccountKey(candidate);
+  if (candidateAccountKey && input.excludedAccountKeys?.has(candidateAccountKey)) return false;
+  if (!candidate.enabled || !candidate.installed) return false;
+  if (candidate.auth.status === "unauthenticated") return false;
+  if (!isProviderAvailable(candidate)) return false;
+  if (exhaustedUsageWindow(candidate, input.now, model)) return false;
+  if (
+    input.settings !== undefined &&
+    !resolveProjectProviderInstanceEnabled(
+      input.settings,
+      input.projectId ?? null,
+      candidate.instanceId,
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Picks the next healthy account/model to continue a usage-limited thread in place:
+ * 1) a healthy sibling account on the same provider driver (preserving model & options when supported),
+ * 2) the configured fallback model selection if healthy, or null when nothing is available.
+ */
+export function resolveUsageLimitFailoverSelection(input: {
+  readonly currentSelection: ModelSelection;
+  readonly fallbackSelection: ModelSelection | null;
+  readonly providers: readonly ServerProvider[];
+  readonly now: number;
+  readonly settings?: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
+  readonly projectId?: ProjectId | null;
+  readonly excludeInstanceIds?: ReadonlySet<ProviderInstanceId>;
+  readonly excludeAccountKeys?: ReadonlySet<string>;
+}): UsageLimitFailoverTarget | null {
+  const excluded = new Set<ProviderInstanceId>(input.excludeInstanceIds);
+  excluded.add(input.currentSelection.instanceId);
+
+  const excludedAccountKeys = new Set<string>(input.excludeAccountKeys);
+  for (const provider of input.providers) {
+    if (!excluded.has(provider.instanceId)) continue;
+    const key = providerAccountKey(provider);
+    if (key) excludedAccountKeys.add(key);
+  }
+
+  const currentProvider = input.providers.find(
+    (provider) => provider.instanceId === input.currentSelection.instanceId,
+  );
+  if (currentProvider !== undefined) {
+    let bestSibling: {
+      readonly target: UsageLimitFailoverTarget;
+      readonly remaining: number;
+    } | null = null;
+    for (const candidate of input.providers) {
+      if (candidate.driver !== currentProvider.driver) continue;
+      const supportsCurrentModel =
+        candidate.models.length === 0 ||
+        candidate.models.some((model) => model.slug === input.currentSelection.model);
+      const targetModel = supportsCurrentModel
+        ? input.currentSelection.model
+        : candidate.models[0]?.slug;
+      if (
+        !targetModel ||
+        !isFailoverCandidateEligible({
+          candidate,
+          model: targetModel,
+          excluded,
+          excludedAccountKeys,
+          now: input.now,
+          settings: input.settings,
+          projectId: input.projectId,
+        })
+      ) {
+        continue;
+      }
+      const selection: ModelSelection =
+        supportsCurrentModel && input.currentSelection.options !== undefined
+          ? {
+              instanceId: candidate.instanceId,
+              model: targetModel,
+              options: input.currentSelection.options,
+            }
+          : {
+              instanceId: candidate.instanceId,
+              model: targetModel,
+            };
+      const remaining = providerRemainingQuotaPercent(candidate, input.now, targetModel) ?? -1;
+      if (bestSibling === null || remaining > bestSibling.remaining) {
+        bestSibling = {
+          remaining,
+          target: {
+            selection,
+            provider: candidate,
+            reason: "sibling-account",
+          },
+        };
+      }
+    }
+    if (bestSibling !== null) {
+      return bestSibling.target;
+    }
+  }
+
+  if (input.fallbackSelection !== null) {
+    const fallbackProvider = input.providers.find(
+      (provider) => provider.instanceId === input.fallbackSelection?.instanceId,
+    );
+    if (
+      fallbackProvider !== undefined &&
+      isFailoverCandidateEligible({
+        candidate: fallbackProvider,
+        model: input.fallbackSelection.model,
+        excluded,
+        excludedAccountKeys,
+        now: input.now,
+        settings: input.settings,
+        projectId: input.projectId,
+      })
+    ) {
+      return {
+        selection: input.fallbackSelection,
+        provider: fallbackProvider,
+        reason: "fallback-model",
+      };
+    }
+  }
+
+  return null;
 }
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";

@@ -30,6 +30,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type ComposerSlashCommand, type ComposerTriggerKind } from "../../composer-logic";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
+import { AnimatedList } from "../reactbits/AnimatedList";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -238,24 +239,26 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
               props.triggerKind ? m(LISTBOX_LABEL_BY_TRIGGER[props.triggerKind]) : undefined
             }
             className="min-h-0 scroll-pb-6"
-            scrollAreaClassName="max-h-72"
+            scrollAreaClassName="max-h-[min(18rem,25dvh)]"
           >
-            <CommandGroup>
-              {props.items.map((item) => (
-                <ComposerCommandMenuItem
-                  key={item.id}
-                  optionId={composerSuggestionOptionId(props.listId, item.id)}
-                  item={item}
-                  triggerKind={props.triggerKind}
-                  resolvedTheme={props.resolvedTheme}
-                  isActive={props.activeItemId === item.id}
-                  descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
-                  onDescriptionDismissedChange={setDescriptionDismissed}
-                  onPointerHighlight={onPointerHighlight}
-                  onSelect={props.onSelect}
-                />
-              ))}
-            </CommandGroup>
+            <AnimatedList activeKey={props.activeItemId}>
+              <CommandGroup>
+                {props.items.map((item) => (
+                  <ComposerCommandMenuItem
+                    key={item.id}
+                    optionId={composerSuggestionOptionId(props.listId, item.id)}
+                    item={item}
+                    triggerKind={props.triggerKind}
+                    resolvedTheme={props.resolvedTheme}
+                    isActive={props.activeItemId === item.id}
+                    descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
+                    onDescriptionDismissedChange={setDescriptionDismissed}
+                    onPointerHighlight={onPointerHighlight}
+                    onSelect={props.onSelect}
+                  />
+                ))}
+              </CommandGroup>
+            </AnimatedList>
           </CommandList>
         ) : (
           <div className="px-5 pt-3.5 pb-7">

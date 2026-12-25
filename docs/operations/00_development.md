@@ -103,6 +103,8 @@ Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 ```
 
+The local desktop dev runtime (`apps/desktop/.electron-runtime/*.app`) is ad-hoc signed (`TeamIdentifier: not set`). On managed macOS devices with EndpointSecurity tools, approve file-access rules for that runtime binary if session import hits `EPERM`. Avoid launching dev from a shell carrying local interception proxies (`HTTPS_PROXY` / `NODE_EXTRA_CA_CERTS` pointing at `.mitmproxy` or `127.0.0.1:8080`); `DesktopShellEnvironment` logs a warning when stale overrides are inherited or restored from `shell-environment-cache.json`. When editing server code from inside a running dev instance, set `T3CODE_DEV_NO_RESTART=1` to pause automatic restarts in `apps/server/scripts/dev.ts` (test, declaration, snapshot, and markdown changes are already ignored).
+
 ### Windows installer prerequisites
 
 Install Rust, Python 3, and Visual Studio Build Tools (**Desktop development with C++**, Windows SDK, MSVC build tools, Spectre-mitigated libraries), then add the Rust target:

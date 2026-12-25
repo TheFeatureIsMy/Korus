@@ -269,9 +269,10 @@ import {
   useComboboxFilter,
 } from "./ui/combobox";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
-import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
+import { SidebarChromeFooter, SidebarChromeHeader, SidebarUtilityRail } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
+import { ExternalSessionsDialog } from "./sidebar/ExternalSessionsDialog";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -967,6 +968,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
+  const inboxTriageEnabled = useClientSettings((s) => s.sidebarInboxTriageEnabled);
+  const [externalSessionsOpen, setExternalSessionsOpen] = useState(false);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
@@ -1794,9 +1797,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const threadKey = scopedThreadKey(threadRef);
       if (settlingThreadKeysRef.current.has(threadKey)) return;
       settlingThreadKeysRef.current.add(threadKey);
-      const navigateAfterSettle = planForwardNavigation(threadKey, opts.coSettlingKeys);
-      if (navigateAfterSettle) departRouteThread(threadKey);
-      const result = await settleThread(threadRef);
+      let navigateAfterSettle: (() => void) | null = null;
+      let result: Awaited<ReturnType<typeof settleThread>>;
+      try {
+        navigateAfterSettle = planForwardNavigation(threadKey, opts.coSettlingKeys);
+        if (navigateAfterSettle) departRouteThread(threadKey);
+        result = await settleThread(threadRef);
+      } catch (error) {
+        settlingThreadKeysRef.current.delete(threadKey);
+        throw error;
+      }
       settlingThreadKeysRef.current.delete(threadKey);
       if (result._tag === "Failure") {
         stayOnRouteThread(threadKey);
@@ -2442,9 +2452,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return { status: "skipped" } as const;
     }
     snoozingThreadKeysRef.current.add(threadKey);
-    const navigateAfterSnooze = planForwardNavigation(threadKey, opts.coSnoozingKeys);
-    if (navigateAfterSnooze) departRouteThread(threadKey);
-    const result = await snoozeThread(threadRef, preset.snoozedUntil);
+    let navigateAfterSnooze: (() => void) | null = null;
+    let result: Awaited<ReturnType<typeof snoozeThread>>;
+    try {
+      navigateAfterSnooze = planForwardNavigation(threadKey, opts.coSnoozingKeys);
+      if (navigateAfterSnooze) departRouteThread(threadKey);
+      result = await snoozeThread(threadRef, preset.snoozedUntil);
+    } catch (error) {
+      snoozingThreadKeysRef.current.delete(threadKey);
+      throw error;
+    }
     snoozingThreadKeysRef.current.delete(threadKey);
     if (result._tag === "Failure") {
       stayOnRouteThread(threadKey);
@@ -2819,6 +2836,66 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const attemptArchiveThread = async (threadRef: ScopedThreadRef, title?: string) => {
+    const api = readLocalApi();
+    if (confirmThreadArchive && api) {
+      const resolvedTitle = title ?? readThreadShell(threadRef)?.title ?? gt`this thread`;
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(gt`Archive thread "${{ title: resolvedTitle }}"?`),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+    }
+    let didArchive = false;
+    const result = await archiveThread(threadRef, {
+      onArchived: () => {
+        didArchive = true;
+      },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: didArchive
+            ? gt`Thread archived, but navigation failed`
+            : gt`Failed to archive thread`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    }
+  };
+  const attemptArchiveStable = useStableCallback((threadRef: ScopedThreadRef) => {
+    void attemptArchiveThread(threadRef);
+  });
+
+  const attemptDeleteThread = async (threadRef: ScopedThreadRef, title?: string) => {
+    const api = readLocalApi();
+    if (confirmThreadDelete && api) {
+      const resolvedTitle = title ?? readThreadShell(threadRef)?.title ?? gt`this thread`;
+      const confirmed = await settlePromise(() =>
+        api.dialogs.confirm(
+          [
+            gt`Delete thread "${{ title: resolvedTitle }}"?`,
+            gt`This permanently clears conversation history for this thread.`,
+          ].join("\n"),
+          { variant: "destructive" },
+        ),
+      );
+      if (confirmed._tag === "Failure" || !confirmed.value) return;
+    }
+    const result = await deleteThread(threadRef);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Failed to delete thread`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+        }),
+      );
+    }
+  };
+
   const handleThreadContextMenu = useStableCallback(
     (
       threadRef: ScopedThreadRef,
@@ -3084,58 +3161,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             copyThreadIdToClipboard(thread.id, { threadId: thread.id });
             return;
           case "archive": {
-            if (confirmThreadArchive) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(gt`Archive thread "${{ title: thread.title }}"?`),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            let didArchive = false;
-            const result = await archiveThread(threadRef, {
-              onArchived: () => {
-                didArchive = true;
-              },
-            });
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: didArchive
-                    ? gt`Thread archived, but navigation failed`
-                    : gt`Failed to archive thread`,
-                  description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-                }),
-              );
-              return;
-            }
+            await attemptArchiveThread(threadRef, thread.title);
             return;
           }
           case "delete": {
-            if (confirmThreadDelete) {
-              const confirmed = await settlePromise(() =>
-                api.dialogs.confirm(
-                  [
-                    gt`Delete thread "${{ title: thread.title }}"?`,
-                    gt`This permanently clears conversation history for this thread.`,
-                  ].join("\n"),
-                  { variant: "destructive" },
-                ),
-              );
-              if (confirmed._tag === "Failure" || !confirmed.value) return;
-            }
-            const result = await deleteThread(threadRef);
-            if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-              const error = squashAtomCommandFailure(result);
-              toastManager.add(
-                stackedThreadToast({
-                  type: "error",
-                  title: gt`Failed to delete thread`,
-                  description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-                }),
-              );
-              return;
-            }
+            await attemptDeleteThread(threadRef, thread.title);
             return;
           }
           default:
@@ -3256,15 +3286,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const newThreadShortcutLabel =
-    shortcutLabelForCommand(keybindings, "chat.new") ??
     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
-      : undefined);
+      : undefined) ?? shortcutLabelForCommand(keybindings, "chat.new");
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
-      <SidebarContent
+      <div className="flex min-h-0 flex-1 pt-2.5">
+        <SidebarUtilityRail />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
         fixedHeader={
@@ -3511,6 +3543,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 </Combobox>
               }
               onNewThread={handleNewThreadClick}
+              onOpenExternalSessions={() => setExternalSessionsOpen(true)}
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
@@ -3742,8 +3775,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 ? "unsettle"
                                 : "settle"
                           }
-                          settlementSupported={serverConfigs.has(thread.environmentId)}
-                          snoozeSupported={serverConfigs.has(thread.environmentId)}
+                          settlementSupported={
+                            inboxTriageEnabled && serverConfigs.has(thread.environmentId)
+                          }
+                          snoozeSupported={
+                            inboxTriageEnabled && serverConfigs.has(thread.environmentId)
+                          }
                           pinningSupported={serverConfigs.has(thread.environmentId)}
                           multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
                           isPinned={thread.pinnedAt != null}
@@ -3801,6 +3838,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                           onContextMenu={handleThreadContextMenu}
                           onSettle={attemptSettleStable}
+                          onArchive={attemptArchiveStable}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
                           onSnooze={attemptSnooze}
@@ -4043,6 +4081,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter />
+        </div>
+      </div>
+      <ExternalSessionsDialog
+        open={externalSessionsOpen}
+        onOpenChange={setExternalSessionsOpen}
+        environmentIds={[...connectedEnvironmentIds]}
+      />
     </SidebarFolderDrop>
   );
 }

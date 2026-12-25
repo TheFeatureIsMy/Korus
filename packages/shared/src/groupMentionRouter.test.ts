@@ -81,5 +81,18 @@ describe("groupMentionRouter", () => {
         participants: PARTICIPANTS,
       }),
     ).toEqual([]);
+
+    // Agents cannot broadcast @all or @everyone to prevent exponential fan-out
+    expect(
+      resolveGroupMentionTargets({
+        text: "@all @everyone please check",
+        senderKind: "agent",
+        senderHandle: "claude",
+        hopDepth: 1,
+        maxAutoTurns: 3,
+        allowPeerMentions: true,
+        participants: PARTICIPANTS,
+      }),
+    ).toEqual([]);
   });
 });

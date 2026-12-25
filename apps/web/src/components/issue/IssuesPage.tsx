@@ -24,6 +24,7 @@ import type {
   ProjectId,
 } from "@t3tools/contracts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { AnimatedContent } from "../reactbits/AnimatedContent";
 import {
   ArrowDownUpIcon,
   AtSignIcon,
@@ -565,7 +566,7 @@ export function IssuesPage() {
   const listBody: ReactNode = !issuesSupported ? (
     <PullRequestsUnavailableState
       title={gt`Issues unavailable`}
-      error={gt`Update this environment's T3 Code server to browse issues.`}
+      error={gt`Update this environment's Korus server to browse issues.`}
     />
   ) : noneAnswered && list.isPending ? (
     <PullRequestListGhost />
@@ -606,7 +607,8 @@ export function IssuesPage() {
       </EmptyHeader>
     </Empty>
   ) : (
-    <div className="flex flex-col gap-6">
+    <AnimatedContent distancePx={8}>
+      <div className="flex flex-col gap-6">
       {list.error ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning-surface px-3 py-2 text-xs">
           <span>
@@ -710,7 +712,8 @@ export function IssuesPage() {
           </section>
         );
       })}
-    </div>
+      </div>
+    </AnimatedContent>
   );
 
   return (

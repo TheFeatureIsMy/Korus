@@ -7,6 +7,7 @@ import {
   PencilIcon,
   PinIcon,
   PinOffIcon,
+  RotateCwIcon,
   RouteIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -64,6 +65,7 @@ import { usePrimaryCloudLinkState } from "~/cloud/cloudLinkState";
 import { t3ConnectMcpUrl } from "~/cloud/t3ConnectState";
 import { useManagedTunnelUsage } from "~/cloud/managedRelayState";
 import { useT3ConnectAccountPage } from "../clerk/T3ConnectAccountPages";
+import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
 import { TunnelLimitAlert, TunnelUsageMeter, TunnelUsageMeterSkeleton } from "../cloud/TunnelUsage";
 import { environmentCatalog } from "~/connection/catalog";
 import { isLoopbackHostname } from "~/environments/primary/target";
@@ -694,6 +696,7 @@ function ConfiguredCloudLinkRow({
     reconcileCloudState,
   } = useCloudLinkController(environmentId);
   const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  const clerkLoadFailed = useClerkLoadFailed();
   // The server unlinks and refuses relay changes under such a policy; unlinking stays possible.
   const messages = useMessages();
   const connectDenial = managedCapabilityDenial(
@@ -730,6 +733,7 @@ function ConfiguredCloudLinkRow({
   // sign-in button instead of its switch; the onboarding dialog that opens after
   // a fresh sign-in offers both linking and publishing.
   const signedOut = isSignedIn === false;
+  const clerkLoading = isSignedIn === undefined && !clerkLoadFailed;
   const signInButton = (
     <Button size="sm" variant="outline" onClick={openAuthPrompt}>
       <T>Sign in</T>
@@ -828,25 +832,38 @@ function ConfiguredCloudLinkRow({
 
   return (
     <>
-      {showSwitch ? (
+      {clerkLoadFailed ? (
+        <SettingsRow
+          title={setting("t3-connect").title}
+          description={gt`Could not load T3 Connect sign-in service (Clerk UI failed to load). Check network/cache and retry.`}
+          control={
+            <Button size="sm" variant="outline" onClick={retryClerkLoad}>
+              <RotateCwIcon aria-hidden />
+              <T>Retry</T>
+            </Button>
+          }
+        />
+      ) : showSwitch ? (
         <SettingsRow
           title={setting("t3-connect").title}
           description={
             connectDenial !== undefined && !managedTunnelActive
               ? connectDenial
-              : signedOut
-                ? gt`Sign in to make this environment available to your other devices through T3 Connect.`
-                : linkRevoked
-                  ? gt`This environment was removed from T3 Connect. Turn it on to link it again.`
-                  : managedTunnelActive
-                    ? reachability?.status === "unreachable"
-                      ? gt`T3 Connect is on, but other devices cannot reach this environment.`
-                      : reachability?.status === "reachable"
-                        ? gt`This environment is available to your other devices through T3 Connect.`
-                        : gt`T3 Connect is on. Reachability has not been checked yet.`
-                    : managedTunnelOutOfSync
-                      ? gt`T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.`
-                      : gt`Make this environment available to your other devices through T3 Connect.`
+              : clerkLoading
+                ? gt`Loading T3 Connect sign-in status…`
+                : signedOut
+                  ? gt`Sign in to make this environment available to your other devices through T3 Connect.`
+                  : linkRevoked
+                    ? gt`This environment was removed from T3 Connect. Turn it on to link it again.`
+                    : managedTunnelActive
+                      ? reachability?.status === "unreachable"
+                        ? gt`T3 Connect is on, but other devices cannot reach this environment.`
+                        : reachability?.status === "reachable"
+                          ? gt`This environment is available to your other devices through T3 Connect.`
+                          : gt`T3 Connect is on. Reachability has not been checked yet.`
+                      : managedTunnelOutOfSync
+                        ? gt`T3 Connect is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn T3 Connect on to repair it.`
+                        : gt`Make this environment available to your other devices through T3 Connect.`
           }
           status={operationError ?? cloudLinkState.error ?? reachabilityStatus}
           managed={managedTunnelActive ? undefined : connectDenial}
@@ -857,13 +874,17 @@ function ConfiguredCloudLinkRow({
               <CloudLinkSwitch
                 checked={managedTunnelActive}
                 disabled={switchDisabled || tunnelNeedsConfigure}
-                disabledReason={disabledReason ?? (tunnelNeedsConfigure ? configureReason : null)}
+                disabledReason={
+                  clerkLoading
+                    ? gt`Waiting for T3 Connect sign-in service to load.`
+                    : (disabledReason ?? (tunnelNeedsConfigure ? configureReason : null))
+                }
                 onCheckedChange={(enabled) => void updateManagedTunnel(enabled)}
               />
             )
           }
         >
-          {signedOut || connectDenial !== undefined ? null : (
+          {clerkLoading || signedOut || connectDenial !== undefined ? null : (
             <T3ConnectTunnelUsage tunnelLimit={tunnelLimit} />
           )}
         </SettingsRow>
@@ -875,10 +896,10 @@ function ConfiguredCloudLinkRow({
       ) : (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt`Run \`t3 connect link\` on the host, then restart T3 Code there.`}
+          description={gt`Run \`t3 connect link\` on the host, then restart Korus there.`}
         />
       )}
-      {signedOut && showSwitch ? null : (
+      {clerkLoadFailed || clerkLoading || (signedOut && showSwitch) ? null : (
         <SettingsRow
           title={setting("publish-agent-activity").title}
           description={

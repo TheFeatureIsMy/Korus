@@ -811,3 +811,141 @@ it.effect(
     );
   },
 );
+
+it.effect("polls built-in HTTP provider adapters and emits wire-compatible quotaAccounts", () => {
+  let copilotStatus = 200;
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      if (url.href === "https://api.github.com/copilot_internal/user") {
+        expect(request.headers.authorization).toBe("token gh-secret-token");
+        expect(request.headers["x-github-api-version"]).toBe("2025-04-01");
+        if (copilotStatus !== 200) {
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: copilotStatus }));
+        }
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            copilot_plan: "pro",
+            quota_reset_date_utc: "2027-02-01T00:00:00Z",
+            quota_snapshots: {
+              premium_interactions: {
+                entitlement: 300,
+                remaining: 150,
+                percent_remaining: 50,
+                unlimited: false,
+              },
+            },
+          }),
+        );
+      }
+      if (url.href === "https://api.minimax.io/v1/token_plan/remains") {
+        expect(request.headers.authorization).toBe("Bearer mm-secret-token");
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            base_resp: { status_code: 0 },
+            model_remains: [
+              {
+                model_name: "MiniMax-M2.5",
+                current_interval_remaining_percent: 80,
+                end_time: Date.parse("2027-02-01T03:00:00.000Z"),
+              },
+            ],
+          }),
+        );
+      }
+      throw new Error(`Unexpected URL: ${url.href}`);
+    }),
+  );
+
+  return Effect.gen(function* () {
+    const sources = yield* UsageLimitSources.make;
+    yield* sources.refresh;
+    const snapshots = yield* sources.current;
+    const copilot = snapshots.find((s) => s.id === "copilot-test");
+    const minimax = snapshots.find((s) => s.id === "minimax-test");
+    expect(copilot).toMatchObject({
+      id: "copilot-test",
+      kind: "http",
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "copilot",
+          label: "GitHub Copilot (pro)",
+          windows: [
+            {
+              id: "premium_interactions",
+              kind: "monthly",
+              label: "Premium requests (150 / 300)",
+              usedPercent: 50,
+              resetsAt: "2027-02-01T00:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    });
+    expect(copilot?.endpoint).toBeUndefined();
+    expect(minimax).toMatchObject({
+      id: "minimax-test",
+      kind: "http",
+      accounts: [],
+      quotaAccounts: [
+        {
+          id: "minimax",
+          label: "MiniMax Coding Plan",
+          windows: [
+            {
+              id: "interval_minimax_m2_5",
+              kind: "session",
+              label: "MiniMax-M2.5 · Interval",
+              usedPercent: 20,
+              resetsAt: "2027-02-01T03:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    });
+    expect(minimax?.endpoint).toBeUndefined();
+
+    copilotStatus = 401;
+    yield* sources.refresh;
+    const rejected = (yield* sources.current).find((s) => s.id === "copilot-test");
+    expect(rejected).toMatchObject({
+      accounts: [],
+      error: "Authentication rejected (HTTP 401).",
+    });
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("copilot-test")]: {
+            kind: "http",
+            adapter: "copilot",
+            label: "Copilot Work",
+            url: "https://api.github.com/copilot_internal/user",
+            managementKey: "gh-secret-token",
+            enabled: true,
+          },
+          [UsageLimitSourceId.make("minimax-test")]: {
+            kind: "http",
+            adapter: "minimax",
+            label: "MiniMax Global",
+            url: "https://api.minimax.io/v1/token_plan/remains",
+            managementKey: "mm-secret-token",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      Layer.succeed(HttpClient.HttpClient, client),
+      NodeCrypto.layer,
+    ]),
+  );
+});

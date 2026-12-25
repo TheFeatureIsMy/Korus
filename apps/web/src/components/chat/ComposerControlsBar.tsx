@@ -3,9 +3,16 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, PuzzleIcon, UserCogIcon } from "lucide-react";
+import { useAtomValue } from "@effect/atom-react";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { useComposerMenuProps } from "./composerEventScope";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
+import { ComposerMemoryPopover } from "./ComposerMemoryPopover";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
@@ -132,6 +139,38 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
+  const agentProfiles =
+    useAtomValue(serverEnvironment.settingsValueAtom(environmentId))?.agentProfiles ?? [];
+  const pluginsQuery = useEnvironmentQuery(
+    serverEnvironment.plugins({
+      environmentId,
+      input: props.workspaceCwd ? { workspaceCwd: props.workspaceCwd } : {},
+    }),
+  );
+  const pluginComposerActions = (pluginsQuery.data?.plugins ?? [])
+    .filter((plugin) => plugin.enabled && plugin.valid)
+    .flatMap((plugin) =>
+      plugin.composerActions.map((action) => ({
+        key: `${plugin.id}:${action.id}`,
+        action,
+      })),
+    );
+  const composerMenuProps = useComposerMenuProps();
+  const applyAgentProfile = (profile: (typeof agentProfiles)[number]) => {
+    onProviderModelSelect(profile.modelSelection.instanceId, profile.modelSelection.model);
+    if (profile.runtimeMode) handleRuntimeModeChange(profile.runtimeMode);
+    if (profile.interactionMode) {
+      const target = routeKind === "draft" && draftId ? draftId : routeThreadRef;
+      if (target) {
+        useComposerDraftStore.getState().setInteractionMode(target, profile.interactionMode);
+      }
+    }
+    if (profile.systemPrompt) {
+      onPromptEdit((prompt) =>
+        prompt.trim().length > 0 ? prompt : `${profile.systemPrompt}\n\n`,
+      );
+    }
+  };
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
     accessDisplay,
@@ -265,6 +304,62 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
+      {agentProfiles.length > 0 ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <ComposerControl size={controlSize} aria-label={gt`Agent profiles`} disabled={isSendBusy} />
+            }
+          >
+            <UserCogIcon className="size-3.5" aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="start" {...composerMenuProps}>
+            {agentProfiles.map((profile) => (
+              <MenuItem key={profile.id} onClick={() => applyAgentProfile(profile)}>
+                {profile.name}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      {pluginComposerActions.length > 0 ? (
+        <Menu>
+          <MenuTrigger
+            render={
+              <ComposerControl
+                size={controlSize}
+                aria-label={gt`Plugin actions`}
+                disabled={isSendBusy}
+              />
+            }
+          >
+            <PuzzleIcon className="size-3.5" aria-hidden />
+          </MenuTrigger>
+          <MenuPopup align="start" {...composerMenuProps}>
+            {pluginComposerActions.map((entry) => (
+              <MenuItem
+                key={entry.key}
+                onClick={() => {
+                  const textToInsert = entry.action.promptTemplate ?? entry.action.command;
+                  if (!textToInsert) return;
+                  onPromptEdit((prompt) =>
+                    prompt.trim().length > 0
+                      ? `${prompt.trimEnd()}\n\n${textToInsert}`
+                      : textToInsert,
+                  );
+                }}
+              >
+                {entry.action.label}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      <ComposerMemoryPopover
+        environmentId={environmentId}
+        size={controlSize}
+        disabled={isSendBusy}
+      />
       {composerModelPicker}
 
       <>

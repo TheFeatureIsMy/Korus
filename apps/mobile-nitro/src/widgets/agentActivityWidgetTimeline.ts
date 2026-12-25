@@ -1,4 +1,5 @@
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
+import { decryptRelayAggregateFields } from "@t3tools/shared/privacyEnvelope";
 import { msg, part, plural } from "gt-i18n";
 
 import { m, type MessageResolver } from "../i18n/messages.ts";
@@ -129,6 +130,7 @@ export function buildAgentActivityWidgetPayload(
   source: AgentActivityWidgetSource,
   now: number,
   resolve: MessageResolver = m,
+  relayKeysByEnvironment?: Readonly<Record<string, ReadonlyArray<Uint8Array>>>,
 ): { readonly props: AgentActivityProps; readonly expiries: number[] } {
   const updatedAt = new Date(now).toISOString();
   if (source.kind !== "snapshot" || !source.aggregate) {
@@ -152,7 +154,11 @@ export function buildAgentActivityWidgetPayload(
     };
   }
 
-  const { aggregate } = source;
+  const aggregate = decryptRelayAggregateFields(
+    source.aggregate,
+    relayKeysByEnvironment,
+    resolve(msg("Encrypted update")),
+  );
   const props: AgentActivityProps = {
     text: agentActivityText(Math.max(aggregate.activeCount, aggregate.activities.length), resolve),
     title: aggregate.title,

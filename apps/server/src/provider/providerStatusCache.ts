@@ -36,6 +36,8 @@ const BUILT_IN_DRIVER_ORDER: ReadonlyArray<string> = [
   "fx",
   "kiro",
   "qoder",
+  "kimi",
+  "grok",
 ];
 
 const driverRank = (driver: string): number => {

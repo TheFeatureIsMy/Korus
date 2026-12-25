@@ -41,6 +41,7 @@ import { servicePreflightCommand } from "./cli/servicePreflight.ts";
 import { themeCommand } from "./cli/theme.ts";
 import { traceCommand } from "./cli/trace.ts";
 import { triageCommand } from "./cli/triage.ts";
+import { claudeCommand, codexCommand, mirrorCommand, partitionMirrorArgv } from "./cli/mirror.ts";
 import { connectCommand, statusCommand, upCommand } from "./cli/up.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
@@ -72,7 +73,7 @@ const connectUnavailableCommand = Command.make("connect", {
 export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
   Command.make("t3", { ...sharedServerCommandFlags }).pipe(
     Command.withDescription(
-      "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
+      "Run Korus in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([
@@ -93,6 +94,9 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       browserCommand,
       projectCommand,
       threadCommand,
+      claudeCommand,
+      codexCommand,
+      mirrorCommand,
       feedbackCommand,
       workflowCommand,
       upCommand,
@@ -137,7 +141,9 @@ export function runCli() {
     Effect.catchDefect(() => Effect.succeed(true)),
     Effect.flatMap((proceed) =>
       proceed
-        ? Command.run(cli, { version: packageJson.version })
+        ? Command.runWith(cli, { version: packageJson.version })(
+            partitionMirrorArgv(process.argv.slice(2)),
+          )
         : Effect.sync(() => {
             process.exitCode = 130;
           }),

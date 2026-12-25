@@ -16,6 +16,8 @@ import type {
 } from "@t3tools/provider-core/server/driver";
 import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
 import { QoderDriver, type QoderDriverEnv } from "@t3tools/provider-qoder/server";
+import { KimiDriver, type KimiDriverEnv } from "@t3tools/provider-kimi/server";
+import { GrokDriver, type GrokDriverEnv } from "@t3tools/provider-grok/server";
 
 export type BuiltInDriversEnv =
   | AcpRegistryDriverEnv
@@ -26,6 +28,8 @@ export type BuiltInDriversEnv =
   | FxDriverEnv
   | KiroDriverEnv
   | QoderDriverEnv
+  | KimiDriverEnv
+  | GrokDriverEnv
   | OpenCodeDriverEnv
   | PiDriverEnv
   | MuseDriverEnv;
@@ -39,6 +43,8 @@ export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv
   AntigravityDriver,
   KiroDriver,
   QoderDriver,
+  KimiDriver,
+  GrokDriver,
   PiDriver,
   MuseDriver,
   AcpRegistryDriver,

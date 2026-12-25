@@ -84,11 +84,15 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   onDismiss,
   errorClass,
   errorCode,
+  onRetry,
+  onChangeModel,
 }: {
   error: string | null;
   errorClass?: OrchestrationV2ProviderFailureClass | null;
   errorCode?: string | null;
   onDismiss?: () => void;
+  onRetry?: (() => void) | undefined;
+  onChangeModel?: (() => void) | undefined;
 }) {
   const gt = useGT();
   if (!error) return null;
@@ -121,6 +125,16 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
         </AlertDescription>
         {(chatGptLimit || onDismiss) && (
           <AlertAction>
+            {!chatGptLimit && onRetry ? (
+              <Button variant="default" size="sm" onClick={onRetry}>
+                <T>Retry</T>
+              </Button>
+            ) : null}
+            {!chatGptLimit && onChangeModel ? (
+              <Button variant="ghost" size="sm" onClick={onChangeModel}>
+                <T>Change model</T>
+              </Button>
+            ) : null}
             {workspaceLimit ? (
               <Button variant="default" size="sm" onClick={copyAdminRequest}>
                 <T>Copy request for admin</T>

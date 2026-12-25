@@ -186,8 +186,18 @@ describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
     const cursor = ProviderDriverKind.make("cursor");
     const codex = ProviderDriverKind.make("codex");
+    const qoder = ProviderDriverKind.make("qoder");
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const grok = ProviderDriverKind.make("grok");
     expect(resolveProviderInstanceEnabled({ driver: cursor, config: {} })).toBe(false);
     expect(resolveProviderInstanceEnabled({ driver: codex, config: {} })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: qoder, config: {} })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: antigravity, config: {} })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: grok, config: {} })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: grok, enabled: true, config: {} })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: grok, enabled: false, config: {} })).toBe(
+      false,
+    );
     expect(
       resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("ollama"), config: {} }),
     ).toBe(true);
@@ -206,6 +216,16 @@ describe("provider enabled defaults", () => {
     expect(
       resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: { enabled: true } }),
     ).toBe(false);
+    expect(
+      resolveProjectProviderInstanceEnabled(
+        {
+          ...DEFAULT_SERVER_SETTINGS,
+          providerInstances: { grok: { driver: grok, enabled: true, config: {} } },
+        },
+        null,
+        ProviderInstanceId.make("grok"),
+      ),
+    ).toBe(true);
   });
 });
 

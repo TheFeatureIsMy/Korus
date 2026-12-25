@@ -1866,6 +1866,29 @@ it.layer(
           merged,
         );
       });
+
+      it("keeps newly discovered plan metadata while preserving authenticated status", () => {
+        const enrichedProbe = {
+          ...restartProbe,
+          auth: {
+            status: "unknown",
+            type: "oauth-personal",
+            label: "Google AI Pro",
+            email: "user@example.com",
+          },
+        } as const satisfies ServerProvider;
+        const merged = ProviderRegistry.mergeProviderSnapshot(signedIn, enrichedProbe);
+        assert.deepStrictEqual(merged.auth, {
+          status: "authenticated",
+          type: "oauth-personal",
+          label: "Google AI Pro",
+          email: "user@example.com",
+        });
+        assert.deepStrictEqual(
+          ProviderRegistry.mergeProviderSnapshot(merged, restartProbe).auth,
+          merged.auth,
+        );
+      });
     });
 
     it("fills missing capabilities from the previous provider snapshot", () => {

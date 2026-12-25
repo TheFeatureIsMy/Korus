@@ -2977,10 +2977,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "T3 Tools <hello@t3.codes>",
+      maintainer: "XCode",
       protocols: [
         {
-          name: "T3 Code",
+          name: "XCode",
           schemes: ["t3code", "t3code-dev"],
         },
       ],
@@ -4097,10 +4097,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "T3 Code is an open-source desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects. Connect from desktop, web, or mobile to continue working remotely.",
+      "XCode is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects.",
     license: "MIT",
-    homepage: "https://t3.codes",
-    author: "T3 Tools",
+    author: "XCode",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,

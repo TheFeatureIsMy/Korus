@@ -346,6 +346,10 @@ export type SettingsRoutes = {
   LicenseDetail: { readonly entryKey: string };
   Legal: undefined;
   Labs: undefined;
+  Gateway: undefined;
+  Memory: undefined;
+  GroupChat: undefined;
+  ToolConfigSync: undefined;
   Archive: undefined;
   /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */
   ConnectOnboarding: undefined;

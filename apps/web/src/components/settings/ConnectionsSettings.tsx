@@ -3,7 +3,14 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  SmartphoneIcon,
+} from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -13,6 +20,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthStandardClientScopes,
   allowsPreviewTunnel,
   isManagedSettingPath,
   type AuthClientSession,
@@ -54,6 +62,9 @@ import { RenameEnvironmentDialog } from "./RenameEnvironmentDialog";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
+import { ConnectMobileDialog } from "./ConnectMobileDialog";
+import { QuickTunnelSection } from "./QuickTunnelSection";
+import { SshBootstrapSection } from "./SshBootstrapSection";
 import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -140,7 +151,9 @@ import {
   toDesktopClientSessionRecord,
   selectPairingEndpoint,
   isServerNetworkAccessible,
+  isQrShareableEndpoint,
   isTailscaleHttpsEndpoint,
+  mergeQuickTunnelAdvertisedEndpoint,
   endpointDefaultPreferenceKey,
 } from "./ConnectionsSettings.logic";
 import {
@@ -360,6 +373,15 @@ function ConnectionsSettingsContent({
     ReadonlyMap<string, string>
   >(() => new Map());
   const [newestPairingLinkId, setNewestPairingLinkId] = useState<string | null>(null);
+  const [connectMobileOpen, setConnectMobileOpen] = useState(false);
+  const [connectMobileCredentialId, setConnectMobileCredentialId] = useState<string | null>(null);
+  const [connectMobileBaselineSessionIds, setConnectMobileBaselineSessionIds] =
+    useState<ReadonlySet<string> | null>(null);
+  const [isAutoMintingMobileCode, setIsAutoMintingMobileCode] = useState(false);
+  const [autoMintMobileError, setAutoMintMobileError] = useState<string | null>(null);
+  const createMobilePairingCredential = useAtomCommand(authEnvironment.createPairingCredential, {
+    reportFailure: false,
+  });
   const handlePairingLinkCreated = (created: AuthPairingCredentialResult) => {
     setCreatedPairingCredentials((current) => new Map(current).set(created.id, created.credential));
     setNewestPairingLinkId(created.id);
@@ -452,6 +474,15 @@ function ConnectionsSettingsContent({
       ? authEnvironment.accessChanges({
           environmentId: accessEnvironmentId,
           input: null,
+        })
+      : null,
+    m,
+  );
+  const quickTunnelQuery = useEnvironmentQuery(
+    showsAccess && accessEnvironmentId !== null
+      ? serverEnvironment.quickTunnelStatus({
+          environmentId: accessEnvironmentId,
+          input: {},
         })
       : null,
     m,
@@ -856,9 +887,74 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
     ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
     : [];
-  const visibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
+  const baseVisibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
     ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
     : visibleDesktopNetworkAdvertisedEndpoints;
+  const visibleDesktopAdvertisedEndpoints = mergeQuickTunnelAdvertisedEndpoint(
+    baseVisibleDesktopAdvertisedEndpoints,
+    quickTunnelQuery.data,
+    m,
+  );
+  const activePairingLinkIds =
+    canReadAccess && authAccessChanges.data?.type === "snapshot"
+      ? new Set(visibleDesktopPairingLinks.map((link) => link.id))
+      : null;
+  const connectMobileClientSessions =
+    canReadAccess && authAccessChanges.data?.type === "snapshot" ? desktopClientSessions : null;
+  const handleConnectMobilePairingCreated = (created: AuthPairingCredentialResult) => {
+    handlePairingLinkCreated(created);
+    setConnectMobileCredentialId(created.id);
+    setConnectMobileBaselineSessionIds(
+      connectMobileClientSessions
+        ? new Set(connectMobileClientSessions.map((session) => session.sessionId))
+        : null,
+    );
+  };
+  const handleOpenConnectMobile = async () => {
+    setAutoMintMobileError(null);
+    setConnectMobileOpen(true);
+    if (
+      accessEnvironmentId === null ||
+      !canWriteAccess ||
+      isAutoMintingMobileCode ||
+      !visibleDesktopAdvertisedEndpoints.some(isQrShareableEndpoint)
+    ) {
+      return;
+    }
+    const hasUnconsumedCredential =
+      connectMobileCredentialId !== null &&
+      createdPairingCredentials.has(connectMobileCredentialId) &&
+      (activePairingLinkIds === null || activePairingLinkIds.has(connectMobileCredentialId));
+    if (hasUnconsumedCredential) {
+      return;
+    }
+    const scopes = AuthStandardClientScopes.filter(
+      (scope) => currentSessionScopes?.includes(scope) ?? false,
+    );
+    if (
+      scopes.length === 0 ||
+      !readEnvironmentScope(accessEnvironmentId, AuthAccessWriteScope) ||
+      !scopes.every((scope) => readEnvironmentScope(accessEnvironmentId, scope))
+    ) {
+      return;
+    }
+    setIsAutoMintingMobileCode(true);
+    const result = await createMobilePairingCredential({
+      environmentId: accessEnvironmentId,
+      input: { label: gt`Mobile app`, scopes },
+    });
+    setIsAutoMintingMobileCode(false);
+    if (result._tag === "Success") {
+      handleConnectMobilePairingCreated(result.value);
+    } else if (!isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      setAutoMintMobileError(
+        error instanceof Error
+          ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+          : gt`Failed to create pairing code.`,
+      );
+    }
+  };
   const defaultDesktopNetworkAdvertisedEndpoint = selectPairingEndpoint(
     visibleDesktopNetworkAdvertisedEndpoints,
     defaultAdvertisedEndpointKey,
@@ -1134,7 +1230,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         {desktopWslState.enabled ? (
           <SettingsRow
             title={gt`WSL only`}
-            description={gt`Run only the WSL backend. T3 Code restarts when this changes.`}
+            description={gt`Run only the WSL backend. Korus restarts when this changes.`}
             className="bg-muted/20 pl-7 sm:pl-8"
             control={
               <Switch
@@ -1314,6 +1410,42 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
+          {canReadAccess || canWriteAccess ? (
+            <SettingsSection
+              id="connect-mobile"
+              title={gt`Connect mobile app`}
+              icon={<SmartphoneIcon aria-hidden className="size-4" />}
+              description={gt`Pair your phone over LAN, Tailscale, or a one-click Quick Tunnel. Compatible with the official T3 Code mobile app.`}
+            >
+              <SettingsRow
+                title={
+                  quickTunnelQuery.data?.state === "running" && quickTunnelQuery.data.publicUrl
+                    ? gt`Tunnel active`
+                    : isLocalBackendNetworkAccessible
+                      ? gt`Local network ready`
+                      : gt`Ready to pair`
+                }
+                description={
+                  quickTunnelQuery.data?.state === "running" && quickTunnelQuery.data.publicUrl
+                    ? gt`Public endpoint: ${{ url: quickTunnelQuery.data.publicUrl }}`
+                    : isLocalBackendNetworkAccessible
+                      ? gt`Scan a QR code from the mobile app to connect directly.`
+                      : gt`Open the pairing wizard to enable LAN access, Tailscale Funnel, or an accountless Quick Tunnel.`
+                }
+                control={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="default"
+                    onClick={() => void handleOpenConnectMobile()}
+                  >
+                    <SmartphoneIcon aria-hidden />
+                    <T>Connect mobile</T>
+                  </Button>
+                }
+              />
+            </SettingsSection>
+          ) : null}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1485,6 +1617,39 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             ) : null}
           </SettingsSection>
 
+          <QuickTunnelSection
+            environmentId={accessEnvironmentId}
+            canManage={canWriteAccess}
+            status={quickTunnelQuery.data}
+            isPending={quickTunnelQuery.isPending && quickTunnelQuery.data === null}
+            error={quickTunnelQuery.error}
+            onRefresh={() => quickTunnelQuery.refresh()}
+          />
+          <ConnectMobileDialog
+            open={connectMobileOpen}
+            onOpenChange={setConnectMobileOpen}
+            environmentId={accessEnvironmentId}
+            endpoints={visibleDesktopAdvertisedEndpoints}
+            activePairingIds={activePairingLinkIds}
+            clientSessions={connectMobileClientSessions}
+            baselineSessionIds={connectMobileBaselineSessionIds}
+            createdPairingCredentials={createdPairingCredentials}
+            activeCredentialId={connectMobileCredentialId}
+            isAutoMintingCode={isAutoMintingMobileCode}
+            autoMintError={autoMintMobileError}
+            onPairingLinkCreated={handleConnectMobilePairingCreated}
+            delegatableScopes={currentSessionScopes ?? []}
+            canWriteAccess={canWriteAccess}
+            canManageLocalBackend={canManageLocalBackend}
+            hasDesktopBridge={desktopBridge !== undefined}
+            isNetworkAccessible={isLocalBackendNetworkAccessible}
+            quickTunnelStatus={quickTunnelQuery.data}
+            onQuickTunnelRefresh={() => quickTunnelQuery.refresh()}
+            onRequestEnableNetworkAccess={() =>
+              setPendingDesktopServerExposureMode("network-accessible")
+            }
+          />
+
           {canReadAccess || canWriteAccess ? (
             <FoldedSettingsSection
               id="authorized-clients"
@@ -1568,8 +1733,8 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </AlertDialogTitle>
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
-                    ? gt`Let your other devices connect to T3 Code over the network. Pair devices to give them access. T3 Code will restart.`
-                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. T3 Code will restart.`}
+                    ? gt`Let your other devices connect to Korus over the network. Pair devices to give them access. Korus will restart.`
+                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. Korus will restart.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -1627,15 +1792,15 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <AlertDialogDescription>
                   {pendingWslChange?.kind === "disable"
                     ? pendingWslChange.wasWslOnly
-                      ? gt`T3 Code will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
-                      : gt`The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in T3 Code until you re-enable WSL.`
+                      ? gt`Korus will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
+                      : gt`The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Korus until you re-enable WSL.`
                     : pendingWslChange?.kind === "distro"
-                      ? gt`T3 Code will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.`
+                      ? gt`Korus will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.`
                       : pendingWslChange?.kind === "enable"
                         ? gt`Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.`
                         : pendingWslChange?.nextValue
-                          ? gt`T3 Code will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.`
-                          : gt`T3 Code will restart and bring the Windows backend back up alongside WSL.`}
+                          ? gt`Korus will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.`
+                          : gt`Korus will restart and bring the Windows backend back up alongside WSL.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -1723,7 +1888,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                   <T>Disable Tailscale HTTPS?</T>
                 </AlertDialogTitle>
                 <AlertDialogDescription>
-                  <T>T3 Code will restart the local backend without Tailscale Serve.</T>
+                  <T>Korus will restart the local backend without Tailscale Serve.</T>
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -1764,7 +1929,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 </DialogTitle>
                 <DialogDescription>
                   <T>
-                    T3 Code will restart the local backend with Tailscale Serve enabled and ask
+                    Korus will restart the local backend with Tailscale Serve enabled and ask
                     Tailscale to proxy HTTPS traffic to this backend.
                   </T>
                 </DialogDescription>
@@ -1983,6 +2148,9 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
         : null}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
+      {primaryEnvironmentId !== null ? (
+        <SshBootstrapSection environmentId={primaryEnvironmentId} />
+      ) : null}
     </SettingsPageContainer>
   );
 }

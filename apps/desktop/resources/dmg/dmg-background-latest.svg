@@ -16,11 +16,11 @@
   <path d="M-60 293C95 220 214 304 362 256S559 191 707 257" stroke="url(#veil)" stroke-width="146" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M-60 306C113 252 223 298 367 272S553 242 707 280" stroke="url(#silk)" stroke-width="86" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M-60 266C113 212 223 258 367 232S553 202 707 240" stroke="#F5F5F5" stroke-width="0.8" fill="none" opacity="0.42" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Official XCode mark. -->
+  <!-- Official Korus mark. -->
   <svg x="32" y="23" width="30" height="18" viewBox="16 36.2 94.2 57.6" fill="#303034">
     <path d="M16 37H29.5L38 52.61L46.5 37H60L44.75 65L60 93H46.5L38 77.39L29.5 93H16L31.25 65L16 37ZM89.2 93.8C82 93.8 76 91.6 71.3 87.1C66.6 82.6 64.2 76 64.2 67.4V62.6C64.2 54 66.6 47.4 71.3 42.9C76 38.4 82 36.2 89.2 36.2C95.4 36.2 100.6 38 104.5 41.6C108 44.8 109.9 49 110.2 54.2H97.2C96.8 51.6 95.8 49.7 94.3 48.5C92.8 47.2 91 46.6 89 46.6C85.4 46.6 82.5 48 80.5 50.8C78.4 53.6 77.4 57.5 77.4 62.6V67.4C77.4 72.5 78.4 76.4 80.5 79.2C82.5 82 85.4 83.4 89 83.4C91.1 83.4 92.9 82.8 94.4 81.6C95.9 80.3 96.8 78.4 97.2 75.8H110.2C109.9 81 108 85.2 104.5 88.4C100.6 92 95.4 93.8 89.2 93.8Z"/>
   </svg>
-  <text x="320" y="104" fill="#303034" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag XCode into Applications.</text>
+  <text x="320" y="104" fill="#303034" font-family="Helvetica" font-size="23" font-weight="700" text-anchor="middle">Drag Korus into Applications.</text>
   <path d="M270 204Q320 179 370 204M358 190L370 204L351 209" stroke="#505057" stroke-width="2.2" fill="none" opacity="1" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="320" y="367" fill="#626269" font-family="Helvetica" font-size="12" font-weight="400" text-anchor="middle">Once copied, open it from Applications.</text>
 </svg>

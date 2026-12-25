@@ -7,18 +7,16 @@ import {
   type RunId,
 } from "@t3tools/contracts";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
-import { deadlineStore } from "@t3tools/client-runtime/clock";
-import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
-import { GaugeIcon } from "lucide-react";
+import { ArrowLeftRightIcon, GaugeIcon } from "lucide-react";
 import { useState } from "react";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { OpenAI } from "../Icons";
 import { ChatGptUsageButton } from "../settings/ChatGptUsageButton";
-import { Button, InlineButton } from "../ui/button";
+import { Button } from "../ui/button";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { toastManager } from "../ui/toast";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -36,6 +34,15 @@ type RecoveryProps = {
   timestampFormat: TimestampFormat;
   resetPassed?: boolean;
   displayPassed?: boolean;
+  failover?: {
+    readonly label: string;
+    readonly disabled?: boolean;
+    readonly onFailover: () => Promise<void>;
+  } | null;
+  /** Opens the model/account picker when no sibling account can take over automatically. */
+  onChooseModel?: () => void;
+  /** Resumes the failed run once the account's quota has reset. */
+  onResume?: () => Promise<void>;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
 };
 
@@ -77,10 +84,19 @@ export function useUsageLimitRecoveryBannerItem(
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem | null {
   const displayAt = props === null ? null : limitRecoveryScheduleState(props).displayAt;
-  const resetPassed = useDeadlinePassed(props === null ? null : parseEpochMs(props.resetAt));
-  const displayPassed = useDeadlinePassed(parseEpochMs(displayAt));
+  const resetDeadlinePassed = useDeadlinePassed(
+    props === null ? null : parseEpochMs(props.resetAt),
+  );
+  const displayDeadlinePassed = useDeadlinePassed(parseEpochMs(displayAt));
   if (props === null) return null;
-  return usageLimitRecoveryBannerItem({ ...props, resetPassed, displayPassed }, resolve);
+  return usageLimitRecoveryBannerItem(
+    {
+      ...props,
+      resetPassed: props.resetPassed ?? resetDeadlinePassed,
+      displayPassed: props.displayPassed ?? displayDeadlinePassed,
+    },
+    resolve,
+  );
 }
 
 function usageLimitRecoveryBannerItem(
@@ -88,16 +104,36 @@ function usageLimitRecoveryBannerItem(
   resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
   const { runId, errorCode, resetAt, timestampFormat } = props;
-  const { canSchedule, resumes, displayAt } = limitRecoveryScheduleState(props);
+  const { resumes, displayAt } = limitRecoveryScheduleState(props);
   const resetAtMs = parseEpochMs(resetAt);
   const displayAtMs = parseEpochMs(displayAt);
   const resetPassed = props.resetPassed ?? (resetAtMs !== null && resetAtMs <= Date.now());
   const displayPassed = props.displayPassed ?? (displayAtMs !== null && displayAtMs <= Date.now());
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
-  const recoveryActions = canSchedule ? (
-    <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
+
+  // A frozen run offers exactly one way forward: switch to another account/model and continue.
+  // Scheduling, snoozing, and cancelling auto-resume stay out of the frozen state on purpose.
+  const primaryAction = resetPassed ? (
+    props.onResume ? (
+      <ResumeNowAction key={`resume:${runId}`} onResume={props.onResume} />
+    ) : props.failover ? (
+      <FailoverAction key={`failover:${runId}:${props.failover.label}`} {...props.failover} />
+    ) : null
+  ) : props.failover ? (
+    <FailoverAction key={`failover:${runId}:${props.failover.label}`} {...props.failover} />
+  ) : props.onChooseModel ? (
+    <ChooseModelAction key={`choose:${runId}`} onChooseModel={props.onChooseModel} />
   ) : null;
+  const action =
+    resetPassed && props.onChooseModel ? (
+      <>
+        {primaryAction}
+        <ChooseModelAction key={`choose-recovered:${runId}`} onChooseModel={props.onChooseModel} />
+      </>
+    ) : (
+      primaryAction
+    );
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -119,7 +155,7 @@ function usageLimitRecoveryBannerItem(
       icon: <GaugeIcon />,
       title: resolve(msg("Usage limit reached")),
       description: resetDescription,
-      actions: recoveryActions,
+      actions: action,
     };
   }
   // OpenAI's partner guidelines specify this ChatGPT notice and its actions.
@@ -136,7 +172,7 @@ function usageLimitRecoveryBannerItem(
       : resetDescription,
     actions: (
       <>
-        {recoveryActions}
+        {action}
         {workspaceLimit ? (
           <Button size="xs" variant="ghost" onClick={copyAdminRequest}>
             <T>Copy request for admin</T>
@@ -149,67 +185,68 @@ function usageLimitRecoveryBannerItem(
   };
 }
 
-function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: RecoveryProps) {
+function FailoverAction({ label, disabled, onFailover }: NonNullable<RecoveryProps["failover"]>) {
   const gt = useGT();
   const [pending, setPending] = useState(false);
 
-  const scheduled =
-    recovery?.runId === runId && recovery.resetAt === resetAt && recovery.autoResume;
-  // The server leaves snoozedUntil in place after the timer wakes the thread,
-  // so a snooze whose reset has passed is no longer active.
-  const resetPassed = useDeadlinePassed(resetAt === null ? null : Date.parse(resetAt));
-  const snoozed =
-    limitRecoveryOwnsSnooze({ runId, resetAt, recovery, snoozedUntil }) && !resetPassed;
-  async function toggle(action: "resume" | "snooze") {
-    if (resetAt === null) return;
-    if (action === "snooze" && !snoozed && Date.parse(resetAt) <= Date.now()) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Could not snooze thread")),
-        description: m(msg("The reset time has passed. Retry the thread manually.")),
-      });
-      // The deadline timer can lag after a throttled tab or sleep; disable now.
-      deadlineStore(Date.parse(resetAt)).refresh();
-      return;
-    }
+  async function handleClick() {
+    if (pending || disabled) return;
     setPending(true);
     try {
-      await onChange({
-        runId,
-        resetAt,
-        ...(action === "resume" ? { autoResume: !scheduled } : { snooze: !snoozed }),
-      });
+      await onFailover();
     } catch (cause) {
       toastManager.add({
         type: "error",
-        title:
-          action === "resume"
-            ? m(msg("Could not change auto-resume"))
-            : m(msg("Could not snooze thread")),
+        title: m(msg("Could not switch account")),
         description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
       });
     }
     setPending(false);
   }
-  // Inline errors would widen the actions column and crush the title.
+
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
-      <InlineButton touchTarget="padded" disabled={pending} onClick={() => void toggle("resume")}>
-        {pending
-          ? gt`Saving...`
-          : scheduled
-            ? gt`Cancel auto-resume`
-            : resetPassed
-              ? gt`Resume now`
-              : gt`Resume at reset`}
-      </InlineButton>
-      <InlineButton
-        touchTarget="padded"
-        disabled={pending || (!snoozed && resetPassed)}
-        onClick={() => void toggle("snooze")}
+    <span className="px-1">
+      <Button
+        size="xs"
+        variant="default"
+        disabled={pending || disabled}
+        onClick={() => void handleClick()}
       >
-        {pending ? gt`Saving...` : snoozed ? gt`Wake now` : gt`Snooze until reset`}
-      </InlineButton>
+        <ArrowLeftRightIcon className="size-3.5" aria-hidden />
+        {pending ? gt`Switching...` : gt`Switch to ${{ target: label }} and continue`}
+      </Button>
+    </span>
+  );
+}
+
+function ChooseModelAction({ onChooseModel }: { readonly onChooseModel: () => void }) {
+  const gt = useGT();
+  return (
+    <span className="px-1">
+      <Button size="xs" variant="default" onClick={onChooseModel}>
+        <ArrowLeftRightIcon className="size-3.5" aria-hidden />
+        {gt`Switch to another account or model`}
+      </Button>
+    </span>
+  );
+}
+
+function ResumeNowAction({ onResume }: { readonly onResume: () => Promise<void> }) {
+  const gt = useGT();
+  const [pending, setPending] = useState(false);
+  return (
+    <span className="px-1">
+      <Button
+        size="xs"
+        variant="default"
+        disabled={pending}
+        onClick={() => {
+          setPending(true);
+          void onResume().finally(() => setPending(false));
+        }}
+      >
+        {pending ? gt`Resuming...` : gt`Resume now`}
+      </Button>
     </span>
   );
 }

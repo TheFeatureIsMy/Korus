@@ -739,6 +739,35 @@ const CACHED_ENV_NAMES = [
 // A fallback's PATH replaces an untrusted cached PATH together with the mise metadata describing it.
 const PATH_ENV_NAMES: ReadonlyArray<string> = ["PATH", "__MISE_DIFF"];
 
+const PROXY_CA_ENV_NAMES: ReadonlyArray<string> = [
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+  "NODE_EXTRA_CA_CERTS",
+  "SSL_CERT_FILE",
+  "AGY_CA_CERT",
+];
+
+const LOCAL_INTERCEPTION_PATTERN = /(\.mitmproxy|mitmdump|agmitm|127\.0\.0\.1:8080|localhost:8080)/iu;
+
+/** Detects inherited or cached local interception proxy/CA env vars that can break TLS probes. */
+export function detectLocalProxyCaOverrides(
+  env: Readonly<Record<string, string | null | undefined>>,
+): ReadonlyArray<{ readonly name: string; readonly value: string }> {
+  const hits: Array<{ readonly name: string; readonly value: string }> = [];
+  for (const name of PROXY_CA_ENV_NAMES) {
+    const value = env[name]?.trim();
+    if (!value) continue;
+    if (LOCAL_INTERCEPTION_PATTERN.test(value)) {
+      hits.push({ name, value });
+    }
+  }
+  return hits;
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -922,6 +951,16 @@ export const make = Effect.gen(function* () {
           yield* Ref.set(trusted, Option.some({ patch: restored, pathTrusted }));
         }
         yield* publish(restored);
+      }
+      const proxyCaOverrides = detectLocalProxyCaOverrides(env);
+      if (proxyCaOverrides.length > 0) {
+        yield* Effect.logWarning(
+          "Detected local interception proxy/CA environment variables that may cause TLS errors. Launch Korus from a clean shell or remove stale entries from shell-environment-cache.json.",
+          {
+            variables: proxyCaOverrides.map(({ name, value }) => `${name}=${value}`),
+            cachePath,
+          },
+        );
       }
       yield* Effect.forkIn(refresh, scope);
       return true;

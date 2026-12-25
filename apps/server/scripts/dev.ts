@@ -55,11 +55,23 @@ const start = () => {
   });
 };
 
+const NON_RUNTIME_PATH_PATTERN = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.d\.[cm]?ts$|\.md$|\.snap$/;
+const autoRestartDisabled = process.env.T3CODE_DEV_NO_RESTART === "1";
+
 const flush = () => {
   debounce = undefined;
-  const [changed] = [...changedPaths].find(isWrittenSinceStart) ?? [];
+  const [changed] =
+    [...changedPaths]
+      .filter(([filePath]) => !NON_RUNTIME_PATH_PATTERN.test(filePath))
+      .find(isWrittenSinceStart) ?? [];
   changedPaths.clear();
   if (changed === undefined || stopping || restartPending) return;
+  if (autoRestartDisabled) {
+    console.log(
+      `[dev] Change detected (${NodePath.relative(serverDir, changed)}); auto-restart paused (T3CODE_DEV_NO_RESTART=1).`,
+    );
+    return;
+  }
   console.log(`[dev] Restarting '${entry}': ${NodePath.relative(serverDir, changed)} changed`);
   if (!child) return start();
   restartPending = true;

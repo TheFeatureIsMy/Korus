@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthOrchestrationOperateScope,
@@ -121,6 +122,21 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.gatewayRestart]: AuthSettingsWriteScope,
   [WS_METHODS.gatewayStop]: AuthSettingsWriteScope,
   [WS_METHODS.gatewayStartOAuth]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewaySetClientBinding]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayProbePool]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayToggleSeat]: AuthSettingsWriteScope,
+  [WS_METHODS.gatewayRemoveSeat]: AuthSettingsWriteScope,
+  [WS_METHODS.quickTunnelGetStatus]: AuthAccessReadScope,
+  [WS_METHODS.quickTunnelStart]: AuthAccessWriteScope,
+  [WS_METHODS.quickTunnelStop]: AuthAccessWriteScope,
+  [WS_METHODS.pluginList]: AuthOrchestrationReadScope,
+  [WS_METHODS.pluginSetEnabled]: AuthSettingsWriteScope,
+  [WS_METHODS.sshBootstrapInspect]: AuthAccessWriteScope,
+  [WS_METHODS.sshBootstrapRun]: AuthAccessWriteScope,
+  [WS_METHODS.repoTriggersList]: AuthOrchestrationReadScope,
+  [WS_METHODS.repoTriggersRun]: AuthOrchestrationOperateScope,
+  [WS_METHODS.repoTriggersDispatch]: AuthOrchestrationOperateScope,
+  [WS_METHODS.repoTriggersScaffold]: AuthOrchestrationOperateScope,
   [WS_METHODS.memoryGetStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.memoryList]: AuthOrchestrationReadScope,
   [WS_METHODS.memorySearch]: AuthOrchestrationReadScope,
@@ -141,8 +157,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.privacyGetStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.privacySetRelayE2ee]: AuthSettingsWriteScope,
   [WS_METHODS.privacyRotateKey]: AuthSettingsWriteScope,
-  [WS_METHODS.privacySeal]: AuthOrchestrationReadScope,
-  [WS_METHODS.privacyOpen]: AuthOrchestrationReadScope,
+  [WS_METHODS.privacySeal]: AuthSettingsWriteScope,
+  [WS_METHODS.privacyOpen]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

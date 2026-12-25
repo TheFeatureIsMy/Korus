@@ -955,4 +955,29 @@ describe("DesktopShellEnvironment", () => {
       assert.deepEqual(env, { PATH: "C:\\Shell\\Bin;C:\\Windows\\System32" });
     }),
   );
+
+  it("detects local interception proxy and CA env overrides without flagging clean shells", () => {
+    assert.deepEqual(
+      DesktopShellEnvironment.detectLocalProxyCaOverrides({
+        PATH: "/usr/bin",
+        HTTPS_PROXY: "https://corp-proxy.example.com:8443",
+      }),
+      [],
+    );
+    assert.deepEqual(
+      DesktopShellEnvironment.detectLocalProxyCaOverrides({
+        HTTPS_PROXY: "http://127.0.0.1:8080",
+        NODE_EXTRA_CA_CERTS: "/Users/dev/.mitmproxy/mitmproxy-ca-cert.pem",
+        AGY_CA_CERT: "/Users/dev/.agmitm/ca.pem",
+      }),
+      [
+        { name: "HTTPS_PROXY", value: "http://127.0.0.1:8080" },
+        {
+          name: "NODE_EXTRA_CA_CERTS",
+          value: "/Users/dev/.mitmproxy/mitmproxy-ca-cert.pem",
+        },
+        { name: "AGY_CA_CERT", value: "/Users/dev/.agmitm/ca.pem" },
+      ],
+    );
+  });
 });

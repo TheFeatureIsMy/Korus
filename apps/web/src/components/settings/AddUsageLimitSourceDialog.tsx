@@ -1,5 +1,10 @@
-import type { EnvironmentId, SecretReference, UnifiedSettings } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
+import type {
+  EnvironmentId,
+  SecretReference,
+  UnifiedSettings,
+  UsageLimitHttpAdapter,
+} from "@t3tools/contracts";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useId, useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
@@ -14,7 +19,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { sourceIdFromUrl } from "./AddUsageLimitSourceDialog.logic";
+import { sourceIdFromUrl, type UsageLimitSourcePreset } from "./AddUsageLimitSourceDialog.logic";
 import { SecretSourceInput, useSecretSources } from "./SecretSourceInput";
 import { Label } from "../ui/label";
 
@@ -26,19 +31,24 @@ export function AddUsageLimitSourceDialog({
   environmentLabel,
   sources,
   kind = "cliproxy",
+  preset,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly kind?: "cliproxy" | "http";
+  readonly preset?: UsageLimitSourcePreset;
   readonly sources: UnifiedSettings["usageLimitSources"];
 }) {
   const gt = useGT();
+  const m = useMessages();
   const formId = useId();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [label, setLabel] = useState("");
-  const [url, setUrl] = useState("");
+  const adapter: UsageLimitHttpAdapter = preset?.adapter ?? "generic";
+  const isBuiltInAdapter = kind === "http" && adapter !== "generic";
+  const [label, setLabel] = useState(() => (preset?.defaultLabel ? m(preset.defaultLabel) : ""));
+  const [url, setUrl] = useState(() => preset?.defaultUrl ?? "");
   const secretSources = useSecretSources(environmentId);
   const [keyDraft, setKeyDraft] = useState<string | SecretReference>("");
   const [keyValid, setKeyValid] = useState(true);
@@ -56,20 +66,25 @@ export function AddUsageLimitSourceDialog({
       : trimmedUrl.length > 0 && managementKey !== "");
 
   const reset = () => {
-    setLabel("");
-    setUrl("");
+    setLabel(preset?.defaultLabel ? m(preset.defaultLabel) : "");
+    setUrl(preset?.defaultUrl ?? "");
     setKeyDraft("");
     setKeyValid(true);
   };
 
   const save = () => {
     if (!canSave) return;
-    const id = sourceIdFromUrl(trimmedUrl, sources, kind);
+    const trimmedLabel = label.trim();
+    const id = sourceIdFromUrl(trimmedUrl, sources, kind, {
+      adapter,
+      ...(trimmedLabel ? { label: trimmedLabel } : {}),
+    });
     updateSettings({
       usageLimitSources: {
         [id]: {
           kind,
-          ...(label.trim() ? { label: label.trim() } : {}),
+          ...(isBuiltInAdapter ? { adapter } : {}),
+          ...(trimmedLabel ? { label: trimmedLabel } : {}),
           url: trimmedUrl,
           managementKey,
           enabled: true,
@@ -91,7 +106,15 @@ export function AddUsageLimitSourceDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {http ? <T>Add an HTTP quota source</T> : <T>Add a CLIProxyAPI hub</T>}
+            {isBuiltInAdapter && preset ? (
+              <T>
+                Add <Var>{m(preset.menuLabel)}</Var> quota source
+              </T>
+            ) : http ? (
+              <T>Add an HTTP quota source</T>
+            ) : (
+              <T>Add a CLIProxyAPI hub</T>
+            )}
           </DialogTitle>
           <DialogDescription>
             {http ? (
@@ -124,16 +147,28 @@ export function AddUsageLimitSourceDialog({
                 placeholder="https://hub.example.ts.net:8318"
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
-                autoFocus
+                autoFocus={!isBuiltInAdapter}
               />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="usage-source-key">
-                {http ? <T>Bearer token (optional)</T> : <T>Management key</T>}
+                {isBuiltInAdapter ? (
+                  <T>API token (optional)</T>
+                ) : http ? (
+                  <T>Bearer token (optional)</T>
+                ) : (
+                  <T>Management key</T>
+                )}
               </Label>
               <SecretSourceInput
                 id="usage-source-key"
-                aria-label={http ? gt`Bearer token (optional)` : gt`Management key`}
+                aria-label={
+                  isBuiltInAdapter
+                    ? gt`API token (optional)`
+                    : http
+                      ? gt`Bearer token (optional)`
+                      : gt`Management key`
+                }
                 value={keyDraft}
                 sources={secretSources}
                 environmentId={environmentId}
@@ -141,6 +176,13 @@ export function AddUsageLimitSourceDialog({
                 onSecretChange={(secret) => setKeyDraft(secret ?? "")}
                 onValidityChange={setKeyValid}
               />
+              {isBuiltInAdapter ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>
+                    Leave blank to auto-detect local CLI or environment credentials on this machine.
+                  </T>
+                </p>
+              ) : null}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="usage-source-label">

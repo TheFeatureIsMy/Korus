@@ -18,12 +18,35 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 
 export const E2EE_MASTER_KEY_SECRET = "agentos-e2ee-master-key";
+export const E2EE_PREVIOUS_KEYS_SECRET = "agentos-e2ee-previous-keys";
 export const E2EE_RELAY_ENABLED_SECRET = "agentos-e2ee-relay-enabled";
 const MASTER_KEY_BYTES = 32;
+const MAX_PREVIOUS_KEYS = 10;
+
+const PreviousKeysSchema = Schema.fromJsonString(Schema.Array(Schema.String));
+const decodePreviousKeys = Schema.decodeUnknownOption(PreviousKeysSchema);
+const encodePreviousKeys = Schema.encodeSync(PreviousKeysSchema);
+
+function tryOpenWithCandidates(
+  candidates: ReadonlyArray<Uint8Array>,
+  input: PrivacyOpenInput,
+): { readonly ok: true; readonly plaintext: string } | { readonly ok: false; readonly cause: unknown } {
+  let lastCause: unknown = undefined;
+  for (const candidateMasterKey of candidates) {
+    const key = deriveEnvelopeKey(candidateMasterKey, input.contextPath);
+    try {
+      return { ok: true, plaintext: openEnvelope(key, input.envelope, input.aad) };
+    } catch (cause) {
+      lastCause = cause;
+    }
+  }
+  return { ok: false, cause: lastCause };
+}
 
 export function isRelayE2eeEnabledBytes(bytes: Option.Option<Uint8Array>): boolean {
   if (Option.isNone(bytes)) return false;
@@ -121,8 +144,55 @@ export const make = Effect.gen(function* () {
     return yield* readStatus;
   });
 
+  const readPreviousKeys = Effect.gen(function* () {
+    const prevOpt = yield* secrets
+      .get(E2EE_PREVIOUS_KEYS_SECRET)
+      .pipe(
+        Effect.mapError(
+          (cause) => new PrivacyError({ detail: "Failed to read previous E2EE keys.", cause }),
+        ),
+      );
+    if (Option.isNone(prevOpt)) return [] as Array<Uint8Array>;
+    const decoded = decodePreviousKeys(new TextDecoder().decode(prevOpt.value));
+    if (Option.isNone(decoded)) return [] as Array<Uint8Array>;
+    const keys: Array<Uint8Array> = [];
+    for (const encoded of decoded.value) {
+      const bytes = new Uint8Array(Buffer.from(encoded, "base64url"));
+      if (bytes.length === MASTER_KEY_BYTES) {
+        keys.push(bytes);
+      }
+    }
+    return keys;
+  });
+
   const rotateKey: Effect.Effect<PrivacyStatus, PrivacyError> = Effect.gen(function* () {
+    const currentOpt = yield* secrets
+      .get(E2EE_MASTER_KEY_SECRET)
+      .pipe(
+        Effect.mapError(
+          (cause) => new PrivacyError({ detail: "Failed to read current E2EE master key.", cause }),
+        ),
+      );
     const nextKey = yield* random.randomBytes(MASTER_KEY_BYTES);
+    if (Option.isSome(currentOpt) && currentOpt.value.length === MASTER_KEY_BYTES) {
+      const previousKeys = yield* readPreviousKeys;
+      const currentFp = fingerprintKey(currentOpt.value);
+      const nextHistory = [
+        currentOpt.value,
+        ...previousKeys.filter((k) => fingerprintKey(k) !== currentFp),
+      ].slice(0, MAX_PREVIOUS_KEYS);
+      const encoded = encodePreviousKeys(
+        nextHistory.map((k) => Buffer.from(k).toString("base64url")),
+      );
+      yield* secrets
+        .set(E2EE_PREVIOUS_KEYS_SECRET, new TextEncoder().encode(encoded))
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new PrivacyError({ detail: "Failed to archive previous E2EE master key.", cause }),
+          ),
+        );
+    }
     yield* secrets
       .set(E2EE_MASTER_KEY_SECRET, nextKey)
       .pipe(
@@ -158,13 +228,16 @@ export const make = Effect.gen(function* () {
     if (Option.isNone(keyOpt) || keyOpt.value.length !== MASTER_KEY_BYTES) {
       return yield* new PrivacyError({ detail: "E2EE master key has not been initialized." });
     }
-    const key = deriveEnvelopeKey(keyOpt.value, input.contextPath);
-    const plaintext = yield* Effect.try({
-      try: () => openEnvelope(key, input.envelope, input.aad),
-      catch: (cause) =>
-        new PrivacyError({ detail: "Failed to decrypt privacy envelope payload.", cause }),
+    const previousKeys = yield* readPreviousKeys;
+    const candidates = [keyOpt.value, ...previousKeys];
+    const opened = tryOpenWithCandidates(candidates, input);
+    if (opened.ok) {
+      return { plaintext: opened.plaintext };
+    }
+    return yield* new PrivacyError({
+      detail: "Failed to decrypt privacy envelope payload.",
+      cause: opened.cause,
     });
-    return { plaintext };
   });
 
   return PrivacyService.of({

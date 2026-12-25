@@ -176,9 +176,9 @@ describe("DesktopAppIdentity", () => {
 
           const runtimeName = calls.setName[0];
           assert.isDefined(runtimeName);
-          assert.equal(runtimeName, `XCode ${stage}`);
+          assert.equal(runtimeName, `Korus ${stage}`);
           assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `XCode (${stage})`);
+          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `Korus (${stage})`);
         }),
         { calls, environment },
       );

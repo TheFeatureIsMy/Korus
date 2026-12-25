@@ -337,6 +337,10 @@ import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as GatewaySidecarService from "./gateway/GatewaySidecarService.ts";
+import * as QuickTunnelService from "./cloud/QuickTunnelService.ts";
+import * as SshBootstrapService from "./cloud/SshBootstrapService.ts";
+import * as PluginRegistryService from "./plugins/PluginRegistryService.ts";
+import * as RepoTriggerService from "./triggers/RepoTriggerService.ts";
 import * as MemoryService from "./memory/MemoryService.ts";
 import * as ToolConfigSyncService from "./mcp/ToolConfigSyncService.ts";
 import * as GroupTurnCoordinator from "./orchestration-v2/GroupTurnCoordinator.ts";
@@ -2075,6 +2079,10 @@ export const layerWsRpc = (
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const gatewaySidecar = yield* GatewaySidecarService.GatewaySidecarService;
+      const quickTunnel = yield* QuickTunnelService.QuickTunnelService;
+      const sshBootstrap = yield* SshBootstrapService.SshBootstrapService;
+      const pluginRegistry = yield* PluginRegistryService.PluginRegistryService;
+      const repoTriggers = yield* RepoTriggerService.RepoTriggerService;
       const memoryService = yield* MemoryService.MemoryService;
       const toolConfigSync = yield* ToolConfigSyncService.ToolConfigSyncService;
       const groupTurnCoordinator = yield* GroupTurnCoordinator.GroupTurnCoordinator;
@@ -3565,6 +3573,21 @@ export const layerWsRpc = (
         [WS_METHODS.gatewayRestart]: (_input) => gatewaySidecar.restart,
         [WS_METHODS.gatewayStop]: (_input) => gatewaySidecar.stop,
         [WS_METHODS.gatewayStartOAuth]: (input) => gatewaySidecar.startOAuth(input),
+        [WS_METHODS.gatewaySetClientBinding]: (input) => gatewaySidecar.setClientBinding(input),
+        [WS_METHODS.gatewayProbePool]: (_input) => gatewaySidecar.probePool,
+        [WS_METHODS.gatewayToggleSeat]: (input) => gatewaySidecar.toggleSeat(input),
+        [WS_METHODS.gatewayRemoveSeat]: (input) => gatewaySidecar.removeSeat(input),
+        [WS_METHODS.quickTunnelGetStatus]: (_input) => quickTunnel.getStatus,
+        [WS_METHODS.quickTunnelStart]: (input) => quickTunnel.start(input),
+        [WS_METHODS.quickTunnelStop]: (_input) => quickTunnel.stop,
+        [WS_METHODS.pluginList]: (input) => pluginRegistry.list(input),
+        [WS_METHODS.pluginSetEnabled]: (input) => pluginRegistry.setEnabled(input),
+        [WS_METHODS.sshBootstrapInspect]: (input) => sshBootstrap.inspect(input),
+        [WS_METHODS.sshBootstrapRun]: (input) => sshBootstrap.run(input),
+        [WS_METHODS.repoTriggersList]: (input) => repoTriggers.list(input),
+        [WS_METHODS.repoTriggersRun]: (input) => repoTriggers.run(input),
+        [WS_METHODS.repoTriggersDispatch]: (input) => repoTriggers.dispatch(input),
+        [WS_METHODS.repoTriggersScaffold]: (input) => repoTriggers.scaffoldSample(input),
         [WS_METHODS.memoryGetStatus]: (_input) => memoryService.getStatus,
         [WS_METHODS.memoryList]: (input) =>
           Effect.map(memoryService.list(input), (entries) => ({ entries })),

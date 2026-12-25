@@ -1,17 +1,28 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import {
   type EnvironmentId,
   type GroupId,
+  type GroupMessage,
   type GroupParticipantDraft,
   type GroupThread,
+  type GroupThreadSubscribeEvent,
   type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { PlusIcon, RefreshCwIcon, SendIcon, Trash2Icon, UsersIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  PanelLeftIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SendIcon,
+  Trash2Icon,
+  UsersIcon,
+} from "lucide-react";
+import { useContext, useEffect, useRef, useState } from "react";
 
+import { requestConfirmDialog } from "~/confirmDialog";
 import { isElectron } from "~/env";
 import {
   useEnvironmentProviders,
@@ -24,6 +35,8 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { AnimatedContent } from "../reactbits/AnimatedContent";
+import { ClickSpark } from "../reactbits/ClickSpark";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { Textarea } from "../ui/textarea";
@@ -34,6 +47,67 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+
+const MAX_GROUP_MESSAGES_UI = 200;
+
+function retainUnknownMessages(
+  appended: ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>>,
+  groupId: GroupId,
+  knownMessages: ReadonlyArray<GroupMessage>,
+): ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>> {
+  const extra = appended.get(groupId);
+  if (!extra || extra.length === 0) return appended;
+  const seen = new Set(knownMessages.map((message) => message.id));
+  const kept = extra.filter((message) => !seen.has(message.id));
+  if (kept.length === extra.length) return appended;
+  const next = new Map(appended);
+  if (kept.length === 0) next.delete(groupId);
+  else next.set(groupId, kept);
+  return next;
+}
+
+function mergeGroupThreads(
+  baseGroups: ReadonlyArray<GroupThread>,
+  overlayGroups: ReadonlyMap<GroupId, GroupThread>,
+  appendedMessages: ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>>,
+  deletedGroupIds: ReadonlySet<GroupId>,
+): Array<GroupThread> {
+  const byId = new Map<GroupId, GroupThread>();
+  for (const group of baseGroups) {
+    if (!deletedGroupIds.has(group.groupId)) {
+      byId.set(group.groupId, group);
+    }
+  }
+  for (const [groupId, group] of overlayGroups) {
+    if (!deletedGroupIds.has(groupId)) {
+      byId.set(groupId, group);
+    }
+  }
+  const merged: Array<GroupThread> = [];
+  for (const group of byId.values()) {
+    const extra = appendedMessages.get(group.groupId);
+    if (!extra || extra.length === 0) {
+      merged.push(group);
+      continue;
+    }
+    const seenIds = new Set(group.messages.map((m) => m.id));
+    const newOnes = extra.filter((m) => !seenIds.has(m.id));
+    if (newOnes.length === 0) {
+      merged.push(group);
+      continue;
+    }
+    const lastNew = newOnes[newOnes.length - 1]!;
+    merged.push({
+      ...group,
+      messages: [...group.messages, ...newOnes].slice(-MAX_GROUP_MESSAGES_UI),
+      updatedAt:
+        Date.parse(lastNew.createdAt) > Date.parse(group.updatedAt)
+          ? lastNew.createdAt
+          : group.updatedAt,
+    });
+  }
+  return merged.toSorted((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
 
 interface ParticipantFormRow {
   id: string;
@@ -125,9 +199,20 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
   const sendGroup = useAtomCommand(serverEnvironment.groupThreadsSend);
   const deleteGroup = useAtomCommand(serverEnvironment.groupThreadsDelete);
 
-  const groups = groupsQuery.data?.groups ?? [];
+  const baseGroups = groupsQuery.data?.groups ?? [];
+  const [overlayGroups, setOverlayGroups] = useState<ReadonlyMap<GroupId, GroupThread>>(
+    () => new Map(),
+  );
+  const [appendedMessages, setAppendedMessages] = useState<
+    ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>>
+  >(() => new Map());
+  const [deletedGroupIds, setDeletedGroupIds] = useState<ReadonlySet<GroupId>>(() => new Set());
   const [selectedGroupId, setSelectedGroupId] = useState<GroupId | null>(null);
   const [creating, setCreating] = useState(false);
+  const [mobileRoomsOpen, setMobileRoomsOpen] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const groups = mergeGroupThreads(baseGroups, overlayGroups, appendedMessages, deletedGroupIds);
 
   const activeGroup: GroupThread | null =
     groups.length === 0
@@ -146,17 +231,87 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
   const [messageDraft, setMessageDraft] = useState("");
   const [sendingMessage, setSendingMessage] = useState(false);
 
-  // Live WebSocket push subscription refreshes group state immediately on agent replies
-  const livePush = useAtomValue(
-    serverEnvironment.groupThreadsSubscribe({ environmentId, input: {} }),
-  );
+  const registry = useContext(RegistryContext);
   const refreshGroups = groupsQuery.refresh;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes group query when WebSocket push emits an update
+  const knownGroupIdsRef = useRef<ReadonlySet<GroupId>>(new Set());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- track known group IDs to decide when an incremental push requires a full list fetch
   useEffect(() => {
-    if (livePush !== undefined) {
-      refreshGroups();
-    }
-  }, [livePush, refreshGroups]);
+    knownGroupIdsRef.current = new Set(
+      mergeGroupThreads(baseGroups, overlayGroups, appendedMessages, deletedGroupIds).map(
+        (g) => g.groupId,
+      ),
+    );
+  }, [appendedMessages, baseGroups, deletedGroupIds, overlayGroups]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribe to WebSocket group push stream and apply incremental deltas
+  useEffect(() => {
+    const atom = serverEnvironment.groupThreadsSubscribe({ environmentId, input: {} });
+    return registry.subscribe(
+      atom,
+      (result: AsyncResult.AsyncResult<GroupThreadSubscribeEvent, unknown>) => {
+        if (!AsyncResult.isSuccess(result)) return;
+        const livePush = result.value;
+        if (livePush.type === "deleted") {
+          const deletedId = livePush.groupId;
+          setDeletedGroupIds((prev) => new Set(prev).add(deletedId));
+          setOverlayGroups((prev) => {
+            if (!prev.has(deletedId)) return prev;
+            const next = new Map(prev);
+            next.delete(deletedId);
+            return next;
+          });
+          setAppendedMessages((prev) => {
+            if (!prev.has(deletedId)) return prev;
+            const next = new Map(prev);
+            next.delete(deletedId);
+            return next;
+          });
+          return;
+        }
+        if (livePush.type === "updated") {
+          const updated = livePush.group;
+          setDeletedGroupIds((prev) => {
+            if (!prev.has(updated.groupId)) return prev;
+            const next = new Set(prev);
+            next.delete(updated.groupId);
+            return next;
+          });
+          setOverlayGroups((prev) => new Map(prev).set(updated.groupId, updated));
+          setAppendedMessages((prev) =>
+            retainUnknownMessages(prev, updated.groupId, updated.messages),
+          );
+          return;
+        }
+        if (livePush.type === "messageAdded") {
+          const { groupId, message } = livePush;
+          if (!knownGroupIdsRef.current.has(groupId)) {
+            refreshGroups();
+            return;
+          }
+          setAppendedMessages((prev) => {
+            const existing = prev.get(groupId) ?? [];
+            if (existing.some((m) => m.id === message.id)) return prev;
+            const next = new Map(prev);
+            next.set(groupId, [...existing, message].slice(-MAX_GROUP_MESSAGES_UI));
+            return next;
+          });
+        }
+      },
+      { immediate: true },
+    );
+  }, [environmentId, refreshGroups, registry]);
+
+  const activeGroupId = activeGroup?.groupId ?? null;
+  const activeMessageCount = activeGroup?.messages.length ?? 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep viewport anchored to newest group message
+  useEffect(() => {
+    if (!activeGroupId || activeMessageCount === 0) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    messagesEndRef.current?.scrollIntoView({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "end",
+    });
+  }, [activeGroupId, activeMessageCount]);
 
   const openCreator = () => {
     const p1 = envProviders[0];
@@ -190,6 +345,7 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
       },
     ]);
     setCreating(true);
+    setMobileRoomsOpen(false);
   };
 
   const handleCreateGroup = async () => {
@@ -232,7 +388,13 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
     if (res._tag === "Success") {
       setCreating(false);
       setSelectedGroupId(res.value.groupId);
+      setOverlayGroups((prev) => new Map(prev).set(res.value.groupId, res.value));
       toastManager.add({ type: "success", title: gt`Group created.` });
+    } else {
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to create group.`,
+      });
     }
   };
 
@@ -251,30 +413,59 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
     setSendingMessage(false);
     if (res._tag === "Success") {
       setMessageDraft("");
+      setOverlayGroups((prev) => new Map(prev).set(res.value.group.groupId, res.value.group));
+      setAppendedMessages((prev) =>
+        retainUnknownMessages(prev, res.value.group.groupId, res.value.group.messages),
+      );
+    } else {
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to send message.`,
+      });
     }
   };
 
-  const handleDeleteGroup = async (groupId: GroupId) => {
+  const handleDeleteGroup = async (group: GroupThread) => {
+    const confirmed =
+      (await requestConfirmDialog(
+        gt`Delete group "${{ title: group.title }}"? This removes the room and its message history.`,
+        { variant: "destructive", initialFocus: "cancel" },
+      )) ?? false;
+    if (!confirmed) return;
     const res = await deleteGroup({
       environmentId,
-      input: { groupId },
+      input: { groupId: group.groupId },
     });
-    if (res._tag === "Success" && selectedGroupId === groupId) {
-      setSelectedGroupId(null);
+    if (res._tag === "Success") {
+      setDeletedGroupIds((prev) => new Set(prev).add(group.groupId));
+      if (selectedGroupId === group.groupId) {
+        setSelectedGroupId(null);
+      }
+    } else {
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to delete group.`,
+      });
     }
   };
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <aside className="flex w-72 shrink-0 flex-col border-r border-border bg-muted/10">
+      <aside
+        className={`${
+          mobileRoomsOpen ? "flex w-full md:w-72" : "hidden md:flex md:w-72"
+        } shrink-0 flex-col border-r border-border bg-muted/10`}
+      >
         <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
           <span className="font-medium text-xs uppercase tracking-wide text-muted-foreground">
             <T>Rooms</T>
           </span>
-          <Button size="xs" onClick={openCreator}>
-            <PlusIcon className="size-3.5" />
-            <T>New group</T>
-          </Button>
+          <ClickSpark>
+            <Button size="xs" onClick={openCreator}>
+              <PlusIcon className="size-3.5" />
+              <T>New group</T>
+            </Button>
+          </ClickSpark>
         </div>
         <div className="flex-1 space-y-1 overflow-y-auto p-2">
           {groups.length === 0 ? (
@@ -291,6 +482,7 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
                   onClick={() => {
                     setCreating(false);
                     setSelectedGroupId(group.groupId);
+                    setMobileRoomsOpen(false);
                   }}
                   className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
                     isSelected
@@ -313,8 +505,13 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
         </div>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {creating ? (
+      <main className={`${mobileRoomsOpen ? "hidden md:flex" : "flex"} min-w-0 flex-1 flex-col overflow-hidden`}>
+        <AnimatedContent
+          key={creating ? "create-group" : (activeGroup?.groupId ?? "empty-group")}
+          distancePx={8}
+          className="flex min-h-0 flex-1 flex-col overflow-hidden"
+        >
+          {creating ? (
           <div className="flex-1 overflow-y-auto scrollbar-gutter-both p-6">
             <div className="mx-auto max-w-2xl space-y-5">
               <div className="flex items-center justify-between">
@@ -511,17 +708,28 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-              <div className="min-w-0">
-                <h2 className="truncate font-medium text-sm">{activeGroup.title}</h2>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {activeGroup.participants.map((p) => (
-                    <Badge key={p.handle} size="sm" variant="secondary">
-                      @{p.handle} · {p.model}
+              <div className="flex min-w-0 items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  className="md:hidden"
+                  aria-label={gt`Toggle rooms`}
+                  onClick={() => setMobileRoomsOpen(true)}
+                >
+                  <PanelLeftIcon className="size-4" />
+                </Button>
+                <div className="min-w-0">
+                  <h2 className="truncate font-medium text-sm">{activeGroup.title}</h2>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {activeGroup.participants.map((p) => (
+                      <Badge key={p.handle} size="sm" variant="secondary">
+                        @{p.handle} · {p.model}
+                      </Badge>
+                    ))}
+                    <Badge size="sm" variant="outline">
+                      <Var>{`max ${activeGroup.maxAutoTurns} hops`}</Var>
                     </Badge>
-                  ))}
-                  <Badge size="sm" variant="outline">
-                    <Var>{`max ${activeGroup.maxAutoTurns} hops`}</Var>
-                  </Badge>
+                  </div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -532,7 +740,8 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
                 <Button
                   size="xs"
                   variant="ghost"
-                  onClick={() => void handleDeleteGroup(activeGroup.groupId)}
+                  aria-label={gt`Delete group`}
+                  onClick={() => void handleDeleteGroup(activeGroup)}
                 >
                   <Trash2Icon className="size-3.5" />
                 </Button>
@@ -551,13 +760,13 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
                 activeGroup.messages.map((message) => (
                   <div
                     key={message.id}
-                    className={`rounded-xl border px-3.5 py-2.5 text-sm ${
+                    className={`min-w-0 rounded-xl border px-3.5 py-2.5 text-sm ${
                       message.senderKind === "user"
                         ? "border-primary/30 bg-primary/5"
                         : "border-border bg-card"
                     }`}
                   >
-                    <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                       <span className="font-semibold text-foreground">{message.senderLabel}</span>
                       <span>@{message.senderHandle}</span>
                       {message.mentions.length > 0 ? (
@@ -573,10 +782,13 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
                         </span>
                       ) : null}
                     </div>
-                    <div className="whitespace-pre-wrap text-foreground">{message.text}</div>
+                    <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-foreground">
+                      {message.text}
+                    </div>
                   </div>
                 ))
               )}
+              <div ref={messagesEndRef} />
             </div>
 
             <div className="border-t border-border p-3">
@@ -608,22 +820,30 @@ function EnvironmentGroupWorkspace({ environmentId }: { readonly environmentId: 
                   placeholder={gt`Message the group (use @handle or @all)...`}
                   onChange={(event) => setMessageDraft(event.currentTarget.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
+                    if (
+                      event.key === "Enter" &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing &&
+                      event.keyCode !== 229
+                    ) {
                       event.preventDefault();
                       void handleSend();
                     }
                   }}
                 />
-                <Button
-                  disabled={sendingMessage || !messageDraft.trim()}
-                  onClick={() => void handleSend()}
-                >
-                  <SendIcon className="size-4" />
-                </Button>
+                <ClickSpark>
+                  <Button
+                    disabled={sendingMessage || !messageDraft.trim()}
+                    onClick={() => void handleSend()}
+                  >
+                    <SendIcon className="size-4" />
+                  </Button>
+                </ClickSpark>
               </div>
             </div>
           </>
         )}
+        </AnimatedContent>
       </main>
     </div>
   );

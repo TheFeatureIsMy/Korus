@@ -1,5 +1,5 @@
 import type { EnvironmentId, UnifiedSettings } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -14,11 +14,21 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { AddUsageLimitSourceDialog } from "./AddUsageLimitSourceDialog";
+import {
+  USAGE_LIMIT_ADAPTER_NAMES,
+  USAGE_LIMIT_SOURCE_PRESETS,
+  type UsageLimitSourcePreset,
+} from "./AddUsageLimitSourceDialog.logic";
 import { useSearchableSetting } from "./settingsSearch";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const CLI_PROXY_NAME = "CLI Proxy";
+
+type AddUsageSourceState =
+  | { readonly kind: "cliproxy" }
+  | { readonly kind: "http"; readonly preset: UsageLimitSourcePreset };
 
 export function UsageProviderSettings({
   environmentId,
@@ -32,9 +42,10 @@ export function UsageProviderSettings({
   readonly readOnly: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const searchableSetting = useSearchableSetting();
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
-  const [adding, setAdding] = useState<"cliproxy" | "http" | null>(null);
+  const [adding, setAdding] = useState<AddUsageSourceState | null>(null);
   const entries = Object.entries(sources);
 
   return (
@@ -44,14 +55,30 @@ export function UsageProviderSettings({
         headerAction={
           !readOnly ? (
             <div className="flex gap-2">
-              <Button size="xs" variant="outline" onClick={() => setAdding("cliproxy")}>
+              <Button size="xs" variant="outline" onClick={() => setAdding({ kind: "cliproxy" })}>
                 <PlusIcon className="size-3" aria-hidden />
                 <T>Add hub</T>
               </Button>
-              <Button size="xs" variant="outline" onClick={() => setAdding("http")}>
-                <PlusIcon className="size-3" aria-hidden />
-                <T>Add HTTP source</T>
-              </Button>
+              <Menu>
+                <MenuTrigger
+                  render={
+                    <Button size="xs" variant="outline">
+                      <PlusIcon className="size-3" aria-hidden />
+                      <T>Add quota source</T>
+                    </Button>
+                  }
+                />
+                <MenuPopup align="end">
+                  {USAGE_LIMIT_SOURCE_PRESETS.map((preset) => (
+                    <MenuItem
+                      key={preset.id}
+                      onClick={() => setAdding({ kind: "http", preset })}
+                    >
+                      {m(preset.menuLabel)}
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
             </div>
           ) : null
         }
@@ -60,7 +87,10 @@ export function UsageProviderSettings({
           <SettingsRow title={gt`No usage sources configured.`} />
         ) : (
           entries.map(([id, source]) => {
-            const kindLabel = source.kind === "http" ? gt`HTTP quota source` : CLI_PROXY_NAME;
+            const kindLabel =
+              source.kind === "http"
+                ? m(USAGE_LIMIT_ADAPTER_NAMES[source.adapter ?? "generic"])
+                : CLI_PROXY_NAME;
             const label = source.label?.trim() || source.url;
             return (
               <SettingsRow
@@ -87,8 +117,10 @@ export function UsageProviderSettings({
       </SettingsSection>
       {adding && !readOnly ? (
         <AddUsageLimitSourceDialog
+          key={adding.kind === "http" ? adding.preset.id : "cliproxy"}
           open
-          kind={adding}
+          kind={adding.kind}
+          {...(adding.kind === "http" ? { preset: adding.preset } : {})}
           onOpenChange={(open) => {
             if (!open) setAdding(null);
           }}

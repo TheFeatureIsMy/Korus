@@ -45,6 +45,10 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import {
+  readAntigravityConversations,
+  type AntigravityConversationRecord,
+} from "./AntigravitySessionScanner.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
 import {
   createTranscriptJsonReader,
@@ -130,6 +134,7 @@ const TranscriptRecord = Schema.Struct({
   name: Schema.optional(Schema.String),
   timestamp: Schema.optional(Schema.String),
   cwd: Schema.optional(Schema.String),
+  directories: Schema.optional(Schema.Array(Schema.String)),
   sessionId: Schema.optional(Schema.String),
   aiTitle: Schema.optional(Schema.String),
   customTitle: Schema.optional(Schema.String),
@@ -174,6 +179,7 @@ const selectTranscriptPath = createTranscriptJsonSelector(TranscriptRecord);
 const selectCwdPath = createTranscriptJsonSelector(
   Schema.Struct({
     cwd: Schema.String,
+    directories: Schema.Array(Schema.String),
     type: Schema.String,
     payload: Schema.Struct({
       cwd: Schema.String,
@@ -198,6 +204,51 @@ const CODEX_ROLLOUT_ID_PATTERN =
 const COMPRESSED_TRANSCRIPT_SUFFIX = ".jsonl.zst";
 const isCompressedTranscript = (filePath: string) =>
   filePath.endsWith(COMPRESSED_TRANSCRIPT_SUFFIX);
+interface QoderSessionMetadata {
+  readonly title: string | null;
+  readonly archivedAt: string | null;
+  readonly deleted: boolean;
+}
+
+function readQoderSessionMetadata(
+  databasePath: string,
+  fallbackNowMs: number,
+): ReadonlyMap<string, QoderSessionMetadata> {
+  const byId = new Map<string, QoderSessionMetadata>();
+  try {
+    const database = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
+    try {
+      database.exec("PRAGMA busy_timeout = 100");
+      const rows = database
+        .prepare("SELECT session_id, title, archived, archived_at, deleted_at FROM chat_sessions")
+        .all();
+      for (const row of rows) {
+        const sessionId = typeof row.session_id === "string" ? row.session_id.trim() : "";
+        if (!sessionId) continue;
+        const title =
+          typeof row.title === "string" && row.title.trim().length > 0 ? row.title.trim() : null;
+        const deleted = row.deleted_at !== null && row.deleted_at !== undefined;
+        const archived = row.archived === 1 || row.archived === true;
+        let archivedAt: string | null = null;
+        if (archived) {
+          const rawMs = typeof row.archived_at === "number" ? row.archived_at : null;
+          const parsed =
+            rawMs !== null && Number.isFinite(rawMs) ? DateTime.make(rawMs) : Option.none();
+          archivedAt = DateTime.formatIso(
+            Option.isSome(parsed) ? parsed.value : DateTime.makeUnsafe(fallbackNowMs),
+          );
+        }
+        byId.set(sessionId, { title, archivedAt, deleted });
+      }
+    } finally {
+      database.close();
+    }
+  } catch {
+    return new Map();
+  }
+  return byId;
+}
+
 // Codex records a chat's project only here; moving a chat leaves its rollout cwd unchanged.
 const CODEX_STATE_DATABASE = "state_5.sqlite";
 const decodeCodexSessionIndexEntry = Schema.decodeUnknownOption(
@@ -227,6 +278,7 @@ export interface AgentSessionThread {
   readonly model: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly archivedAt?: string | null;
   readonly messages: ReadonlyArray<AgentSessionThreadMessage>;
   readonly omittedMessageCount: number;
 }
@@ -239,7 +291,12 @@ export type AgentSessionRecentThread =
       /** The root's linked worktree the session ran in, or null when it ran in the root. */
       readonly worktree: { readonly path: string; readonly branch: string | null } | null;
     }
-  | { readonly _tag: "AlreadyImported"; readonly source: AgentSessionImportSource }
+  | {
+      readonly _tag: "AlreadyImported";
+      readonly source: AgentSessionImportSource;
+      readonly archivedAt?: string | null;
+      readonly title?: string | null;
+    }
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Skipped" };
 
@@ -826,8 +883,29 @@ function parseAgentSessionRecords(
   };
 }
 
-function extractDecodedCwd(record: DecodedTranscriptRecord): string | null {
-  const cwd = record.cwd?.trim() || record.payload?.cwd?.trim();
+function extractQoderWorkspaceDirectory(
+  type: unknown,
+  directories: unknown,
+): string | null {
+  if (type !== "workspace-directories" || !Array.isArray(directories)) return null;
+  for (const directory of directories) {
+    if (typeof directory === "string" && directory.trim().length > 0) {
+      return directory.trim();
+    }
+  }
+  return null;
+}
+
+function extractDecodedCwd(
+  record: DecodedTranscriptRecord,
+  source?: AgentSessionSource,
+): string | null {
+  const cwd =
+    record.cwd?.trim() ||
+    record.payload?.cwd?.trim() ||
+    (source === "qoder"
+      ? extractQoderWorkspaceDirectory(record.type, record.directories)
+      : null);
   return cwd && cwd.length > 0 ? cwd : null;
 }
 
@@ -906,6 +984,10 @@ function extractCwd(parsed: unknown, source: AgentSessionSource): string | null 
     return record.type === "session" && typeof record.cwd === "string"
       ? record.cwd.trim() || null
       : null;
+  }
+  if (source === "qoder") {
+    const workspaceDirectory = extractQoderWorkspaceDirectory(record.type, record.directories);
+    if (workspaceDirectory !== null) return workspaceDirectory;
   }
   if (typeof record.cwd === "string" && record.cwd.trim().length > 0) {
     return record.cwd;
@@ -1433,6 +1515,7 @@ export const make = Effect.gen(function* () {
             const claudeHistory = createClaudeHistoryWindow();
             let cwd = Option.none<string>();
             let claudeFields = emptyClaudeFields;
+            let qoderSessionId: string | undefined;
             let historyBytes = prefix?.historyBytes ?? 0;
             let recordBytes = 0;
             let bytesRead = 0;
@@ -1460,14 +1543,24 @@ export const make = Effect.gen(function* () {
                 records.push(...Option.toArray(decodePiEntryLinks(value)));
               } else if (Option.isSome(decoded)) {
                 if (source !== "pi" && Option.isNone(cwd)) {
-                  cwd = Option.fromNullOr(extractDecodedCwd(decoded.value));
+                  cwd = Option.fromNullOr(extractDecodedCwd(decoded.value, source));
                 }
                 if (source === "claudeAgent" || source === "qoder") {
                   claudeFields = foldClaudeFields(claudeFields, decoded.value);
+                  if (
+                    source === "qoder" &&
+                    qoderSessionId === undefined &&
+                    decoded.value.type === "session" &&
+                    decoded.value.id?.trim()
+                  ) {
+                    qoderSessionId = decoded.value.id.trim();
+                  }
                 }
                 if (shouldRetainDecodedRecord(source, decoded.value)) {
-                  if (source === "claudeAgent") {
-                    historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
+                  if (source === "claudeAgent" || source === "qoder") {
+                    if (decoded.value.type === "user" || decoded.value.type === "assistant") {
+                      historyBytes += recordBytes - claudeHistory.push(decoded.value, recordBytes);
+                    }
                   } else if (
                     source === "pi" &&
                     decoded.value.type === "message" &&
@@ -1535,10 +1628,16 @@ export const make = Effect.gen(function* () {
               return null;
             return sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))
               ? {
-                  records: source === "claudeAgent" ? claudeHistory.records() : records,
+                  records:
+                    source === "claudeAgent" || source === "qoder"
+                      ? claudeHistory.records()
+                      : records,
                   droppedMessageCount: claudeHistory.droppedMessageCount(),
                   cwd,
-                  claudeFields,
+                  claudeFields:
+                    qoderSessionId === undefined
+                      ? claudeFields
+                      : { ...claudeFields, sessionId: qoderSessionId },
                   historyBytes,
                 }
               : null;
@@ -1957,6 +2056,18 @@ export const make = Effect.gen(function* () {
           instances.push(defaultInstance);
         }
       }
+      if (source === "qoder" && instances.length === 0) {
+        // Keep local Qoder history discoverable even when the built-in instance is disabled
+        // (for example, when using an ACP Registry Qoder CLI instead).
+        const configured = settings.providerInstances.qoder;
+        instances.push({
+          instanceId: ProviderInstanceId.make("qoder"),
+          config:
+            configured?.driver === "qoder"
+              ? configured
+              : { driver: ProviderDriverKind.make("qoder") },
+        });
+      }
 
       instances.sort((left, right) => {
         const leftDefault = left.instanceId === source ? 0 : 1;
@@ -1978,8 +2089,8 @@ export const make = Effect.gen(function* () {
           const qoderHome = environmentHome("QODER_HOME");
           homePath =
             typeof qoderHome === "string" && qoderHome.trim().length > 0
-              ? path.join(expandHomePath(qoderHome.trim(), homeDir), "sessions")
-              : path.join(homeDir, ".qoder", "sessions");
+              ? path.resolve(expandHomePath(qoderHome.trim(), homeDir))
+              : path.join(homeDir, ".qoder");
         } else if (source === "pi") {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment,
@@ -2021,7 +2132,7 @@ export const make = Effect.gen(function* () {
 
       const transcriptCandidates: Array<TranscriptCandidate> = [];
       const discover =
-        source === "claudeAgent"
+        source === "claudeAgent" || source === "qoder"
           ? discoverClaudeTranscripts
           : source === "codex"
             ? discoverCodexTranscripts
@@ -2087,6 +2198,56 @@ export const make = Effect.gen(function* () {
         )),
       );
       metadataTruncated ||= metadataBudget.truncated;
+    }
+
+    const antigravityEnabled = Object.entries(settings.providerInstances).some(
+      ([, instance]) =>
+        instance.driver === ProviderDriverKind.make("antigravity") &&
+        resolveProviderInstanceEnabled(instance),
+    ) ||
+      (!Object.hasOwn(settings.providerInstances, "antigravity") &&
+        resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("antigravity") }));
+    if (antigravityEnabled) {
+      const agHome =
+        typeof hostEnvironment.ANTIGRAVITY_HOME === "string" &&
+        hostEnvironment.ANTIGRAVITY_HOME.trim().length > 0
+          ? expandHomePath(hostEnvironment.ANTIGRAVITY_HOME.trim(), homeDir)
+          : path.join(homeDir, ".gemini", "antigravity");
+      const agDbPath = path.join(agHome, "conversation_summaries.db");
+      const agDbStats = yield* statOption(agDbPath);
+      if (Option.isSome(agDbStats) && agDbStats.value.type === "File") {
+        const conversations = readAntigravityConversations(agDbPath);
+        const byCwd = new Map<string, Array<AntigravityConversationRecord>>();
+        for (const conv of conversations) {
+          const list = byCwd.get(conv.cwd);
+          if (list === undefined) byCwd.set(conv.cwd, [conv]);
+          else list.push(conv);
+        }
+        const dbIdentity = transcriptIdentity(agDbPath, agDbStats.value);
+        for (const [cwd, convs] of byCwd.entries()) {
+          let lastActiveAtMs = 0;
+          const transcripts: Array<TranscriptCandidate> = [];
+          for (const conv of convs) {
+            lastActiveAtMs = Math.max(lastActiveAtMs, conv.lastModifiedMs);
+            transcripts.push({
+              filePath: `${agDbPath}#${conv.conversationId}`,
+              mtimeMs: conv.lastModifiedMs,
+              providerInstanceId: ProviderInstanceId.make("antigravity"),
+              homePath: agDbPath,
+              identity: dbIdentity,
+            });
+          }
+          raw.push({
+            cwd,
+            source: "antigravity",
+            providerInstanceId: ProviderInstanceId.make("antigravity"),
+            homePath: agDbPath,
+            threadCount: convs.length,
+            lastActiveAtMs,
+            transcripts,
+          });
+        }
+      }
     }
 
     return { candidates: raw, truncated: truncated || metadataTruncated, metadataTruncated };
@@ -2308,6 +2469,26 @@ export const make = Effect.gen(function* () {
     let transcriptsRemaining = MAX_IMPORT_TRANSCRIPTS;
     const codexRolloutPaths = new Map<ProviderInstanceId, ReadonlyMap<string, string>>();
     const codexArchivedRolloutPaths = new Map<string, ReadonlyMap<string, string>>();
+    const antigravityByDb = new Map<string, ReadonlyMap<string, AntigravityConversationRecord>>();
+    let qoderMetadata: ReadonlyMap<string, QoderSessionMetadata> | null = null;
+    const getQoderMetadata = (sessionId: string): QoderSessionMetadata | undefined => {
+      if (qoderMetadata === null) {
+        qoderMetadata =
+          platform === "darwin"
+            ? readQoderSessionMetadata(
+                path.join(
+                  homeDir,
+                  "Library",
+                  "Application Support",
+                  "com.qoder.app.stable",
+                  "main.sqlite",
+                ),
+                nowMs,
+              )
+            : new Map();
+      }
+      return qoderMetadata.get(sessionId);
+    };
     const indexCodexRollouts = (filePaths: ReadonlyArray<string>) =>
       new Map(
         filePaths.flatMap((filePath) => {
@@ -2396,7 +2577,9 @@ export const make = Effect.gen(function* () {
           if (completed === undefined && (transcriptsRemaining === 0 || bytesRemaining === 0)) {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
-          const stats = yield* statOption(transcript.filePath);
+          const statTarget =
+            candidate.source === "antigravity" ? candidate.homePath : transcript.filePath;
+          const stats = yield* statOption(statTarget);
           if (Option.isNone(stats) || stats.value.type !== "File") {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
@@ -2409,9 +2592,93 @@ export const make = Effect.gen(function* () {
             const sessionKey = `${completedSource.providerInstanceId}\0${completedSource.providerSessionId}`;
             if (importedSessions.has(sessionKey)) return Option.none<AgentSessionRecentThread>();
             importedSessions.add(sessionKey);
+            const qoderMeta =
+              completedSource.provider === "qoder"
+                ? getQoderMetadata(completedSource.providerSessionId)
+                : undefined;
+            let antigravityMeta: { archivedAt: string | null; title: string } | undefined;
+            if (completedSource.provider === "antigravity") {
+              const dbPath = candidate.homePath;
+              let byId = antigravityByDb.get(dbPath);
+              if (byId === undefined) {
+                byId = new Map(
+                  readAntigravityConversations(dbPath).map((conv) => [conv.conversationId, conv]),
+                );
+                antigravityByDb.set(dbPath, byId);
+              }
+              const conv = byId.get(completedSource.providerSessionId);
+              if (conv !== undefined) {
+                antigravityMeta = { archivedAt: conv.archivedAt, title: conv.title };
+              }
+            }
             return Option.some<AgentSessionRecentThread>({
               _tag: "AlreadyImported",
               source: completedSource,
+              ...(qoderMeta !== undefined
+                ? { archivedAt: qoderMeta.archivedAt, title: qoderMeta.title }
+                : antigravityMeta !== undefined
+                  ? antigravityMeta
+                  : {}),
+            });
+          }
+          if (candidate.source === "antigravity") {
+            if (transcriptsRemaining === 0) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const dbPath = candidate.homePath;
+            let byId = antigravityByDb.get(dbPath);
+            if (byId === undefined) {
+              byId = new Map(
+                readAntigravityConversations(dbPath).map((conv) => [conv.conversationId, conv]),
+              );
+              antigravityByDb.set(dbPath, byId);
+            }
+            const hashIndex = transcript.filePath.lastIndexOf("#");
+            const convId = hashIndex === -1 ? "" : transcript.filePath.slice(hashIndex + 1);
+            const conv = byId.get(convId);
+            if (!conv || conv.messages.length === 0) {
+              return Option.none<AgentSessionRecentThread>();
+            }
+            const expandedConvCwd = expandHomePath(conv.cwd.trim(), homeDir);
+            if (
+              !path.isAbsolute(expandedConvCwd) ||
+              !(yield* belongsToRoot(path.resolve(expandedConvCwd)))
+            ) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            }
+            const worktree = yield* rootWorktree(path.resolve(expandedConvCwd));
+            transcriptsRemaining -= 1;
+            const source: AgentSessionImportSource = {
+              ...identity,
+              provider: "antigravity",
+              providerInstanceId: candidate.providerInstanceId,
+              providerSessionId: conv.conversationId as typeof AgentSessionImportSource.Type.providerSessionId,
+            };
+            const sessionKey = `${candidate.providerInstanceId}\0${conv.conversationId}`;
+            if (importedSessions.has(sessionKey)) {
+              return Option.some<AgentSessionRecentThread>({ _tag: "Duplicate", source });
+            }
+            importedSessions.add(sessionKey);
+            return Option.some<AgentSessionRecentThread>({
+              _tag: "Importable",
+              thread: {
+                source: "antigravity",
+                providerInstanceId: candidate.providerInstanceId,
+                providerSessionId: conv.conversationId,
+                title: conv.title,
+                model: null,
+                createdAt: conv.updatedAtIso,
+                updatedAt: conv.updatedAtIso,
+                archivedAt: conv.archivedAt,
+                messages: conv.messages.map((message) => ({
+                  role: message.role,
+                  text: message.text,
+                  createdAt: conv.updatedAtIso,
+                })),
+                omittedMessageCount: 0,
+              },
+              source,
+              worktree,
             });
           }
           if (
@@ -2487,12 +2754,22 @@ export const make = Effect.gen(function* () {
           // sessions on every retry because those files are never recorded as imported.
           transcriptsRemaining -= 1;
           let savedTitle: string | undefined;
+          let archivedAt: string | null | undefined;
           if (candidate.source === "codex") {
             const names =
               codexThreadNamesByHome.get(candidate.homePath) ??
               (yield* readCodexThreadNames(candidate.homePath));
             codexThreadNamesByHome.set(candidate.homePath, names);
             savedTitle = names.get(parsedThread.providerSessionId);
+          } else if (candidate.source === "qoder") {
+            const qoderMeta = getQoderMetadata(parsedThread.providerSessionId);
+            if (qoderMeta?.deleted) {
+              return Option.none<AgentSessionRecentThread>();
+            }
+            if (qoderMeta !== undefined) {
+              savedTitle = qoderMeta.title ?? undefined;
+              archivedAt = qoderMeta.archivedAt;
+            }
           }
 
           const source: AgentSessionImportSource = {
@@ -2508,8 +2785,11 @@ export const make = Effect.gen(function* () {
           importedSessions.add(sessionKey);
           return Option.some<AgentSessionRecentThread>({
             _tag: "Importable",
-            thread:
-              savedTitle === undefined ? parsedThread : { ...parsedThread, title: savedTitle },
+            thread: {
+              ...parsedThread,
+              ...(savedTitle !== undefined ? { title: savedTitle } : {}),
+              ...(archivedAt !== undefined ? { archivedAt } : {}),
+            },
             source,
             worktree,
           });

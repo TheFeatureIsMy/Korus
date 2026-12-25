@@ -1,5 +1,4 @@
 import { SettingsGroup } from "./SettingsGroup";
-import { GatewaySettingsSection } from "./GatewaySettingsSection";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import {
   AuthSettingsWriteScope,
@@ -42,7 +41,7 @@ import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
-import { useContext, useRef, useState, type ReactNode } from "react";
+import { Fragment, useContext, useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
@@ -781,13 +780,15 @@ export function EnvironmentProviderSettings({
     const defaultInstanceId = defaultInstanceIdForDriver(driver);
     const explicitInstance = settings.providerInstances?.[defaultInstanceId];
     const isDirty = explicitInstance !== undefined;
+    const liveDefaultProvider = serverProviders.find(
+      (provider) => provider.instanceId === defaultInstanceId,
+    );
     const hasDefaultSlot = providerSettings.hasDefaultInstance || explicitInstance !== undefined;
     if (
       hasDefaultSlot &&
-      (driver === "codex" ||
-        driver === "claudeAgent" ||
-        isDirty ||
-        resolveProviderInstanceEnabled(explicitInstance ?? { driver }) ||
+      !(explicitInstance?.hidden === true && defaultInstanceId !== targetInstanceId) &&
+      (isDirty ||
+        liveDefaultProvider?.installed === true ||
         defaultInstanceId === targetInstanceId)
     ) {
       rows.push({
@@ -800,6 +801,7 @@ export function EnvironmentProviderSettings({
     }
     for (const [id, instance] of instancesByDriver.get(providerSettings.provider) ?? []) {
       if (id === defaultInstanceId) continue;
+      if (instance.hidden === true && id !== targetInstanceId) continue;
       rows.push({
         instanceId: id,
         explicitInstance: instance,
@@ -827,6 +829,16 @@ export function EnvironmentProviderSettings({
   const selectedRow =
     rows.find((row) => row.instanceId === selectedInstanceId) ??
     (targetInstanceMissing ? null : (rows[0] ?? null));
+  const rowsByDriver = new Map<ProviderDriverKind, InstanceRow[]>();
+  for (const row of rows) {
+    const group = rowsByDriver.get(row.driver);
+    if (group) group.push(row);
+    else rowsByDriver.set(row.driver, [row]);
+  }
+  const isPoolAccount = (row: InstanceRow) =>
+    row.driver !== ProviderDriverKind.make("acpRegistry") &&
+    !row.isDefault &&
+    (rowsByDriver.get(row.driver)?.length ?? 0) > 1;
 
   const persistInstance = async (
     instanceId: ProviderInstanceId,
@@ -864,7 +876,7 @@ export function EnvironmentProviderSettings({
       toastManager.add({
         type: "error",
         title: gt`Could not update provider instance`,
-        description: gt`This environment does not support this setting. Update T3 Code on it.`,
+        description: gt`This environment does not support this setting. Update Korus on it.`,
       });
       return false;
     }
@@ -942,6 +954,36 @@ export function EnvironmentProviderSettings({
     },
   );
 
+  const hideDefaultInstance = useStableCallback(async (driverKind: ProviderDriverKind) => {
+    const instanceId = defaultInstanceIdForDriver(driverKind);
+    const instance = settings.providerInstances?.[instanceId] ?? { driver: driverKind };
+    const confirmed = await confirmProviderInstanceRemoval(
+      gt`Remove the ${{ provider: providerInstanceName(instance) }} provider?`,
+      ` ${gt`It will be disabled and hidden from your providers list.`}`,
+    );
+    if (!confirmed) return;
+    const result = await persistProviderInstance({
+      operation: "upsert",
+      instanceId,
+      instance: {
+        ...instance,
+        enabled: false,
+        hidden: true,
+      },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add({
+        type: "error",
+        title: gt`Could not remove provider instance`,
+        description:
+          error instanceof Error
+            ? (thrownErrorMessage(error, resolveNow) ?? error.message)
+            : gt`The settings update failed.`,
+      });
+    }
+  });
+
   const resetDefaultInstance = useStableCallback(async (driverKind: ProviderDriverKind) => {
     const instanceId = defaultInstanceIdForDriver(driverKind);
     const instance = settings.providerInstances?.[instanceId] ?? { driver: driverKind };
@@ -988,6 +1030,7 @@ export function EnvironmentProviderSettings({
     updateInstance,
     enableInstance,
     deleteInstance,
+    hideDefaultInstance,
     resetDefaultInstance,
     writeProjectOverride,
     updateModelPreferences: stableUpdateModelPreferences,
@@ -1010,9 +1053,9 @@ export function EnvironmentProviderSettings({
         driver={row.driver}
         explicitInstance={row.explicitInstance}
         isDefault={row.isDefault}
-        isDirty={row.isDirty === true}
         mode={mode}
         selected={mode === "list" && selectedRow?.instanceId === row.instanceId}
+        isPoolAccount={isPoolAccount(row)}
         readOnly={readOnly}
         canWriteSettings={canWriteSettings}
         liveProvider={serverProviders.find((candidate) => candidate.instanceId === row.instanceId)}
@@ -1127,7 +1170,21 @@ export function EnvironmentProviderSettings({
               className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
             >
               <div className="divide-y divide-border/50">
-                {rows.map((row) => renderProviderInstance(row, "list"))}
+                {[...rowsByDriver.entries()].map(([driver, groupRows]) => (
+                  <Fragment key={driver}>
+                    {groupRows.length > 1 && driver !== ProviderDriverKind.make("acpRegistry") ? (
+                      <div className="flex items-center justify-between gap-2 bg-muted/25 px-3 py-1.5 text-2xs sm:px-4">
+                        <span className="font-medium text-foreground">
+                          {providerClients.get(driver)?.label ?? String(driver)}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {gt`${{ count: String(groupRows.length) }} accounts`}
+                        </span>
+                      </div>
+                    ) : null}
+                    {groupRows.map((row) => renderProviderInstance(row, "list"))}
+                  </Fragment>
+                ))}
                 {canAddProvider ? (
                   <button
                     type="button"
@@ -1160,8 +1217,6 @@ export function EnvironmentProviderSettings({
           </div>
         </SettingsGroup>
       </SettingsSection>
-
-      <GatewaySettingsSection environmentId={environmentId} readOnly={readOnly} />
 
       <UsageProviderSettings
         key={environmentId}
@@ -1288,6 +1343,7 @@ interface ProviderInstanceRowActions {
     instanceId: ProviderInstanceId,
     instance: ProviderInstanceConfig,
   ) => Promise<void>;
+  readonly hideDefaultInstance: (driverKind: ProviderDriverKind) => Promise<void>;
   readonly resetDefaultInstance: (driverKind: ProviderDriverKind) => Promise<void>;
   readonly writeProjectOverride: (
     instanceId: ProviderInstanceId,
@@ -1308,9 +1364,9 @@ function ProviderInstanceRow({
   driver,
   explicitInstance,
   isDefault,
-  isDirty,
   mode,
   selected,
+  isPoolAccount,
   readOnly,
   canWriteSettings,
   liveProvider,
@@ -1328,9 +1384,9 @@ function ProviderInstanceRow({
   readonly driver: ProviderDriverKind;
   readonly explicitInstance: ProviderInstanceConfig | undefined;
   readonly isDefault: boolean;
-  readonly isDirty: boolean;
   readonly mode: "list" | "editor";
   readonly selected: boolean;
+  readonly isPoolAccount: boolean;
   readonly readOnly: boolean;
   readonly canWriteSettings: boolean;
   readonly liveProvider: ServerProvider | undefined;
@@ -1366,7 +1422,6 @@ function ProviderInstanceRow({
   const favoriteModels = Arr.filterMap(favorites, (favorite) =>
     favorite.provider === instanceId ? Result.succeed(favorite.model) : Result.failVoid,
   );
-  const resetLabel = driverOption?.label ?? String(driver);
   const projectOverride = showProjectOverride
     ? {
         value: projectOverrideValue,
@@ -1399,6 +1454,7 @@ function ProviderInstanceRow({
       liveProvider={liveProvider}
       mode={mode}
       selected={selected}
+      isPoolAccount={isPoolAccount}
       onSelect={mode === "list" ? () => actions.selectInstance(instanceId) : undefined}
       readOnly={readOnly}
       runtime={
@@ -1485,17 +1541,11 @@ function ProviderInstanceRow({
       }
       onUpdate={(next) => actions.updateInstance(instanceId, instance, next)}
       onDelete={
-        mode === "editor" && !isDefault
-          ? () => actions.deleteInstance(instanceId, instance)
+        mode === "editor"
+          ? isDefault
+            ? () => actions.hideDefaultInstance(driver)
+            : () => actions.deleteInstance(instanceId, instance)
           : undefined
-      }
-      headerAction={
-        mode === "editor" && isDefault && isDirty ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset ${{ provider: resetLabel }} provider settings to default`}
-            onClick={() => actions.resetDefaultInstance(driver)}
-          />
-        ) : null
       }
       hiddenModels={hiddenModels}
       favoriteModels={favoriteModels}

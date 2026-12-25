@@ -1389,4 +1389,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Antigravity inst
         expect(yield* fs.exists(restarted.installation.managedDirectory)).toBe(false);
       }),
   );
+
+  it.effect(
+    "explains when a local Antigravity desktop app is detected without standalone agy CLI",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fakeHome = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-home-" });
+        yield* fs.makeDirectory(path.join(fakeHome, ".gemini", "antigravity"), {
+          recursive: true,
+        });
+        const { installation } = yield* makeHarness({ platform: "linux", path: "" });
+        const error = yield* installation
+          .resolve()
+          .pipe(Effect.provideService(HostProcess.HomeDirectory, fakeHome), Effect.flip);
+        expect(error.detail).toContain("is not installed");
+        expect(error.detail).toContain("Detected the local Antigravity desktop app");
+        expect(error.detail).toContain("agy");
+      }).pipe(Effect.provide(NodeServices.layer.pipe(Layer.provideMerge(NodeCrypto.layer)))),
+  );
 });

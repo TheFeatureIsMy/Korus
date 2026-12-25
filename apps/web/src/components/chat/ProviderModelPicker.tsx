@@ -23,6 +23,7 @@ import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
+import { AccountPoolComposerFooter } from "./AccountPoolComposerFooter";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
@@ -335,10 +336,35 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             onFocusEffort: () => void focusEffort("any"),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
-              ? { listFooter: <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} /> }
+              ? {
+                  listFooter: (
+                    <>
+                      <ChatGptSharingControl provider={activeEntry?.snapshot ?? null} />
+                      {props.isComposerOwned && props.environmentId !== null ? (
+                        <AccountPoolComposerFooter
+                          environmentId={props.environmentId}
+                          activeDriverKind={activeEntry?.driverKind}
+                          onRequestClose={() => setIsMenuOpen(false)}
+                        />
+                      ) : null}
+                    </>
+                  ),
+                }
               : {}),
           }
-        : {})}
+        : props.isComposerOwned &&
+            props.environmentId !== null &&
+            props.selectedModels === undefined
+          ? {
+              listFooter: (
+                <AccountPoolComposerFooter
+                  environmentId={props.environmentId}
+                  activeDriverKind={activeEntry?.driverKind}
+                  onRequestClose={() => setIsMenuOpen(false)}
+                />
+              ),
+            }
+          : {})}
     />
   );
 

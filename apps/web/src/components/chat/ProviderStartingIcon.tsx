@@ -50,6 +50,7 @@ export function ProviderStartingIcon(props: {
   readonly environmentId: EnvironmentId | null;
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
+  readonly iconClassName?: string;
 }) {
   const presentation = useAtomValue(
     providerStartingPresentationAtom(`${props.environmentId ?? ""}\u0000${props.instanceId}`),
@@ -61,7 +62,7 @@ export function ProviderStartingIcon(props: {
       acpRegistryAgentId={presentation?.acpRegistryAgentId}
       acpRegistryIconUrl={presentation?.acpRegistryIconUrl}
       className="z-auto"
-      iconClassName="size-4"
+      iconClassName={props.iconClassName ?? "size-4"}
     />
   );
 }

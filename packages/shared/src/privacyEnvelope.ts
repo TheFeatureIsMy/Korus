@@ -128,6 +128,106 @@ export function openEnvelope(key: Uint8Array, envelope: string, aad?: string): s
   }
 }
 
+export const RELAY_AWARENESS_CONTEXT = "relay/awareness";
+
 export function isSealedEnvelope(value: unknown): value is string {
   return typeof value === "string" && value.startsWith(`${ENVELOPE_PREFIX}.`);
+}
+
+export function encodeMasterKeyBase64Url(key: Uint8Array): string {
+  if (key.length !== KEY_BYTES) {
+    throw new PrivacyEnvelopeError({
+      reason: "invalid_key",
+      detail: `Expected a ${KEY_BYTES}-byte symmetric key, received ${key.length} bytes.`,
+    });
+  }
+  return encodeBase64Url(key);
+}
+
+export function decodeMasterKeyBase64Url(encoded: string): Uint8Array | null {
+  const bytes = decodeBase64Url(encoded.trim());
+  if (!bytes || bytes.length !== KEY_BYTES) {
+    return null;
+  }
+  return bytes;
+}
+
+/**
+ * Attempts to decrypt a sealed relay envelope using candidate master keys (newest first).
+ * Plaintext passes through unchanged; undecryptable envelopes return `fallbackLabel`
+ * so raw `e2ee.v1.*` ciphertext never leaks into UI surfaces.
+ */
+export function openRelayEnvelopeOrFallback(
+  masterKeys: ReadonlyArray<Uint8Array>,
+  value: string,
+  environmentId: string,
+  fallbackLabel = "Encrypted update",
+): string {
+  if (!isSealedEnvelope(value)) {
+    return value;
+  }
+  for (const masterKey of masterKeys) {
+    if (masterKey.length !== KEY_BYTES) continue;
+    try {
+      const derivedKey = deriveEnvelopeKey(masterKey, RELAY_AWARENESS_CONTEXT);
+      return openEnvelope(derivedKey, value, environmentId);
+    } catch {
+      continue;
+    }
+  }
+  return fallbackLabel;
+}
+
+export function decryptRelayAggregateFields<
+  TActivity extends {
+    readonly environmentId: string;
+    readonly projectTitle: string;
+    readonly threadTitle: string;
+  },
+  TAggregate extends {
+    readonly title: string;
+    readonly subtitle: string;
+    readonly activities: ReadonlyArray<TActivity>;
+  },
+>(
+  aggregate: TAggregate,
+  keysByEnvironment?: Readonly<Record<string, ReadonlyArray<Uint8Array>>>,
+  fallbackLabel = "Encrypted update",
+): TAggregate {
+  const activities = aggregate.activities.map((row) => {
+    const keys = keysByEnvironment?.[row.environmentId] ?? [];
+    const projectTitle = openRelayEnvelopeOrFallback(
+      keys,
+      row.projectTitle,
+      row.environmentId,
+      fallbackLabel,
+    );
+    const threadTitle = openRelayEnvelopeOrFallback(
+      keys,
+      row.threadTitle,
+      row.environmentId,
+      fallbackLabel,
+    );
+    if (projectTitle === row.projectTitle && threadTitle === row.threadTitle) {
+      return row;
+    }
+    return { ...row, projectTitle, threadTitle };
+  });
+  const allKeys = keysByEnvironment
+    ? Object.values(keysByEnvironment).flatMap((entries) => entries)
+    : [];
+  const firstEnvId = aggregate.activities[0]?.environmentId ?? "";
+  const title =
+    isSealedEnvelope(aggregate.title) && firstEnvId
+      ? openRelayEnvelopeOrFallback(allKeys, aggregate.title, firstEnvId, fallbackLabel)
+      : isSealedEnvelope(aggregate.title)
+        ? fallbackLabel
+        : aggregate.title;
+  const subtitle =
+    isSealedEnvelope(aggregate.subtitle) && firstEnvId
+      ? openRelayEnvelopeOrFallback(allKeys, aggregate.subtitle, firstEnvId, fallbackLabel)
+      : isSealedEnvelope(aggregate.subtitle)
+        ? fallbackLabel
+        : aggregate.subtitle;
+  return { ...aggregate, title, subtitle, activities };
 }

@@ -66,10 +66,21 @@ it.effect("persists markdown memories, searches by relevance, and filters by pro
       expect(mdContent).toContain("Preferred Package Manager");
       expect(mdContent).toContain("Always use pnpm");
 
+      // Chinese search matches continuous phrases via CJK bigrams without requiring punctuation.
+      const zhNote = yield* service.upsert({
+        title: "数据库迁移规范",
+        scope: "global",
+        kind: "runbook",
+        tags: ["数据库", "迁移"],
+        content: "每次数据库结构迁移时需要先备份并验证回滚脚本。",
+      });
+      const zhHits = yield* service.search({ query: "数据库迁移备份" });
+      expect(zhHits.some((hit) => hit.entry.id === zhNote.id)).toBe(true);
+
       // Delete works cleanly.
       const deleted = yield* service.delete({ id: projNote.id });
       expect(deleted).toBe(true);
-      expect((yield* service.list({})).length).toBe(1);
+      expect((yield* service.list({})).length).toBe(2);
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );

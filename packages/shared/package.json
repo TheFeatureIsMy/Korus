@@ -746,6 +746,10 @@
     "./groupMentionRouter": {
       "types": "./src/groupMentionRouter.ts",
       "import": "./src/groupMentionRouter.ts"
+    },
+    "./builtInCollaborationSkills": {
+      "types": "./src/builtInCollaborationSkills.ts",
+      "import": "./src/builtInCollaborationSkills.ts"
     }
   },
   "scripts": {

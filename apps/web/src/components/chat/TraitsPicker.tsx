@@ -40,6 +40,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { ComposerControl, ComposerControlIcon, type ComposerControlSize } from "./ComposerControl";
+import { ElasticReasoningSlider } from "./ElasticReasoningSlider";
 import { useComposerMenuState } from "./useComposerMenuState";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -429,47 +430,63 @@ const TraitsMenuContent = memo(function TraitsMenuContentImpl(props: TraitsSelec
 
   return (
     <>
-      {selectDescriptors.map((descriptor, index) => (
-        <div key={descriptor.id}>
-          {index > 0 ? <MenuDivider /> : null}
-          <MenuGroup>
-            <div className="px-2 pt-1.5 pb-1 font-medium text-muted-foreground text-xs">
-              {descriptor.label}
-            </div>
-            {ultrathinkInBodyText && descriptor.id === primarySelectDescriptor?.id ? (
-              <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
-                {resolve(ULTRATHINK_IN_BODY_NOTE)}
+      {selectDescriptors.map((descriptor, index) => {
+        const choices = selectableProviderOptionChoices(descriptor);
+        const lockedByPrompt = ultrathinkInBodyText && descriptor.id === primarySelectDescriptor?.id;
+        return (
+          <div key={descriptor.id}>
+            {index > 0 ? <MenuDivider /> : null}
+            <MenuGroup>
+              <div className="px-2 pt-1.5 pb-1 font-medium text-muted-foreground text-xs">
+                {descriptor.label}
               </div>
-            ) : null}
-            <MenuRadioGroup
-              value={traits.selectValue(descriptor)}
-              onValueChange={(value) => traits.changeSelect(descriptor, value)}
-            >
-              {selectableProviderOptionChoices(descriptor).map((option) => (
-                <MenuRadioItem
-                  key={option.id}
-                  value={option.id}
-                  hideIndicator
-                  closeOnClick
-                  disabled={ultrathinkInBodyText && descriptor.id === primarySelectDescriptor?.id}
-                >
-                  <span className="flex w-full min-w-0 flex-col">
-                    <span className="flex min-w-0 items-center gap-1">
-                      <span className="min-w-0 truncate">{option.label}</span>
-                      {option.isDefault ? <DefaultBadge /> : null}
-                    </span>
-                    {option.description ? (
-                      <span className="max-w-56 text-pretty text-muted-foreground/80 text-xs">
-                        {option.description}
+              {lockedByPrompt ? (
+                <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
+                  {resolve(ULTRATHINK_IN_BODY_NOTE)}
+                </div>
+              ) : null}
+              {isReasoningSelect(descriptor) && choices.length >= 2 ? (
+                <div className="px-2 pt-0.5">
+                  <ElasticReasoningSlider
+                    label={descriptor.label}
+                    options={choices}
+                    value={traits.selectValue(descriptor)}
+                    disabled={lockedByPrompt}
+                    tabIndex={-1}
+                    onChange={(nextId) => traits.changeSelect(descriptor, nextId)}
+                  />
+                </div>
+              ) : null}
+              <MenuRadioGroup
+                value={traits.selectValue(descriptor)}
+                onValueChange={(value) => traits.changeSelect(descriptor, value)}
+              >
+                {choices.map((option) => (
+                  <MenuRadioItem
+                    key={option.id}
+                    value={option.id}
+                    hideIndicator
+                    closeOnClick
+                    disabled={lockedByPrompt}
+                  >
+                    <span className="flex w-full min-w-0 flex-col">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <span className="min-w-0 truncate">{option.label}</span>
+                        {option.isDefault ? <DefaultBadge /> : null}
                       </span>
-                    ) : null}
-                  </span>
-                </MenuRadioItem>
-              ))}
-            </MenuRadioGroup>
-          </MenuGroup>
-        </div>
-      ))}
+                      {option.description ? (
+                        <span className="max-w-56 text-pretty text-muted-foreground/80 text-xs">
+                          {option.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </MenuRadioItem>
+                ))}
+              </MenuRadioGroup>
+            </MenuGroup>
+          </div>
+        );
+      })}
       {booleanDescriptors.map((descriptor, index) => (
         <div key={descriptor.id}>
           {index > 0 || selectDescriptors.length > 0 ? <MenuDivider /> : null}

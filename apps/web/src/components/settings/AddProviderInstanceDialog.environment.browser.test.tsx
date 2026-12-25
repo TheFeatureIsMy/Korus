@@ -150,7 +150,7 @@ describe("AddProviderInstanceDialog environment routing", () => {
       instance: {
         driver: "codex",
         enabled: true,
-        displayName: "Codex",
+        displayName: "Codex 2",
         config: { setupMode: "existing" },
       },
     });

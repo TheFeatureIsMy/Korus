@@ -378,6 +378,17 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     focusTerminal(activeThreadRef, terminalId);
   };
   const activatePanelTerminalStable = useStableCallback(activatePanelTerminal);
+  const openLiveTerminal = (terminalId: string) => {
+    if (!activeThreadRef) return;
+    if (panelTerminalIds.has(terminalId)) {
+      useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId);
+      focusTerminal(activeThreadRef, terminalId);
+      return;
+    }
+    storeEnsureTerminal(activeThreadRef, terminalId, { open: true, active: true });
+    focusActiveDrawerTerminal(activeThreadRef);
+  };
+  const openLiveTerminalStable = useStableCallback(openLiveTerminal);
   const closePanelTerminal = (terminalId: string, target = activeThreadRef) => {
     if (!target || !readEnvironmentScope(target.environmentId, AuthTerminalOperateScope)) return;
     const store = useRightPanelStore.getState();
@@ -468,6 +479,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
     closePanelTerminalStable,
     createNewTerminalStable,
     lastInvokedScriptByProjectId,
+    openLiveTerminalStable,
     requestClosePanelTerminalStable,
     requestCloseTerminalStable,
     runProjectScriptStable,

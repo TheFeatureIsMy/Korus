@@ -282,6 +282,13 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_agent_profiles_list: McpToolAccess.reads(() =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return { profiles: current.agentProfiles };
+    }),
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

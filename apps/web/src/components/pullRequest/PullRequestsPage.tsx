@@ -7,6 +7,7 @@ import {
   pullRequestMenuFilters,
 } from "@t3tools/client-runtime/pull-request-query";
 import { Spinner } from "~/components/ui/spinner";
+import { AnimatedContent } from "~/components/reactbits/AnimatedContent";
 import type { PullRequestSpeedActionResult } from "~/components/pullRequest/PullRequestSpeedActions";
 import { usePullRequestCloseBatch } from "~/components/pullRequest/usePullRequestActions";
 import { SidebarPointerSensor } from "~/components/Sidebar.pointer";
@@ -1310,7 +1311,7 @@ export function PullRequestsPage() {
       ) : !pullRequestsSupported ? (
         <PullRequestsUnavailableState
           title={gt`Pull requests unavailable`}
-          error={gt`Update your T3 Code servers to browse pull requests.`}
+          error={gt`Update your Korus servers to browse pull requests.`}
         />
       ) : firstLoad ? (
         <PullRequestListGhost rows={7} caption={gt`Loading pull requests…`} />
@@ -1342,21 +1343,23 @@ export function PullRequestsPage() {
           onLoadMore={loadMore}
         />
       ) : (
-        <PullRequestListGroups
-          groups={displayGroups}
-          environmentLabels={capableEnvironments.length > 1 ? environmentLabels : null}
-          query={typedParsed.text}
-          selected={selected}
-          showProvider={showProvider}
-          statsRef={registerStatsRow}
-          onSelect={selectEntry}
-          onIntent={prefetchEntry}
-          hostActionsOf={hostActionsOf}
-          onActed={onSpeedAction}
-          closingKeys={closingKeys}
-          sweepingKeys={closeSweepKeys}
-          onCloseSweepStart={startCloseSweep}
-        />
+        <AnimatedContent distancePx={8}>
+          <PullRequestListGroups
+            groups={displayGroups}
+            environmentLabels={capableEnvironments.length > 1 ? environmentLabels : null}
+            query={typedParsed.text}
+            selected={selected}
+            showProvider={showProvider}
+            statsRef={registerStatsRow}
+            onSelect={selectEntry}
+            onIntent={prefetchEntry}
+            hostActionsOf={hostActionsOf}
+            onActed={onSpeedAction}
+            closingKeys={closingKeys}
+            sweepingKeys={closeSweepKeys}
+            onCloseSweepStart={startCloseSweep}
+          />
+        </AnimatedContent>
       )}
 
       {listError && shownCount > 0 ? (

@@ -99,6 +99,7 @@ import {
   resolveTimelineMinimapVisibleRange,
   resolveTimelineMinimapHitStrip,
   TIMELINE_MINIMAP_TARGET_OFFSET,
+  timelineEntryRunId,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
@@ -136,6 +137,9 @@ import {
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
+import StatusMark from "../reactbits/StatusMark";
+import ThoughtLine from "../reactbits/ThoughtLine";
+import { type TimelineActiveProvider } from "./AgentIdentityMedallion";
 import { UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
@@ -264,6 +268,7 @@ interface MessagesTimelineProps {
   /** Replaces "Thinking" while the active run's provider has not started a turn. */
   providerStartingLabel?: string | null;
   providerStarting?: NonNullable<ThreadRunSummary["providerStarting"]> | null;
+  activeProvider?: TimelineActiveProvider | null;
   worktreeSetup?: WorktreeSetupSnapshot | null;
   onCancelWorktreeSetup?: () => void;
   retryableWorkspacePreparationRunIds?: ReadonlySet<RunId>;
@@ -392,6 +397,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   activeTurnStartedAt = null,
   providerStartingLabel = null,
   providerStarting = null,
+  activeProvider = null,
   worktreeSetup = null,
   footer = null,
   footerStatus = null,
@@ -525,16 +531,227 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
 
+  const revealFrameRef = useRef<number | null>(null);
+  const revealCleanupRef = useRef<(() => void) | null>(null);
+
+  const stopPendingReveal = () => {
+    if (revealFrameRef.current !== null) {
+      window.cancelAnimationFrame(revealFrameRef.current);
+      revealFrameRef.current = null;
+    }
+    revealCleanupRef.current?.();
+    revealCleanupRef.current = null;
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active DOM ResizeObserver, timer, and rAF reveal handles on unmount
+  useEffect(() => {
+    return () => {
+      if (revealFrameRef.current !== null) {
+        window.cancelAnimationFrame(revealFrameRef.current);
+        revealFrameRef.current = null;
+      }
+      revealCleanupRef.current?.();
+      revealCleanupRef.current = null;
+    };
+  }, []);
+
   const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
+    stopPendingReveal();
     const list = listRef.current;
     if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
     list.cancelScroll();
     list.anchorVisibleContent({ key: anchorKey });
   };
 
+  const revealExpandedDisclosure = (
+    anchorKey: string,
+    options?: {
+      readonly expandedRowId?: string;
+      readonly matchTurnTailAfterAnchor?: boolean;
+      readonly onlyWhenAtEndOrComposerOverlap?: boolean;
+    },
+  ) => {
+    const list = listRef.current;
+    if (!list) return;
+    const state = list.getState();
+    const resolvedAtEnd = state ? resolveTimelineIsAtEnd(state) : undefined;
+    const wasAtEnd = state ? (resolvedAtEnd ?? state.isFollowingEnd) : false;
+    const scrollNode = list.getScrollableNode();
+    const hasComposerOverlay = Boolean(
+      scrollNode
+        ?.closest("[data-chat-canvas]")
+        ?.querySelector<HTMLElement>('[data-chat-composer-stack="true"]'),
+    );
+    if (options?.onlyWhenAtEndOrComposerOverlap && !wasAtEnd && !hasComposerOverlay) {
+      preserveDisclosurePosition(anchorKey, true);
+      return;
+    }
+    stopPendingReveal();
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const escapeAttr =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape
+        : (value: string) => value.replace(/["\\]/g, "\\$&");
+    let targetScrollTop = -1;
+
+    const findTurnTailElement = (
+      scroller: HTMLElement,
+      committedRows: ReadonlyArray<MessagesTimelineRow>,
+    ) => {
+      const anchorIndex = committedRows.findIndex((candidate) => candidate.id === anchorKey);
+      if (anchorIndex < 0) return null;
+      let lastMounted: HTMLElement | null = null;
+      for (let i = anchorIndex + 1; i < committedRows.length; i += 1) {
+        const candidate = committedRows[i];
+        if (!candidate) break;
+        if (
+          candidate.kind === "message" ||
+          candidate.kind === "turn-fold" ||
+          candidate.kind === "attempt-fold"
+        ) {
+          break;
+        }
+        const el = scroller.querySelector<HTMLElement>(
+          `[data-timeline-row-id="${escapeAttr(candidate.id)}"]`,
+        );
+        if (el && el.isConnected) {
+          lastMounted = el;
+        }
+      }
+      return lastMounted;
+    };
+
+    const reconcile = (allowSmooth: boolean) => {
+      const activeList = listRef.current;
+      if (!activeList) return null;
+      const scroller = activeList.getScrollableNode();
+      if (!scroller) return null;
+      const anchorEl = scroller.querySelector<HTMLElement>(
+        `[data-timeline-row-id="${escapeAttr(anchorKey)}"]`,
+      );
+      const targetEl =
+        (options?.expandedRowId
+          ? scroller.querySelector<HTMLElement>(
+              `[data-timeline-row-id="${escapeAttr(options.expandedRowId)}"]`,
+            )
+          : options?.matchTurnTailAfterAnchor
+            ? findTurnTailElement(scroller, activeList.getState()?.data ?? [])
+            : null) ?? anchorEl;
+
+      if (!targetEl || !targetEl.isConnected) {
+        if (wasAtEnd && !anchoredEndSpace) {
+          void activeList.scrollToEnd({ animated: allowSmooth && animate });
+        }
+        return null;
+      }
+
+      const scrollerRect = scroller.getBoundingClientRect();
+      const targetRect = targetEl.getBoundingClientRect();
+      const chatCanvas = scroller.closest("[data-chat-canvas]");
+      const composerStack = chatCanvas?.querySelector<HTMLElement>(
+        '[data-chat-composer-stack="true"]',
+      );
+      const scrollToEndButton = chatCanvas?.querySelector<HTMLElement>(
+        '[data-scroll-to-end="true"]',
+      );
+      const insetBottom = scrollerRect.bottom - contentInsetEndAdjustment;
+      const composerTop = composerStack ? composerStack.getBoundingClientRect().top : insetBottom;
+      const scrollToEndTop = scrollToEndButton
+        ? scrollToEndButton.getBoundingClientRect().top
+        : insetBottom;
+      const safeBottom = Math.min(insetBottom, composerTop, scrollToEndTop) - 24;
+
+      if (targetRect.bottom > safeBottom) {
+        const overflow = targetRect.bottom - safeBottom;
+        const anchorRect = anchorEl ? anchorEl.getBoundingClientRect() : targetRect;
+        const headerGuard =
+          options?.expandedRowId === undefined && !options?.matchTurnTailAfterAnchor && anchorEl === targetEl
+            ? 52
+            : 12;
+        const maxUpward = Math.max(0, anchorRect.top - scrollerRect.top - headerGuard);
+        const delta = Math.min(overflow, maxUpward);
+        const remaining = targetScrollTop >= 0 ? Math.max(0, targetScrollTop - scroller.scrollTop) : 0;
+        const nextDelta = Math.max(0, delta - remaining);
+        if (nextDelta > 1) {
+          targetScrollTop = Math.min(
+            Math.max(0, scroller.scrollHeight - scroller.clientHeight),
+            scroller.scrollTop + remaining + nextDelta,
+          );
+          scroller.scrollTo({
+            top: targetScrollTop,
+            behavior: allowSmooth && animate ? "smooth" : "auto",
+          });
+        }
+      }
+      return { scroller, targetEl };
+    };
+
+    revealFrameRef.current = window.requestAnimationFrame(() => {
+      revealFrameRef.current = window.requestAnimationFrame(() => {
+        revealFrameRef.current = null;
+        const mounted = reconcile(true);
+        if (!mounted) return;
+        const { scroller, targetEl } = mounted;
+        let resizeRaf: number | null = null;
+        let lastHeight = targetEl.getBoundingClientRect().height;
+        const stopObserving = observeResize(targetEl, () => {
+          const nextHeight = targetEl.getBoundingClientRect().height;
+          if (Math.abs(nextHeight - lastHeight) <= 1) return;
+          lastHeight = nextHeight;
+          if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+          resizeRaf = window.requestAnimationFrame(() => {
+            resizeRaf = null;
+            reconcile(false);
+          });
+        });
+        const timeoutId = window.setTimeout(() => {
+          stopPendingReveal();
+        }, 600);
+        const abortOnUserInput = () => {
+          stopPendingReveal();
+        };
+        scroller.addEventListener("wheel", abortOnUserInput, { passive: true });
+        scroller.addEventListener("touchmove", abortOnUserInput, { passive: true });
+        scroller.addEventListener("pointerdown", abortOnUserInput, { passive: true });
+        revealCleanupRef.current = () => {
+          if (resizeRaf !== null) window.cancelAnimationFrame(resizeRaf);
+          window.clearTimeout(timeoutId);
+          stopObserving();
+          scroller.removeEventListener("wheel", abortOnUserInput);
+          scroller.removeEventListener("touchmove", abortOnUserInput);
+          scroller.removeEventListener("pointerdown", abortOnUserInput);
+        };
+      });
+    });
+  };
+
   // Turn and attempt folds reveal later rows rather than growing their own row.
   const onToggleTurnFold = (runId: RunId) => {
-    preserveDisclosurePosition(`turn-fold:${runId}`);
+    const expanding = !expandedRunIds.has(runId);
+    if (expanding) {
+      const turnEntries = timelineEntries.filter(
+        (entry) => timelineEntryRunId(entry) === runId,
+      );
+      const reasoningEntries = turnEntries.filter(
+        (entry): entry is Extract<TimelineEntry, { kind: "work" }> =>
+          entry.kind === "work" &&
+          (entry.entry.itemType === "reasoning" || entry.entry.tone === "thinking"),
+      );
+      const hasOtherFoldedWork = turnEntries.some(
+        (entry) =>
+          (entry.kind === "work" &&
+            entry.entry.itemType !== "reasoning" &&
+            entry.entry.tone !== "thinking") ||
+          entry.kind === "html-render" ||
+          entry.kind === "mcp-app",
+      );
+      if (!hasOtherFoldedWork && reasoningEntries.length === 1) {
+        workGroupViewState.expandedEntries.add(reasoningEntries[0]!.entry.id);
+      }
+      revealExpandedDisclosure(`turn-fold:${runId}`, { matchTurnTailAfterAnchor: true });
+    } else {
+      preserveDisclosurePosition(`turn-fold:${runId}`);
+    }
     setExpandedRunIds((existing) => {
       const next = new Set(existing);
       if (next.has(runId)) {
@@ -546,7 +763,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
-    preserveDisclosurePosition(anchorKey, true);
+    const expanding = !expandedWorkGroupIds.has(groupId);
+    if (expanding) {
+      revealExpandedDisclosure(anchorKey, { expandedRowId: `${groupId}:details` });
+    } else {
+      preserveDisclosurePosition(anchorKey, true);
+    }
     setExpandedWorkGroupIds((existing) => {
       const next = new Set(existing);
       if (next.has(groupId)) {
@@ -1273,6 +1495,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     skills,
     runs,
     activeThreadEnvironmentId,
+    activeProvider,
     onRevertToTurnCount,
     onRunShellCommand,
     findActive,
@@ -1292,7 +1515,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
-    onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
+    onToggleWorkEntry: (anchorKey, expanding) => {
+      if (expanding) {
+        revealExpandedDisclosure(anchorKey, { onlyWhenAtEndOrComposerOverlap: true });
+      } else {
+        preserveDisclosurePosition(anchorKey, true);
+      }
+    },
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
@@ -1314,6 +1543,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
     latestRun?.startedAt != null
       ? worktreeSetup
       : null;
+  const workingHeaderOwnedByCard =
+    !isPreparingWorktree &&
+    !compactionAwaitingRow &&
+    !backgroundWorktreeSetup &&
+    rows.some(
+      (row) =>
+        (row.kind === "thinking" && pendingApprovalsByRequestId.size === 0) ||
+        (row.kind === "work-live" && row.active),
+    );
   const activityState: TimelineRowActivityState = {
     isWorking,
     isCompacting: compactionAwaitingRow,
@@ -1326,6 +1564,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
       isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
+    activeTurnStartedAt,
+    workingHeaderOwnedByCard,
   };
   // Mounted in both the empty and filled timeline so a thread's first turn
   // starts from a baseline instead of a fresh, silent region.
@@ -1872,7 +2112,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       className={cn(
         isWorkLogRow || isSubagentGroup
           ? undefined
-          : row.kind === "turn-fold" || row.kind === "working"
+          : row.kind === "turn-fold"
             ? "pb-1.5"
             : row.kind === "message" && row.groupedWithNext
               ? "pb-1"
@@ -2096,25 +2336,48 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
   );
 
   return (
-    <div className="group/timeline-row border-b border-border/60 pb-2 pe-0.5 pt-1">
-      <div className="relative flex items-center gap-1">
+    <div className="group/timeline-row pe-0.5 pt-1">
+      <div className="relative flex items-center gap-2">
         <button
           type="button"
           aria-expanded={row.expanded}
+          aria-label={error ? `${row.label} · ${error}` : row.label}
           data-scroll-anchor-ignore
           onClick={toggle}
           aria-busy={loading}
-          className="flex cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="inline-flex max-w-full cursor-pointer select-none items-center gap-2 rounded-lg px-1 py-1 text-xs font-medium text-muted-foreground tabular-nums transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
         >
-          <span>
-            {row.label}
-            {error ? ` · ${error}` : ""}
+          <span aria-hidden="true" className="inline-flex shrink-0">
+            <StatusMark
+              status={loading ? "running" : "done"}
+              size={13}
+              strokeWidth={2}
+              color="var(--muted-foreground)"
+              doneColor="var(--muted-foreground)"
+            />
           </span>
-          {row.expanded ? (
-            <ChevronDownIcon className="size-3.5" />
-          ) : (
-            <ChevronRightIcon className="size-3.5" />
-          )}
+          <span aria-hidden="true" className="min-w-0">
+            <ThoughtLine
+              glyph="none"
+              collapsible={false}
+              showTimer={false}
+              working={loading}
+              label={row.label}
+              doneLabel={error ? `${row.label} · ${error}` : row.label}
+              shimmer={loading}
+              fontSize={12.5}
+              color="var(--muted-foreground)"
+              className="min-w-0"
+              renderLabel={(text) => <span className="relative block truncate">{text}</span>}
+            />
+          </span>
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "relative size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-200",
+              row.expanded && "rotate-180",
+            )}
+          />
         </button>
         <TimelineRowTimestamp
           createdAt={row.createdAt}

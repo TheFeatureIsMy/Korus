@@ -1,15 +1,18 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import {
   AuthOrchestrationOperateScope,
   type GroupId,
+  type GroupMessage,
   type GroupParticipantDraft,
   type GroupThread,
+  type GroupThreadSubscribeEvent,
   type ProjectId,
   type ProviderDriverKind,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -65,6 +68,22 @@ export function GroupChatRouteScreen() {
   );
 }
 
+function retainUnknownMessages(
+  appended: ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>>,
+  groupId: GroupId,
+  knownMessages: ReadonlyArray<GroupMessage>,
+): ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>> {
+  const extra = appended.get(groupId);
+  if (!extra || extra.length === 0) return appended;
+  const seen = new Set(knownMessages.map((message) => message.id));
+  const kept = extra.filter((message) => !seen.has(message.id));
+  if (kept.length === extra.length) return appended;
+  const next = new Map(appended);
+  if (kept.length === 0) next.delete(groupId);
+  else next.set(groupId, kept);
+  return next;
+}
+
 function EnvironmentGroupSection({
   environment,
   readOnly,
@@ -90,12 +109,57 @@ function EnvironmentGroupSection({
   const sendGroup = useAtomCommand(serverEnvironment.groupThreadsSend);
   const deleteGroup = useAtomCommand(serverEnvironment.groupThreadsDelete);
 
-  const groups = groupsQuery.data?.groups ?? [];
+  const baseGroups = groupsQuery.data?.groups ?? [];
+  const [overlayGroups, setOverlayGroups] = useState<ReadonlyMap<GroupId, GroupThread>>(
+    () => new Map(),
+  );
+  const [appendedMessages, setAppendedMessages] = useState<
+    ReadonlyMap<GroupId, ReadonlyArray<GroupMessage>>
+  >(() => new Map());
+  const [deletedGroupIds, setDeletedGroupIds] = useState<ReadonlySet<GroupId>>(() => new Set());
   const [selectedGroupId, setSelectedGroupId] = useState<GroupId | null>(null);
   const [creating, setCreating] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [messageDraft, setMessageDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const groups = useMemo(() => {
+    const byId = new Map<GroupId, GroupThread>();
+    for (const group of baseGroups) {
+      if (!deletedGroupIds.has(group.groupId)) {
+        byId.set(group.groupId, group);
+      }
+    }
+    for (const [groupId, group] of overlayGroups) {
+      if (!deletedGroupIds.has(groupId)) {
+        byId.set(groupId, group);
+      }
+    }
+    const merged: Array<GroupThread> = [];
+    for (const group of byId.values()) {
+      const extra = appendedMessages.get(group.groupId);
+      if (!extra || extra.length === 0) {
+        merged.push(group);
+        continue;
+      }
+      const seenIds = new Set(group.messages.map((item) => item.id));
+      const newOnes = extra.filter((item) => !seenIds.has(item.id));
+      if (newOnes.length === 0) {
+        merged.push(group);
+        continue;
+      }
+      const lastNew = newOnes[newOnes.length - 1]!;
+      merged.push({
+        ...group,
+        messages: [...group.messages, ...newOnes].slice(-200),
+        updatedAt:
+          Date.parse(lastNew.createdAt) > Date.parse(group.updatedAt)
+            ? lastNew.createdAt
+            : group.updatedAt,
+      });
+    }
+    return [...merged].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  }, [appendedMessages, baseGroups, deletedGroupIds, overlayGroups]);
 
   const activeGroup: GroupThread | null =
     groups.length === 0
@@ -104,19 +168,71 @@ function EnvironmentGroupSection({
         ? (groups.find((g) => g.groupId === selectedGroupId) ?? groups[0] ?? null)
         : (groups[0] ?? null);
 
-  const livePush = useAtomValue(
-    serverEnvironment.groupThreadsSubscribe({
+  const registry = useContext(RegistryContext);
+  const refreshGroups = groupsQuery.refresh;
+  const knownGroupIdsRef = useRef<ReadonlySet<GroupId>>(new Set());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- track known group IDs to decide when incremental push requires a full list fetch
+  useEffect(() => {
+    knownGroupIdsRef.current = new Set(groups.map((g) => g.groupId));
+  }, [groups]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribe to WebSocket group push stream and apply incremental deltas
+  useEffect(() => {
+    const atom = serverEnvironment.groupThreadsSubscribe({
       environmentId: environment.environmentId,
       input: {},
-    }),
-  );
-  const refreshGroups = groupsQuery.refresh;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes group list when WebSocket push stream emits an update
-  useEffect(() => {
-    if (livePush !== undefined) {
-      refreshGroups();
-    }
-  }, [livePush, refreshGroups]);
+    });
+    const applyPush = (result: AsyncResult.AsyncResult<GroupThreadSubscribeEvent, unknown>) => {
+      if (!AsyncResult.isSuccess(result)) return;
+      const livePush = result.value;
+      if (livePush.type === "deleted") {
+        const deletedId = livePush.groupId;
+        setDeletedGroupIds((prev) => new Set(prev).add(deletedId));
+        setOverlayGroups((prev) => {
+          if (!prev.has(deletedId)) return prev;
+          const next = new Map(prev);
+          next.delete(deletedId);
+          return next;
+        });
+        setAppendedMessages((prev) => {
+          if (!prev.has(deletedId)) return prev;
+          const next = new Map(prev);
+          next.delete(deletedId);
+          return next;
+        });
+        return;
+      }
+      if (livePush.type === "updated") {
+        const updated = livePush.group;
+        setDeletedGroupIds((prev) => {
+          if (!prev.has(updated.groupId)) return prev;
+          const next = new Set(prev);
+          next.delete(updated.groupId);
+          return next;
+        });
+        setOverlayGroups((prev) => new Map(prev).set(updated.groupId, updated));
+        setAppendedMessages((prev) =>
+          retainUnknownMessages(prev, updated.groupId, updated.messages),
+        );
+        return;
+      }
+      if (livePush.type === "messageAdded") {
+        const { groupId, message } = livePush;
+        if (!knownGroupIdsRef.current.has(groupId)) {
+          refreshGroups();
+          return;
+        }
+        setAppendedMessages((prev) => {
+          const existing = prev.get(groupId) ?? [];
+          if (existing.some((item) => item.id === message.id)) return prev;
+          const next = new Map(prev);
+          next.set(groupId, [...existing, message].slice(-200));
+          return next;
+        });
+      }
+    };
+    return registry.subscribe(atom, applyPush, { immediate: true });
+  }, [environment.environmentId, refreshGroups, registry]);
 
   const handleQuickCreate = async () => {
     const title = titleDraft.trim();
@@ -166,6 +282,9 @@ function EnvironmentGroupSection({
       setCreating(false);
       setTitleDraft("");
       setSelectedGroupId(res.value.groupId);
+      setOverlayGroups((prev) => new Map(prev).set(res.value.groupId, res.value));
+    } else {
+      Dialog.alert(gt`Failed to create group`, gt`Could not create the multi-agent group.`);
     }
   };
 
@@ -181,6 +300,12 @@ function EnvironmentGroupSection({
     setSubmitting(false);
     if (res._tag === "Success") {
       setMessageDraft("");
+      setOverlayGroups((prev) => new Map(prev).set(res.value.group.groupId, res.value.group));
+      setAppendedMessages((prev) =>
+        retainUnknownMessages(prev, res.value.group.groupId, res.value.group.messages),
+      );
+    } else {
+      Dialog.alert(gt`Failed to send message`, gt`Could not send message to this group.`);
     }
   };
 
@@ -242,12 +367,32 @@ function EnvironmentGroupSection({
               ))}
               {!readOnly ? (
                 <Pressable
-                  onPress={() =>
-                    void deleteGroup({
-                      environmentId: environment.environmentId,
-                      input: { groupId: activeGroup.groupId },
-                    })
-                  }
+                  onPress={() => {
+                    Dialog.confirm({
+                      title: gt`Delete group`,
+                      message: gt`Delete "${activeGroup.title}" and its message history?`,
+                      confirmText: gt`Delete`,
+                      destructive: true,
+                      onConfirm: () => {
+                        void deleteGroup({
+                          environmentId: environment.environmentId,
+                          input: { groupId: activeGroup.groupId },
+                        }).then((res) => {
+                          if (res._tag === "Success") {
+                            setDeletedGroupIds((prev) => new Set(prev).add(activeGroup.groupId));
+                            if (selectedGroupId === activeGroup.groupId) {
+                              setSelectedGroupId(null);
+                            }
+                          } else {
+                            Dialog.alert(
+                              gt`Failed to delete group`,
+                              gt`Could not delete this group.`,
+                            );
+                          }
+                        });
+                      },
+                    });
+                  }}
                   className="ml-auto rounded-full border border-danger/40 px-2.5 py-1"
                 >
                   <Text className="text-xs text-danger-foreground">

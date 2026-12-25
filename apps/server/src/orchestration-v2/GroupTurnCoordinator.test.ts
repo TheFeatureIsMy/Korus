@@ -135,6 +135,41 @@ it.effect("creates a group, routes @mentions, and chains peer replies within max
       assert.strictEqual(dispatches[1]?.threadId, group.participants[1]!.threadId);
       assert.include(dispatches[1]?.text ?? "", "Implement focused code patches.");
 
+      // Unsolicited assistant reply on a participant thread when no group turn is pending is ignored.
+      yield* Queue.offer(eventQueue, {
+        id: EventId.make("evt-unsolicited"),
+        type: "message.updated",
+        threadId: archThread,
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        occurredAt: now,
+        payload: {
+          id: MessageId.make("msg-unsolicited-1"),
+          threadId: archThread,
+          runId: null,
+          nodeId: null,
+          role: "assistant",
+          text: "@coder this came from a standalone thread chat and must stay isolated.",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+          createdBy: "agent",
+          creationSource: "provider",
+        },
+      } as OrchestrationV2DomainEvent);
+      yield* Effect.yieldNow;
+      assert.strictEqual((yield* coordinator.get({ groupId: group.groupId })).messages.length, 2);
+
+      // Concurrent sends do not overwrite each other.
+      yield* Effect.all(
+        [
+          coordinator.send({ groupId: group.groupId, text: "@architect first concurrent" }),
+          coordinator.send({ groupId: group.groupId, text: "@coder second concurrent" }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      assert.strictEqual((yield* coordinator.get({ groupId: group.groupId })).messages.length, 4);
+
       const deleted = yield* coordinator.delete({ groupId: group.groupId });
       assert.isTrue(deleted);
       assert.strictEqual((yield* coordinator.list).length, 0);

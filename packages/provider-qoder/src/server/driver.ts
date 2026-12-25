@@ -35,6 +35,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { QoderSettings } from "../settings.ts";
 import { makeQoderAcpRuntime } from "./acpSupport.ts";
 import { QoderAdapterV2Driver, type QoderAdapterV2DriverEnv } from "./adapter.ts";
+import { makeQoderAuth } from "./auth.ts";
 import { QODER_BUILT_IN_MODELS, QODER_DRIVER_KIND, checkQoderProviderStatus } from "./status.ts";
 
 const decodeSettings = Schema.decodeSync(QoderSettings);
@@ -159,7 +160,7 @@ export type QoderDriverEnv = QoderAdapterV2DriverEnv | Path.Path;
 export const QoderDriver: ProviderDriver<QoderSettings, QoderDriverEnv> = {
   driverKind: QODER_DRIVER_KIND,
   metadata: {
-    displayName: "Qoder",
+    displayName: "Qoder (Local CLI)",
     snapshotOmitsDisplayName: true,
     hasDefaultInstance: true,
   },
@@ -184,13 +185,23 @@ export const QoderDriver: ProviderDriver<QoderSettings, QoderDriverEnv> = {
       environment: processEnvironment,
       homeDirectory,
     }).pipe(
-      Effect.map((draft): ServerProvider => ({
-        ...draft,
-        instanceId: input.instanceId,
-        driver: QODER_DRIVER_KIND,
-        displayName: input.displayName ?? draft.displayName,
-        ...(input.accentColor ? { accentColor: input.accentColor } : {}),
-      })),
+      Effect.map(
+        (draft): ServerProvider => ({
+          ...draft,
+          instanceId: input.instanceId,
+          driver: QODER_DRIVER_KIND,
+          displayName: input.displayName ?? draft.displayName,
+          setup: {
+            canAuthenticate: draft.installed,
+            canInstall: false,
+          },
+          auth: {
+            ...draft.auth,
+            canLogout: false,
+          },
+          ...(input.accentColor ? { accentColor: input.accentColor } : {}),
+        }),
+      ),
       Effect.provideService(ProviderHost.ProviderHost, host),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fs),
@@ -209,8 +220,8 @@ export const QoderDriver: ProviderDriver<QoderSettings, QoderDriverEnv> = {
           const draft = buildServerProvider({
             driver: QODER_DRIVER_KIND,
             presentation: {
-              displayName: input.displayName ?? "Qoder",
-              badgeLabel: "ACP",
+              displayName: input.displayName ?? "Qoder (Local CLI)",
+              badgeLabel: "Local ACP",
               showInteractionModeToggle: false,
               reportsContextWindow: false,
               supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"],
@@ -236,6 +247,14 @@ export const QoderDriver: ProviderDriver<QoderSettings, QoderDriverEnv> = {
             instanceId: input.instanceId,
             driver: QODER_DRIVER_KIND,
             displayName: input.displayName ?? draft.displayName,
+            setup: {
+              canAuthenticate: draft.installed,
+              canInstall: false,
+            },
+            auth: {
+              ...draft.auth,
+              canLogout: false,
+            },
             ...(input.accentColor ? { accentColor: input.accentColor } : {}),
           };
         }),
@@ -270,6 +289,18 @@ export const QoderDriver: ProviderDriver<QoderSettings, QoderDriverEnv> = {
       environment: processEnvironment,
     });
 
+    const auth = yield* makeQoderAuth({
+      instanceId: input.instanceId,
+      credentialKey: `qoder:${input.instanceId}`,
+      getSettings: settingsSource.getSettings.pipe(
+        Effect.map((s) => s.provider),
+        Effect.orElseSucceed(() => DEFAULT_QODER_SETTINGS),
+      ),
+      environment: processEnvironment,
+      homeDirectory,
+      onChanged: snapshot.refresh.pipe(Effect.asVoid),
+    });
+
     return {
       instanceId: input.instanceId,
       driverKind: QODER_DRIVER_KIND,
@@ -281,6 +312,7 @@ export const QoderDriver: ProviderDriver<QoderSettings, QoderDriverEnv> = {
       ...(input.accentColor ? { accentColor: input.accentColor } : {}),
       enabled: input.enabled,
       snapshot,
+      auth,
       orchestrationAdapter,
       textGeneration,
     } satisfies ProviderInstance;

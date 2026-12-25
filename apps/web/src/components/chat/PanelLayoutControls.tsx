@@ -1,6 +1,7 @@
 import {
   PanelBottomIcon,
   PanelRightIcon,
+  PictureInPicture2Icon,
   SquareMenuIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -200,6 +201,39 @@ export const RightPanelMaximizeControl = memo(function RightPanelMaximizeControl
   );
 });
 
+export const RightPanelFloatControl = memo(function RightPanelFloatControl({
+  floating,
+  onToggle,
+}: {
+  floating: boolean;
+  onToggle: () => void;
+}) {
+  const gt = useGT();
+  const label = floating ? gt`Dock panel` : gt`Float panel`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Toggle
+          className="shrink-0 [-webkit-app-region:no-drag]"
+          pressed={floating}
+          onPressedChange={onToggle}
+          aria-label={label}
+          variant="ghost"
+          size="sm"
+        >
+          {floating ? (
+            <PanelRightIcon className="size-4" />
+          ) : (
+            <PictureInPicture2Icon className="size-4" />
+          )}
+        </Toggle>
+      }
+      label={label}
+      side="bottom"
+    />
+  );
+});
+
 /** The thread panel toggle on a header whose right side the inline right panel covers. */
 export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -219,6 +253,9 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
 /** The window's top-right panel controls, with the maximize toggle while the panel is open. */
 export function WorkspaceTitlebarControls(props: {
   readonly showMaximizeControl: boolean;
+  readonly showFloatControl?: boolean;
+  readonly floating?: boolean;
+  readonly onToggleFloating?: () => void;
   readonly rightPanelOpen: boolean;
   readonly animationsActive: boolean;
   readonly maximized: boolean;
@@ -263,7 +300,7 @@ export function WorkspaceTitlebarControls(props: {
           aria-hidden={!props.rightPanelOpen}
           // Fading out on close would show it beside the thread details toggle that replaces it.
           className={cn(
-            "flex shrink-0",
+            "flex shrink-0 items-center gap-1",
             props.rightPanelOpen &&
               props.animationsActive &&
               "motion-safe:transition-opacity motion-safe:duration-(--panel-animation-duration) motion-safe:ease-out",
@@ -273,6 +310,12 @@ export function WorkspaceTitlebarControls(props: {
           )}
           inert={!props.rightPanelOpen}
         >
+          {props.showFloatControl && props.onToggleFloating ? (
+            <RightPanelFloatControl
+              floating={props.floating === true}
+              onToggle={props.onToggleFloating}
+            />
+          ) : null}
           <RightPanelMaximizeControl
             maximized={props.maximized}
             onToggle={props.onToggleMaximized}

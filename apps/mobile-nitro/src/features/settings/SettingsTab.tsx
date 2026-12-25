@@ -29,7 +29,11 @@ import { ArchiveScreen } from "./ArchiveScreen.tsx";
 import { ConnectOnboardingScreen } from "./ConnectOnboardingScreen.tsx";
 import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
+import { GatewayScreen } from "./GatewayScreen.tsx";
+import { GroupChatScreen } from "./GroupChatScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
+import { MemoryScreen } from "./MemoryScreen.tsx";
+import { ToolConfigSyncScreen } from "./ToolConfigSyncScreen.tsx";
 import { NavigationTabsScreen } from "./NavigationTabsScreen.tsx";
 import { NotificationsScreen } from "./NotificationsScreen.tsx";
 import { ChatScreen, GeneralScreen, KeyboardScreen, LanguageScreen } from "./PreferencePages.tsx";
@@ -83,6 +87,10 @@ const StandardClientStorageScreen = standardSettings(ClientStorageScreen);
 const StandardDiagnosticsScreen = standardSettings(DiagnosticsScreen);
 const StandardLicenseDetailScreen = standardSettings(LicenseDetailScreen);
 const StandardLabsScreen = standardSettings(LabsScreen);
+const StandardGatewayScreen = standardSettings(GatewayScreen);
+const StandardMemoryScreen = standardSettings(MemoryScreen);
+const StandardGroupChatScreen = standardSettings(GroupChatScreen);
+const StandardToolConfigSyncScreen = standardSettings(ToolConfigSyncScreen);
 const StandardUsageAccountScreen = standardSettings(UsageAccountScreen);
 
 export function SettingsTab() {
@@ -281,6 +289,30 @@ export function SettingsTab() {
         component={StandardLabsScreen}
         getId={() => "Labs"}
         options={{ title: m(msg("Labs")) }}
+      />
+      <SettingsStack.Screen
+        name="Gateway"
+        component={StandardGatewayScreen}
+        getId={() => "Gateway"}
+        options={{ title: m(msg("Local API Gateway")) }}
+      />
+      <SettingsStack.Screen
+        name="Memory"
+        component={StandardMemoryScreen}
+        getId={() => "Memory"}
+        options={{ title: m(msg("Memory")) }}
+      />
+      <SettingsStack.Screen
+        name="GroupChat"
+        component={StandardGroupChatScreen}
+        getId={() => "GroupChat"}
+        options={{ title: m(msg("Agent groups")) }}
+      />
+      <SettingsStack.Screen
+        name="ToolConfigSync"
+        component={StandardToolConfigSyncScreen}
+        getId={() => "ToolConfigSync"}
+        options={{ title: m(msg("Tool & MCP sync")) }}
       />
       <SettingsStack.Screen
         name="Archive"

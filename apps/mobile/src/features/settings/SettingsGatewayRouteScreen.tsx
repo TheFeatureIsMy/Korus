@@ -4,7 +4,7 @@ import {
   type GatewayStartOAuthResult,
 } from "@t3tools/contracts";
 import * as Clipboard from "expo-clipboard";
-import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
+import { msg, T, useGT, useMessages, type Msg, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -201,7 +201,55 @@ function EnvironmentGatewaySection({
       {oauthResult ? (
         <SettingsSection title={gt`OAuth Login`}>
           <View className="gap-2 bg-grouped-card p-4">
-            <Text className="text-sm text-foreground">{oauthResult.message}</Text>
+            {(() => {
+              const providerEntry = MOBILE_OAUTH_PROVIDERS.find(
+                (entry) => entry.id === oauthResult.provider,
+              );
+              const providerLabel = providerEntry
+                ? typeof providerEntry.label === "string"
+                  ? providerEntry.label
+                  : m(providerEntry.label)
+                : oauthResult.provider;
+              const checkedPathsText =
+                oauthResult.checkedPaths && oauthResult.checkedPaths.length > 0
+                  ? oauthResult.checkedPaths.join(", ")
+                  : null;
+              if (oauthResult.outcome === "needs_local_login") {
+                return (
+                  <View className="gap-1.5">
+                    <Text className="text-sm font-medium text-foreground">
+                      <T>
+                        Built-in gateway is active and could not find local CLI credentials for{" "}
+                        <Var>{providerLabel}</Var>.
+                      </T>
+                    </Text>
+                    <Text className="text-xs text-muted">
+                      {checkedPathsText ? (
+                        <T>
+                          Sign in with the CLI first (checked <Var>{checkedPathsText}</Var>), or
+                          install cli-proxy-api in ~/.t3/sidecars/ for browser OAuth login.
+                        </T>
+                      ) : (
+                        <T>
+                          Browser OAuth login for this provider requires cli-proxy-api in
+                          ~/.t3/sidecars/.
+                        </T>
+                      )}
+                    </Text>
+                  </View>
+                );
+              }
+              if (oauthResult.outcome === "imported") {
+                return (
+                  <Text className="text-sm text-foreground">
+                    <T>
+                      Imported local <Var>{providerLabel}</Var> credentials into your account pool.
+                    </T>
+                  </Text>
+                );
+              }
+              return <Text className="text-sm text-foreground">{oauthResult.message}</Text>;
+            })()}
             {oauthResult.deviceCode ? (
               <Button
                 size="compact"

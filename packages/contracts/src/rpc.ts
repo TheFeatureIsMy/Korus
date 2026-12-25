@@ -474,10 +474,41 @@ import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from ".
 import {
   GatewayConfigPatch,
   GatewayError,
+  GatewayRemoveSeatInput,
+  GatewaySetClientBindingInput,
   GatewayStartOAuthInput,
   GatewayStartOAuthResult,
   GatewayStatus,
+  GatewayToggleSeatInput,
 } from "./gateway.ts";
+import {
+  QuickTunnelError,
+  QuickTunnelStartInput,
+  QuickTunnelStatus,
+} from "./quickTunnel.ts";
+import {
+  PluginError,
+  PluginListInput,
+  PluginListResult,
+  PluginRecord,
+  PluginSetEnabledInput,
+} from "./plugin.ts";
+import {
+  SshBootstrapError,
+  SshBootstrapInspectResult,
+  SshBootstrapRunResult,
+  SshBootstrapTargetInput,
+} from "./sshBootstrap.ts";
+import {
+  RepoTriggerDispatchInput,
+  RepoTriggerDispatchResult,
+  RepoTriggerError,
+  RepoTriggerListInput,
+  RepoTriggerListResult,
+  RepoTriggerRunInput,
+  RepoTriggerRunResult,
+  RepoTriggerScaffoldInput,
+} from "./repoTrigger.ts";
 import {
   MemoryDeleteInput,
   MemoryEntry,
@@ -845,6 +876,10 @@ export const WS_METHODS = {
   gatewayRestart: "gateway.restart",
   gatewayStop: "gateway.stop",
   gatewayStartOAuth: "gateway.startOAuth",
+  gatewaySetClientBinding: "gateway.setClientBinding",
+  gatewayProbePool: "gateway.probePool",
+  gatewayToggleSeat: "gateway.toggleSeat",
+  gatewayRemoveSeat: "gateway.removeSeat",
 
   memoryGetStatus: "memory.getStatus",
   memoryList: "memory.list",
@@ -868,6 +903,17 @@ export const WS_METHODS = {
   privacyRotateKey: "privacy.rotateKey",
   privacySeal: "privacy.seal",
   privacyOpen: "privacy.open",
+  quickTunnelGetStatus: "quickTunnel.getStatus",
+  quickTunnelStart: "quickTunnel.start",
+  quickTunnelStop: "quickTunnel.stop",
+  pluginList: "plugin.list",
+  pluginSetEnabled: "plugin.setEnabled",
+  sshBootstrapInspect: "sshBootstrap.inspect",
+  sshBootstrapRun: "sshBootstrap.run",
+  repoTriggersList: "repoTriggers.list",
+  repoTriggersRun: "repoTriggers.run",
+  repoTriggersDispatch: "repoTriggers.dispatch",
+  repoTriggersScaffold: "repoTriggers.scaffold",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -1282,6 +1328,96 @@ const WsGatewayStartOAuthRpc = Rpc.make(WS_METHODS.gatewayStartOAuth, {
   payload: GatewayStartOAuthInput,
   success: GatewayStartOAuthResult,
   error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewaySetClientBindingRpc = Rpc.make(WS_METHODS.gatewaySetClientBinding, {
+  payload: GatewaySetClientBindingInput,
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayProbePoolRpc = Rpc.make(WS_METHODS.gatewayProbePool, {
+  payload: Schema.Struct({}),
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayToggleSeatRpc = Rpc.make(WS_METHODS.gatewayToggleSeat, {
+  payload: GatewayToggleSeatInput,
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsGatewayRemoveSeatRpc = Rpc.make(WS_METHODS.gatewayRemoveSeat, {
+  payload: GatewayRemoveSeatInput,
+  success: GatewayStatus,
+  error: Schema.Union([GatewayError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelGetStatusRpc = Rpc.make(WS_METHODS.quickTunnelGetStatus, {
+  payload: Schema.Struct({}),
+  success: QuickTunnelStatus,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelStartRpc = Rpc.make(WS_METHODS.quickTunnelStart, {
+  payload: QuickTunnelStartInput,
+  success: QuickTunnelStatus,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelStopRpc = Rpc.make(WS_METHODS.quickTunnelStop, {
+  payload: Schema.Struct({}),
+  success: QuickTunnelStatus,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsPluginListRpc = Rpc.make(WS_METHODS.pluginList, {
+  payload: PluginListInput,
+  success: PluginListResult,
+  error: Schema.Union([PluginError, EnvironmentAuthorizationError]),
+});
+
+const WsPluginSetEnabledRpc = Rpc.make(WS_METHODS.pluginSetEnabled, {
+  payload: PluginSetEnabledInput,
+  success: PluginRecord,
+  error: Schema.Union([PluginError, EnvironmentAuthorizationError]),
+});
+
+const WsSshBootstrapInspectRpc = Rpc.make(WS_METHODS.sshBootstrapInspect, {
+  payload: SshBootstrapTargetInput,
+  success: SshBootstrapInspectResult,
+  error: Schema.Union([SshBootstrapError, EnvironmentAuthorizationError]),
+});
+
+const WsSshBootstrapRunRpc = Rpc.make(WS_METHODS.sshBootstrapRun, {
+  payload: SshBootstrapTargetInput,
+  success: SshBootstrapRunResult,
+  error: Schema.Union([SshBootstrapError, EnvironmentAuthorizationError]),
+});
+
+const WsRepoTriggersListRpc = Rpc.make(WS_METHODS.repoTriggersList, {
+  payload: RepoTriggerListInput,
+  success: RepoTriggerListResult,
+  error: Schema.Union([RepoTriggerError, EnvironmentAuthorizationError]),
+});
+
+const WsRepoTriggersRunRpc = Rpc.make(WS_METHODS.repoTriggersRun, {
+  payload: RepoTriggerRunInput,
+  success: RepoTriggerRunResult,
+  error: Schema.Union([RepoTriggerError, EnvironmentAuthorizationError]),
+});
+
+const WsRepoTriggersDispatchRpc = Rpc.make(WS_METHODS.repoTriggersDispatch, {
+  payload: RepoTriggerDispatchInput,
+  success: RepoTriggerDispatchResult,
+  error: Schema.Union([RepoTriggerError, EnvironmentAuthorizationError]),
+});
+
+const WsRepoTriggersScaffoldRpc = Rpc.make(WS_METHODS.repoTriggersScaffold, {
+  payload: RepoTriggerScaffoldInput,
+  success: RepoTriggerListResult,
+  error: Schema.Union([RepoTriggerError, EnvironmentAuthorizationError]),
 });
 
 const WsMemoryGetStatusRpc = Rpc.make(WS_METHODS.memoryGetStatus, {
@@ -3229,6 +3365,21 @@ export const WsRpcGroup = RpcGroup.make(
   WsGatewayRestartRpc,
   WsGatewayStopRpc,
   WsGatewayStartOAuthRpc,
+  WsGatewaySetClientBindingRpc,
+  WsGatewayProbePoolRpc,
+  WsGatewayToggleSeatRpc,
+  WsGatewayRemoveSeatRpc,
+  WsQuickTunnelGetStatusRpc,
+  WsQuickTunnelStartRpc,
+  WsQuickTunnelStopRpc,
+  WsPluginListRpc,
+  WsPluginSetEnabledRpc,
+  WsSshBootstrapInspectRpc,
+  WsSshBootstrapRunRpc,
+  WsRepoTriggersListRpc,
+  WsRepoTriggersRunRpc,
+  WsRepoTriggersDispatchRpc,
+  WsRepoTriggersScaffoldRpc,
   WsMemoryGetStatusRpc,
   WsMemoryListRpc,
   WsMemorySearchRpc,

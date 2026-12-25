@@ -48,6 +48,8 @@ interface ComposerSelectionInput {
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
   readonly lockedProvider: ReturnType<typeof deriveLockedProvider>;
   readonly supportsProviderSwitchingViaHandoff: boolean;
+  /** A usage-limit freeze may switch to a sibling account of the same engine. */
+  readonly quotaFrozen?: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly runtimeMode: RuntimeMode;
   readonly isLocalDraftThread: boolean;
@@ -77,6 +79,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     providerStatuses,
     lockedProvider,
     supportsProviderSwitchingViaHandoff,
+    quotaFrozen = false,
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
@@ -119,6 +122,14 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const hasStartedSession = activeRuntime !== null;
   const runtimeProviderInstanceId = activeRuntime?.providerInstanceId ?? null;
   const currentModelSelection = activeThread?.modelSelection ?? null;
+  const currentDriver =
+    currentModelSelection
+      ? (providerStatuses.find(
+          (provider) =>
+            provider.instanceId ===
+            (runtimeProviderInstanceId ?? currentModelSelection.instanceId),
+        )?.driver ?? null)
+      : null;
   const getModelDisabledReason = makeModelDisabledReason(
     currentModelSelection
       ? {
@@ -129,6 +140,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         }
       : null,
     messages,
+    quotaFrozen && currentDriver !== null
+      ? (instanceId) =>
+          providerStatuses.find((provider) => provider.instanceId === instanceId)?.driver ===
+          currentDriver
+      : undefined,
   );
 
   const onProviderModelSelect = (

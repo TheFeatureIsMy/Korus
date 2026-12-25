@@ -88,7 +88,7 @@ export const makeProviderAuthService = Effect.gen(function* () {
         instanceId,
         operation,
         detail: instance
-          ? "This provider does not support sign-in in T3 Code."
+          ? "This provider does not support sign-in in Korus."
           : "This provider instance is no longer available.",
       });
     }
@@ -283,6 +283,18 @@ export const makeProviderAuthService = Effect.gen(function* () {
     logout: Effect.fn("ProviderAuthService.logout")(function* (input) {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {
+          // Removing an account can race its registry entry; a missing instance is already
+          // signed out, so logout must succeed and let the caller finish removing it.
+          if ((yield* registry.getInstance(input.instanceId)) === null) {
+            return {
+              instanceId: input.instanceId,
+              phase: "idle",
+              flowId: null,
+              authorizationUrl: null,
+              expiresAt: null,
+              message: "Signed out.",
+            } satisfies ProviderAuthState;
+          }
           const auth = yield* getController(input.instanceId, "logout");
           yield* checkSharedBinding(input.instanceId, "logout", auth);
           return yield* auth.logout(stopSessions(input.instanceId, auth.credentialBinding));

@@ -114,6 +114,14 @@ function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | nul
       return "projects";
     case "Labs":
       return "labs";
+    case "Gateway":
+      return "gateway";
+    case "Memory":
+      return "memory";
+    case "GroupChat":
+      return "group-chat";
+    case "ToolConfigSync":
+      return "tool-sync";
     case "About":
     case "ClientStorage":
     case "Diagnostics":
@@ -450,6 +458,47 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`keep awake`,
           ],
           open: serverPage("maintenance"),
+        },
+        {
+          id: "gateway",
+          icon: "network",
+          title: m(msg("Local API Gateway")),
+          disabled: noServer,
+          terms: [
+            "gateway",
+            "api",
+            "proxy",
+            msg({ context: "settings search keyword" })`pool`,
+          ],
+          open: openPage("Gateway"),
+        },
+        {
+          id: "memory",
+          icon: "brain",
+          title: m(msg("Memory")),
+          disabled: noServer,
+          terms: [
+            "memory",
+            msg({ context: "settings search keyword" })`context`,
+            msg({ context: "settings search keyword" })`notes`,
+          ],
+          open: openPage("Memory"),
+        },
+        {
+          id: "group-chat",
+          icon: "person.3",
+          title: m(msg("Agent groups")),
+          disabled: noServer,
+          terms: ["group", "multi-agent", "chat", "mention"],
+          open: openPage("GroupChat"),
+        },
+        {
+          id: "tool-sync",
+          icon: "arrow.triangle.2.circlepath",
+          title: m(msg("Tool & MCP sync")),
+          disabled: noServer,
+          terms: ["sync", "mcp", "skills", "tools"],
+          open: openPage("ToolConfigSync"),
         },
         {
           id: "labs",

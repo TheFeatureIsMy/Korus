@@ -1,6 +1,9 @@
 export const THREAD_SIDEBAR_WIDTH_STORAGE_KEY = "chat_thread_sidebar_width";
-const THREAD_SIDEBAR_DEFAULT_WIDTH = 16 * 16;
-const THREAD_SIDEBAR_MIN_WIDTH_REM = 13;
+const THREAD_SIDEBAR_DEFAULT_WIDTH = 20 * 16;
+const THREAD_SIDEBAR_RESPONSIVE_MIN_WIDTH = 288;
+const THREAD_SIDEBAR_RESPONSIVE_MAX_WIDTH = 352;
+const THREAD_SIDEBAR_RESPONSIVE_RATIO = 0.22;
+const THREAD_SIDEBAR_MIN_WIDTH_REM = 16;
 const THREAD_SIDEBAR_MIN_WIDTH = THREAD_SIDEBAR_MIN_WIDTH_REM * 16;
 export const THREAD_MAIN_CONTENT_MIN_WIDTH = 40 * 16;
 
@@ -31,8 +34,26 @@ export function clampThreadSidebarWidth(
   return Math.min(maximumWidth, Math.max(minimumWidth, width));
 }
 
-export function resolveInitialThreadSidebarWidth(storedWidth: number | null): number {
+export function resolveDefaultThreadSidebarWidth(
+  viewportWidth: number | undefined = typeof window !== "undefined" ? window.innerWidth : undefined,
+): number {
+  if (typeof viewportWidth !== "number" || !Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+    return THREAD_SIDEBAR_DEFAULT_WIDTH;
+  }
+  return Math.min(
+    THREAD_SIDEBAR_RESPONSIVE_MAX_WIDTH,
+    Math.max(
+      THREAD_SIDEBAR_RESPONSIVE_MIN_WIDTH,
+      Math.round(viewportWidth * THREAD_SIDEBAR_RESPONSIVE_RATIO),
+    ),
+  );
+}
+
+export function resolveInitialThreadSidebarWidth(
+  storedWidth: number | null,
+  viewportWidth?: number,
+): number {
   return storedWidth === null
-    ? THREAD_SIDEBAR_DEFAULT_WIDTH
+    ? resolveDefaultThreadSidebarWidth(viewportWidth)
     : Math.max(THREAD_SIDEBAR_MIN_WIDTH, storedWidth);
 }

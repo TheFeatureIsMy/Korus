@@ -12,6 +12,7 @@ import type {
   SpeechModelUnloadTimeout,
   SpeechTranscriptionOptions,
   SpeechPostProcessingOptions,
+  VoiceTtsSynthesizeRequest,
 } from "@t3tools/contracts";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -159,6 +160,21 @@ export const transcribeCloudPcm = (
     ),
   );
 };
+
+export const synthesizeCloudSpeech = (
+  prepared: PreparedConnection,
+  payload: VoiceTtsSynthesizeRequest,
+  canSend?: () => boolean,
+) =>
+  request({
+    group: "voice",
+    prepared,
+    method: "POST",
+    ...(canSend ? { canSend } : {}),
+    timeoutMs: 35_000,
+    path: (urls) => urls.synthesizeCloud(),
+    run: ({ client, headers }) => client.synthesizeCloud({ headers, payload }),
+  });
 
 export const getEnvironmentSpeechStreamUrl = (prepared: PreparedConnection) => {
   let endpoint = prepared.httpBaseUrl;

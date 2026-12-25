@@ -200,8 +200,8 @@ describe("mobile themes", () => {
       dark: "grove",
     });
     expect(
-      resolveMobileThemeIds({ themeId: "grove", lightThemeId: "iris", darkThemeId: "ocean" }),
-    ).toEqual({ light: "iris", dark: "ocean" });
+      resolveMobileThemeIds({ themeId: "grove", lightThemeId: "claude", darkThemeId: "ocean" }),
+    ).toEqual({ light: "claude", dark: "ocean" });
     expect(resolveMobileThemeIds({ themeId: "grove", lightThemeId: "missing" })).toEqual({
       light: DEFAULT_MOBILE_THEME_ID,
       dark: "grove",

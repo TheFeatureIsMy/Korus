@@ -54,7 +54,7 @@ const THEME_NAMES: Readonly<Record<string, string | Msg>> = {
   grove: msg({ context: "color theme name" })`Grove`,
   ocean: msg({ context: "color theme name" })`Ocean`,
   ember: msg({ context: "color theme name" })`Ember`,
-  iris: msg({ context: "color theme name" })`Iris`,
+  claude: msg({ context: "color theme name" })`Claude`,
 };
 
 const TOOL_CALL_VISIBILITY_OPTIONS: ReadonlyArray<{

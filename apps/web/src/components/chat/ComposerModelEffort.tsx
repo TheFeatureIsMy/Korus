@@ -26,6 +26,7 @@ import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
 import { composerFloatingLayerProps, focusCheckedPermission } from "./composerEventScope";
 import { EffortGlyph, FastBolt, resolveEffortGlyph } from "./EffortGlyph";
+import { ElasticReasoningSlider, resolveReasoningAccentColor } from "./ElasticReasoningSlider";
 import { DockedPickerContext } from "./ProviderModelPicker";
 import {
   getTraitsSectionVisibility,
@@ -148,6 +149,15 @@ export function describeComposerEffort(
     );
   if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
     return { suffix: null, detail: display.label };
+  const effortRatio = glyph
+    ? glyph.special
+      ? 1
+      : glyph.count > 1
+        ? (glyph.filled - 1) / (glyph.count - 1)
+        : 0
+    : null;
+  const effortAccentStyle =
+    effortRatio !== null ? { color: resolveReasoningAccentColor(effortRatio) } : undefined;
   return {
     detail: display.label,
     suffix: (
@@ -159,11 +169,17 @@ export function describeComposerEffort(
         )}
       >
         {word ? (
-          <span data-composer-control-label className="max-w-24 truncate">
+          <span
+            data-composer-control-label
+            className="max-w-24 truncate font-medium"
+            style={effortAccentStyle}
+          >
             {word}
           </span>
         ) : glyph ? (
-          <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
+          <span style={effortAccentStyle} className="inline-flex items-center">
+            <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
+          </span>
         ) : null}
         {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
         {display.ultracode ? (
@@ -355,25 +371,39 @@ function EffortRows(props: { control: ColumnControl; traits: TraitsSelection; lo
   // An "Ultrathink:" prefix selects a level the column does not offer.
   const shown = choices.some((option) => option.id === value);
   return (
-    <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
-      {locked ? (
-        <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
-          {messages(ULTRATHINK_IN_BODY_NOTE)}
+    <>
+      {choices.length >= 2 ? (
+        <div className="px-1 pt-0.5">
+          <ElasticReasoningSlider
+            label={descriptor.label}
+            options={choices}
+            value={value}
+            disabled={locked}
+            tabIndex={-1}
+            onChange={(nextId) => traits.changeSelect(control.descriptor, nextId)}
+          />
         </div>
       ) : null}
-      {choices.map((option, index) => (
-        <ColumnRow
-          key={option.id}
-          label={option.label}
-          selected={option.id === value}
-          tabStop={shown ? option.id === value : index === 0}
-          description={option.description}
-          isDefault={option.isDefault}
-          disabled={locked}
-          onPick={() => traits.changeSelect(control.descriptor, option.id)}
-        />
-      ))}
-    </div>
+      <div role="radiogroup" aria-label={descriptor.label} className="flex flex-col gap-0.5">
+        {locked ? (
+          <div className="px-2 pb-1.5 text-muted-foreground/80 text-xs">
+            {messages(ULTRATHINK_IN_BODY_NOTE)}
+          </div>
+        ) : null}
+        {choices.map((option, index) => (
+          <ColumnRow
+            key={option.id}
+            label={option.label}
+            selected={option.id === value}
+            tabStop={shown ? option.id === value : index === 0}
+            description={option.description}
+            isDefault={option.isDefault}
+            disabled={locked}
+            onPick={() => traits.changeSelect(control.descriptor, option.id)}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 

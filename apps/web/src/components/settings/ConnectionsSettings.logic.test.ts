@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   isServerNetworkAccessible,
+  mergeQuickTunnelAdvertisedEndpoint,
+  quickTunnelToAdvertisedEndpoint,
+  resolveAdvertisedEndpointPairingUrl,
   resolveCurrentOriginPairingUrl,
   selectQrEndpointOption,
   togglePairingScopeSelection,
@@ -83,5 +86,83 @@ describe("isServerNetworkAccessible", () => {
     { authPolicy: "loopback-browser", directEndpoints: served, expected: true },
   ] as const)("$authPolicy with $directEndpoints.length endpoints", (row) => {
     expect(isServerNetworkAccessible(row)).toBe(row.expected);
+  });
+});
+
+describe("quickTunnelToAdvertisedEndpoint", () => {
+  it("returns null unless running with a valid http(s) publicUrl", () => {
+    expect(quickTunnelToAdvertisedEndpoint(null)).toBeNull();
+    expect(
+      quickTunnelToAdvertisedEndpoint({
+        state: "idle",
+        activeProvider: null,
+        publicUrl: "https://demo.trycloudflare.com",
+        targetUrl: null,
+        startedAt: null,
+        lastError: null,
+        providers: [],
+      }),
+    ).toBeNull();
+    expect(
+      quickTunnelToAdvertisedEndpoint({
+        state: "running",
+        activeProvider: "cloudflared",
+        publicUrl: "ftp://demo.example.com",
+        targetUrl: null,
+        startedAt: null,
+        lastError: null,
+        providers: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("synthesizes a direct pairing URL for running quick tunnel endpoints", () => {
+    const endpoint = quickTunnelToAdvertisedEndpoint({
+      state: "running",
+      activeProvider: "cloudflared",
+      publicUrl: "https://demo-name.trycloudflare.com/",
+      targetUrl: "http://127.0.0.1:3773",
+      startedAt: "2026-12-21T03:00:00.000Z",
+      lastError: null,
+      providers: [],
+    });
+    expect(endpoint).not.toBeNull();
+    expect(endpoint?.httpBaseUrl).toBe("https://demo-name.trycloudflare.com");
+    expect(endpoint?.wsBaseUrl).toBe("wss://demo-name.trycloudflare.com");
+    expect(resolveAdvertisedEndpointPairingUrl(endpoint!, "PAIR123")).toBe(
+      "https://demo-name.trycloudflare.com/pair#token=PAIR123",
+    );
+  });
+
+  it("deduplicates tailscale-funnel against an existing endpoint with the same origin", () => {
+    const existing = [
+      {
+        id: "tailscale-magicdns:https://my-mac.tailnet.ts.net",
+        label: "Tailscale HTTPS",
+        provider: {
+          id: "tailscale",
+          label: "Tailscale",
+          kind: "private-network" as const,
+          isAddon: true,
+        },
+        httpBaseUrl: "https://my-mac.tailnet.ts.net",
+        wsBaseUrl: "wss://my-mac.tailnet.ts.net",
+        reachability: "private-network" as const,
+        compatibility: { hostedHttpsApp: "compatible" as const, desktopApp: "compatible" as const },
+        source: "desktop-addon" as const,
+        status: "available" as const,
+      },
+    ];
+    const merged = mergeQuickTunnelAdvertisedEndpoint(existing, {
+      state: "running",
+      activeProvider: "tailscale-funnel",
+      publicUrl: "https://my-mac.tailnet.ts.net/",
+      targetUrl: "http://127.0.0.1:3773",
+      startedAt: "2026-12-21T03:00:00.000Z",
+      lastError: null,
+      providers: [],
+    });
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.id).toBe(existing[0]!.id);
   });
 });

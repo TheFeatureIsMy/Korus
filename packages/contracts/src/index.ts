@@ -85,3 +85,7 @@ export * from "./memory.ts";
 export * from "./toolSync.ts";
 export * from "./groupThread.ts";
 export * from "./privacy.ts";
+export * from "./quickTunnel.ts";
+export * from "./plugin.ts";
+export * from "./sshBootstrap.ts";
+export * from "./repoTrigger.ts";

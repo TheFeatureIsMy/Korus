@@ -28,6 +28,8 @@ export type SettingsPath =
   | "/settings/keybindings"
   | "/settings/snap-shot"
   | "/settings/providers"
+  | "/settings/account-pool"
+  | "/settings/gateway"
   | "/settings/tools"
   | "/settings/memory"
   | "/settings/threads"
@@ -111,6 +113,8 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/keybindings": msg("Keybindings"),
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
+  "/settings/account-pool": msg("Account pool"),
+  "/settings/gateway": msg("External gateway"),
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
@@ -142,45 +146,47 @@ type SettingsNavGroup = {
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
+/** Sidebar order. Every group displays an explicit heading for scannability. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
     heading: msg("Preferences"),
-    headingHidden: true,
     paths: [
       "/settings/general",
       "/settings/appearance",
       "/settings/chat",
-      "/settings/diffs",
-      "/settings/keybindings",
       "/settings/voice",
-      "/settings/snap-shot",
+      "/settings/keybindings",
     ],
   },
   {
-    heading: msg("Agents"),
+    heading: msg("AI & capabilities"),
+    paths: ["/settings/providers", "/settings/memory", "/settings/tools", "/settings/threads"],
+  },
+  {
+    heading: msg("Code & automation"),
     paths: [
-      "/settings/providers",
-      "/settings/tools",
-      "/settings/memory",
-      "/settings/threads",
-      "/settings/browser",
-      "/settings/devices",
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/worktrees",
+      "/settings/diffs",
       "/settings/scheduled-tasks",
     ],
   },
   {
-    heading: msg("Code"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
+    heading: msg("Remote & security"),
+    paths: ["/settings/access", "/settings/connections", "/settings/secrets"],
   },
   {
-    heading: msg("Connections"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
-  },
-  {
-    heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/maintenance", "/settings/labs", "/settings/about", "/settings/archived"],
+    heading: msg("Tools & system"),
+    paths: [
+      "/settings/browser",
+      "/settings/devices",
+      "/settings/snap-shot",
+      "/settings/maintenance",
+      "/settings/archived",
+      "/settings/labs",
+      "/settings/about",
+    ],
   },
 ];
 
@@ -446,6 +452,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("latex tex katex equations formulas markdown")],
   },
   {
+    id: "sidebar-weather-backdrop",
+    title: msg("Sidebar weather backdrop"),
+    to: "/settings/appearance",
+    searchTerms: [msg("weather sky rain snow sun moon live dynamic background header")],
+  },
+  {
     id: "panel-animations",
     title: msg("Panel animations"),
     to: "/settings/appearance",
@@ -544,10 +556,22 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "auto-failover-limited-threads",
+    title: msg("Failover to another account on usage limits"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota rate limit failover switch account fallback recover continue")],
+  },
+  {
     id: "working-shelf",
     title: msg("Working section"),
     to: "/settings/general",
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
+  },
+  {
+    id: "inbox-triage",
+    title: msg("Inbox triage mode"),
+    to: "/settings/general",
+    searchTerms: [msg("settle snooze triage inbox sidebar thread actions")],
   },
   {
     id: "boring-sidebar",
@@ -721,6 +745,16 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Correction cue"),
     to: "/settings/voice",
     searchTerms: [msg("speech voice cleanup sorry scratch that fix mistake")],
+  },
+  {
+    id: "voice-call-tts",
+    title: msg("Voice call & speech output"),
+    to: "/settings/voice",
+    searchTerms: [
+      msg(
+        "voice call tts speech output read aloud hands-free approvals openai tts system voice speed",
+      ),
+    ],
   },
   {
     id: "speech-silence-filtering",
@@ -975,6 +1009,15 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("new worktrees start remote origin latest fetched branch local")],
   },
   {
+    id: "worktree-include-files",
+    title: msg("Copy ignored local files (.worktreeinclude)"),
+    to: "/settings/worktrees",
+    scope: "project-defaults",
+    searchTerms: [
+      msg("worktreeinclude xcodeinclude .env local gitignored copy env files worktree"),
+    ],
+  },
+  {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
     to: "/settings/threads",
@@ -1167,9 +1210,20 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "account-pool",
+    title: msg("Subscription Account Pool & Auto-Failover"),
+    to: "/settings/account-pool",
+    searchTerms: [
+      msg(
+        "account pool failover auto switch subscription quota multiple accounts codex claude antigravity qoder kimi fallback",
+      ),
+    ],
+    providerSettingsOnly: true,
+  },
+  {
     id: "gateway-sidecar",
-    title: msg("Local API Gateway & Account Pool"),
-    to: "/settings/providers",
+    title: msg("Local API Gateway"),
+    to: "/settings/gateway",
     searchTerms: [
       msg(
         "gateway sidecar cliproxyapi oauth grok claude codex antigravity kimi openai_base_url anthropic_base_url routing",
@@ -1183,7 +1237,7 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/providers",
     searchTerms: [
       msg(
-        "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove",
+        "usage sources CLIProxyAPI CLI proxy hub quota subscription limits management key add remove copilot kimi minimax openrouter zai glm",
       ),
     ],
     providerSettingsOnly: true,
@@ -1215,6 +1269,16 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/scheduled-tasks",
   },
   {
+    id: "repo-triggers",
+    title: msg("Repository triggers"),
+    to: "/settings/scheduled-tasks",
+    searchTerms: [
+      msg(
+        "yaml .xcode/triggers git post-commit pre-push turn completed pr opened webhook automation",
+      ),
+    ],
+  },
+  {
     id: "mcp-servers",
     title: msg("MCP servers"),
     to: "/settings/tools",
@@ -1227,12 +1291,27 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "agent-profiles",
+    title: msg("Agent profiles"),
+    to: "/settings/tools",
+    scope: "environment",
+    searchTerms: [
+      msg(
+        "agent profiles presets expert architect reviewer model delegate role prompt when to use",
+      ),
+    ],
+  },
+  {
     id: "central-skills",
     title: msg("Central Skills Hub"),
     to: "/settings/tools",
     scope: "environment",
     mcpGatewayOnly: true,
-    searchTerms: [msg("skills hub skill.md central claude codex qoder cursor kiro antigravity")],
+    searchTerms: [
+      msg(
+        "skills hub skill.md central claude codex qoder cursor kiro antigravity handoff committee advisor collaboration pack",
+      ),
+    ],
   },
   {
     id: "tools-sync",
@@ -1242,6 +1321,15 @@ const SETTINGS_SEARCH_ITEMS = [
     mcpGatewayOnly: true,
     searchTerms: [
       msg("sync push claude.json codex config.toml qoder mcp.json backup merge skills"),
+    ],
+  },
+  {
+    id: "plugins-sdk",
+    title: msg("Lightweight Plugins"),
+    to: "/settings/tools",
+    scope: "environment",
+    searchTerms: [
+      msg("plugin sdk extension xcode-plugin.json plugin.json composer actions sidebar entries"),
     ],
   },
   {
@@ -1350,7 +1438,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "pull-request-links-open-in-app",
-    title: msg("Open pull requests in T3 Code"),
+    title: msg("Open pull requests in Korus"),
     to: "/settings/diffs",
     searchTerms: [
       `pr commit links ${SOURCE_CONTROL_HOST_LABELS} browser external click default pull request view panel`,
@@ -1595,6 +1683,16 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "quick-tunnel",
+    title: msg("One-click Quick Tunnel"),
+    to: "/settings/access",
+    searchTerms: [
+      msg(
+        "cloudflared cloudflare quick tunnel trycloudflare tailscale funnel zero account public url",
+      ),
+    ],
+  },
+  {
     id: "connections-environment",
     title: msg("This machine"),
     to: "/settings/access",
@@ -1617,6 +1715,14 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Environments"),
     to: "/settings/connections",
     searchTerms: [msg("add pair backend host code ssh config agent tunnel saved t3 connect")],
+  },
+  {
+    id: "ssh-bootstrap",
+    title: msg("SSH one-click setup & pairing"),
+    to: "/settings/connections",
+    searchTerms: [
+      msg("ssh bootstrap provision install server remote host pairing code one-liner vps linux"),
+    ],
   },
   {
     id: "load-balancing",
@@ -1674,6 +1780,8 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/snap-shot": null,
   "/settings/keybindings": null,
   "/settings/providers": null,
+  "/settings/account-pool": null,
+  "/settings/gateway": null,
   "/settings/threads": null,
   "/settings/browser": null,
   "/settings/devices": null,

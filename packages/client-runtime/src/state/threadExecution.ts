@@ -451,12 +451,15 @@ export function deriveResumableRunId(
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
   const run = latestExecutedRun(projection.runs);
-  const resumable =
-    run?.status === "interrupted" ||
-    (run?.status === "failed" &&
-      runtime?.lastErrorClass === "usage_limit" &&
-      latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
+  const usageLimitRecovery =
+    run?.status === "failed" &&
+    runtime?.lastErrorClass === "usage_limit" &&
+    latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit";
+  const resumable = run?.status === "interrupted" || usageLimitRecovery;
   if (!resumable) return null;
+  // Usage-limit recovery starts a fresh provider turn with the thread handoff. It does not resume
+  // the rejected native turn, so ACP providers without native resume can recover too.
+  if (usageLimitRecovery) return run.id;
   // Without native resume the server can only resend a message the provider never received.
   if (
     runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&

@@ -64,6 +64,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BellDotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -303,6 +304,8 @@ import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { useAttentionInboxSummary } from "./sidebar/SidebarAttentionInbox";
+import { pickNextAttentionThread } from "./sidebar/SidebarAttentionInbox.logic";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
 const ADD_PROJECT_ENTRY_GROUP = "add-project";
@@ -1499,6 +1502,37 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  const attentionSummary = useAttentionInboxSummary();
+  const nextAttentionItem = pickNextAttentionThread(
+    attentionSummary,
+    activeThread ? { environmentId: activeThread.environmentId, id: activeThread.id } : null,
+  );
+
+  if (nextAttentionItem) {
+    actionItems.push({
+      kind: "action",
+      value: "action:jump-next-attention-thread",
+      searchTerms: [
+        "attention",
+        "inbox",
+        "pending",
+        "approval",
+        "awaiting input",
+        "unread",
+        "failed",
+        "next",
+      ],
+      title: gt`Jump to next thread needing attention`,
+      description: nextAttentionItem.title.trim() || gt`Untitled thread`,
+      icon: <BellDotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(nextAttentionItem.threadRef),
+        });
+      },
+    });
+  }
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -1540,6 +1574,7 @@ function OpenCommandPaletteDialog(props: {
       title: gt`New thread in...`,
       icon: <SquarePenIcon className={ITEM_ICON_CLASS} />,
       addonIcon: <SquarePenIcon className={ADDON_ICON_CLASS} />,
+      shortcutCommand: "chat.new",
       groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
     });
   }
@@ -1562,7 +1597,7 @@ function OpenCommandPaletteDialog(props: {
       value: "action:triage",
       searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
       title: gt`Triage an issue`,
-      description: gt`An agent investigates a T3 Code problem and helps file an issue`,
+      description: gt`An agent investigates a Korus problem and helps file an issue`,
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
     });
@@ -1902,7 +1937,7 @@ function OpenCommandPaletteDialog(props: {
       "openclaw",
       "hermes",
     ],
-    title: gt`Use T3 Code in another app (MCP)`,
+    title: gt`Use Korus in another app (MCP)`,
     icon: <PlugIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       openUseInAnotherApp(

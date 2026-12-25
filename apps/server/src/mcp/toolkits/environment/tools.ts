@@ -1,4 +1,5 @@
 import {
+  AgentProfile,
   BackgroundActivityProfile,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
@@ -150,7 +151,17 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const AgentProfilesListTool = Tool.make("t3_agent_profiles_list", {
+  ...shared,
+  description:
+    "List the user's saved agent profiles: named provider, model and mode presets with `whenToUse` guidance. Pick one to choose the model for `delegate_task`.",
+  parameters: Schema.Struct({ environmentId: OrchestratorMcpEnvironmentTarget }),
+  success: Schema.Struct({ profiles: Schema.Array(AgentProfile) }),
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
 export const EnvironmentToolkit = Toolkit.make(
+  AgentProfilesListTool,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,

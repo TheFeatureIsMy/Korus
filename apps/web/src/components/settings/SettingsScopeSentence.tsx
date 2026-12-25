@@ -3,7 +3,7 @@ import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { CheckIcon, ChevronDownIcon, FolderIcon, LayersIcon } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import {
   handleHighlightedPinKeyDown,
@@ -80,6 +80,7 @@ interface SettingsScopeMenuProps {
 }
 
 export function SettingsScopeSentence() {
+  const gt = useGT();
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();
@@ -91,68 +92,64 @@ export function SettingsScopeSentence() {
     environments,
     onChange: scope.selectScope,
   };
+  const showProjectAxis = !scope.singleEnvironment;
   const group = scope.groups.find((candidate) => candidate.projectKey === scope.search.project);
-  const hasCheckouts = group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
-  const project = <ProjectScopeMenu {...props} />;
+  const hasCheckouts =
+    showProjectAxis && group ? settingsScopeCheckoutChoices(group, scope.search).length > 0 : false;
   const environment = <EnvironmentScopeMenu {...props} />;
-  const checkout = <CheckoutScopeMenu {...props} />;
-  const onEnvironment = scope.search.machine || scope.scope.kind === "checkout";
+  const project = showProjectAxis ? <ProjectScopeMenu {...props} /> : null;
+  const checkout = hasCheckouts ? <CheckoutScopeMenu {...props} /> : null;
+  const hasSpecificMachine = Boolean(scope.search.machine);
+  const hasSpecificProject = showProjectAxis && Boolean(scope.search.project);
+  const isSingleLocalMachine = scope.singleEnvironment && environments.length <= 1;
+
+  if (isSingleLocalMachine && !hasSpecificMachine) {
+    const onlyEnv = environments[0];
+    if (!onlyEnv) return null;
+    return (
+      <div
+        aria-label={gt`Settings scope`}
+        className="inline-flex h-7 min-w-0 max-w-44 items-center gap-1.5 rounded-md border bg-muted/40 px-2.5 text-xs text-muted-foreground"
+      >
+        <EnvironmentMachineIcon
+          aria-hidden
+          kind={resolveEnvironmentMachineKind(onlyEnv.serverConfig)}
+          className="size-3.5 shrink-0"
+        />
+        <span className="min-w-0 truncate">
+          {settingsScopeEnvironmentLabel(onlyEnv, environments)}
+        </span>
+      </div>
+    );
+  }
+
   return (
-    <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 px-3 text-sm text-muted-foreground sm:px-4">
-      {onEnvironment && hasCheckouts ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
+    <nav
+      aria-label={gt`Settings scope`}
+      className={
+        hasSpecificProject
+          ? "inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-lg border border-primary/25 bg-primary/5 p-0.5"
+          : "inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-lg border bg-muted/40 p-0.5"
+      }
+    >
+      {environment}
+      {project ? (
+        <>
+          <span aria-hidden className="select-none px-0.5 text-xs text-muted-foreground/60">
+            /
           </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
-            <Var>{environment}</Var>
+          {project}
+        </>
+      ) : null}
+      {checkout ? (
+        <>
+          <span aria-hidden className="select-none px-0.5 text-xs text-muted-foreground/60">
+            /
           </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">in</span>
-            <Var>{checkout}</Var>
-          </span>
-        </T>
-      ) : onEnvironment ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">on</span>
-            <Var>{environment}</Var>
-          </span>
-        </T>
-      ) : hasCheckouts ? (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">across</span>
-            <Var>{environment}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">in</span>
-            <Var>{checkout}</Var>
-          </span>
-        </T>
-      ) : (
-        <T context="settings scope sentence; each variable is a menu">
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">Applying settings for</span>
-            <Var>{project}</Var>
-          </span>
-          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <span className="shrink-0">across</span>
-            <Var>{environment}</Var>
-          </span>
-        </T>
-      )}
-    </p>
+          {checkout}
+        </>
+      ) : null}
+    </nav>
   );
 }
 
@@ -232,15 +229,15 @@ function ScopeMenu({
   const trigger = (
     <Trigger
       aria-label={`${ariaLabel}: ${label}`}
-      render={<Button variant="outline" size="sm" />}
-      className="min-w-0 max-w-[min(100%,18rem)]"
+      render={<Button variant="ghost" size="xs" />}
+      className="min-w-0 max-w-44"
     >
       {icon}
       <span className="min-w-0 truncate">{label}</span>
       <ChevronDownIcon
         aria-hidden
         strokeWidth={1.75}
-        className="-me-0.5 size-3.5 shrink-0 text-muted-foreground opacity-70"
+        className="-me-0.5 size-3 shrink-0 text-muted-foreground opacity-70"
       />
     </Trigger>
   );
@@ -273,7 +270,7 @@ function ScopeMenu({
       >
         {trigger}
         <ComboboxPopup
-          align="start"
+          align="end"
           className="w-80"
           onKeyDown={(event) =>
             handleHighlightedPinKeyDown(
@@ -333,7 +330,7 @@ function ScopeMenu({
     <Menu open={open} onOpenChange={setOpen}>
       {trigger}
       <MenuPopup
-        align="start"
+        align="end"
         onKeyDown={(event) =>
           handleHighlightedPinKeyDown(
             event,

@@ -45,12 +45,16 @@ import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
 import {
+  ChevronDownIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
   XIcon,
   RotateCcwIcon,
 } from "lucide-react";
+import CallChip, { type CallChipIcon } from "../reactbits/CallChip";
+import StatusMark from "../reactbits/StatusMark";
+import ThoughtLine from "../reactbits/ThoughtLine";
 import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
@@ -63,6 +67,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentQuerySelector } from "../../state/query";
 import { useTurnItemDetail } from "../../state/queries";
 import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.logic";
+import { extractLatestThoughtLine, splitToolLabelPath } from "./thoughtCockpit.logic";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -90,6 +95,7 @@ import {
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
 import { inspectorHasDetail, inspectorRepeatsLabel } from "./V2ItemInspector.logic";
+import { useSmoothStreamingText } from "./useSmoothStreamingText";
 
 const NO_TARGET_ENVIRONMENT = Atom.make(null);
 const readThreadTitles = (result: AsyncResult.AsyncResult<Record<ThreadId, string>, unknown>) =>
@@ -296,15 +302,16 @@ function ReasoningTraceEntry({
   const fetchedItem = detail.data?.item;
   const fetchedReasoning = fetchedItem?.type === "reasoning" ? fetchedItem : null;
   const text = fetchedReasoning !== null ? fetchedReasoning.text : (entry.detail ?? "");
+  const displayedText = useSmoothStreamingText(text, isStreaming);
   const pending = fetches && fetchedReasoning === null && detail.isPending;
   const unavailable = fetches && fetchedReasoning === null && detail.data?.item === null;
   const error = fetches && fetchedReasoning === null && !unavailable ? detail.error : null;
   return (
     <>
-      {text ? (
+      {displayedText ? (
         <ChatMarkdown
-          className="text-foreground"
-          text={text}
+          className="text-muted-foreground"
+          text={displayedText}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
           skills={ctx.skills}
@@ -324,14 +331,53 @@ function ReasoningTraceEntry({
 }
 
 export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<TimelineWorkEntry> }) {
+  const gt = useGT();
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
   const isStreaming = (entry: TimelineWorkEntry) =>
     isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress";
   return (
-    <WorkLogDetails followLive={entries.some(isStreaming)}>
-      {entries.map((entry) => (
-        <ReasoningTraceEntry key={entry.id} entry={entry} isStreaming={isStreaming(entry)} />
-      ))}
+    <WorkLogDetails followLive={entries.some(isStreaming)} kind="scroll-panel">
+      <div className="reasoning-reveal-enter rounded-xl border border-border/65 bg-muted/25 px-4 py-3 text-sm leading-relaxed text-muted-foreground select-text dark:bg-card/65">
+        <div className="space-y-3">
+          {entries.map((entry, index) => {
+            const streaming = isStreaming(entry);
+            const hasNext = index < entries.length - 1;
+            const extractedTitle = extractLatestThoughtLine(entry.detail ?? "");
+            const stepHeading = extractedTitle
+              ? extractedTitle.length > 64
+                ? `${extractedTitle.slice(0, 61)}…`
+                : extractedTitle
+              : gt`Reasoning step`;
+            return (
+              <div key={entry.id} className="relative flex gap-3">
+                <div className="flex w-4 shrink-0 flex-col items-center">
+                  <span className="mt-1 flex items-center justify-center">
+                    <StatusMark
+                      status={streaming ? "running" : "done"}
+                      size={13}
+                      strokeWidth={2}
+                      color="var(--muted-foreground)"
+                      doneColor="var(--success)"
+                    />
+                  </span>
+                  {hasNext ? (
+                    <span aria-hidden className="mt-1 w-px flex-1 bg-border/60" />
+                  ) : null}
+                </div>
+                <div className="min-w-0 flex-1 pb-0.5">
+                  <div className="mb-1 flex items-center gap-1.5 text-2xs font-medium text-muted-foreground/85">
+                    <span className="font-mono tabular-nums text-muted-foreground">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <span className="min-w-0 truncate">{stepHeading}</span>
+                  </div>
+                  <ReasoningTraceEntry entry={entry} isStreaming={streaming} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </WorkLogDetails>
   );
 }
@@ -397,6 +443,33 @@ export function ViewedImagesTimelineRow({
   );
 }
 
+function SingleReasoningDetails({
+  workEntry,
+  framed = false,
+}: {
+  workEntry: TimelineWorkEntry;
+  framed?: boolean;
+}) {
+  const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
+  const streaming =
+    isWorking && workEntry.runId === latestRunId && workEntry.toolLifecycleStatus === "inProgress";
+  const body = <ReasoningTraceEntry entry={workEntry} isStreaming={streaming} />;
+  if (framed) {
+    return (
+      <WorkLogDetails followLive={streaming} kind="scroll-panel">
+        <div className="reasoning-reveal-enter rounded-xl border border-border/55 bg-muted/20 px-4 py-3 text-xs leading-relaxed text-muted-foreground select-text dark:bg-card/65">
+          {body}
+        </div>
+      </WorkLogDetails>
+    );
+  }
+  return (
+    <WorkLogDetails followLive={streaming} kind="text">
+      {body}
+    </WorkLogDetails>
+  );
+}
+
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
   const ctx = use(TimelineRowCtx);
@@ -425,8 +498,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
-    if (groupView) groupView.onToggleEntry();
-    else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey);
+    if (groupView) groupView.onToggleEntry(next);
+    else ctx.onToggleWorkEntry(groupAnchorKey ?? workEntry.id, next);
     if (next) expandedEntries.add(workEntry.id);
     else expandedEntries.delete(workEntry.id);
     setExpanded(next);
@@ -670,16 +743,131 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     ? "font-medium text-warning"
     : showDestructiveRowStyle
       ? "font-medium text-destructive"
-      : workLogEntryIsToolLike(workEntry)
-        ? "text-secondary-label"
-        : "text-foreground/80";
+      : isReasoning
+        ? "text-xs text-muted-foreground"
+        : workLogEntryIsToolLike(workEntry)
+          ? "text-secondary-label"
+          : "text-foreground/80";
   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
+  const splitPath =
+    !isReasoning && !questionHeading && !threadLabel && !wrapLabel
+      ? splitToolLabelPath(previewText)
+      : null;
   const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
     .filter(Boolean)
     .join(": ");
   const accessibleDisplayText = showFailedIndicator
     ? gt`${{ label: accessiblePreview }}, tool call failed`
     : accessiblePreview;
+
+  const isExpandedToolChip =
+    groupView !== null &&
+    !isReasoning &&
+    !labelOnly &&
+    !showWarningIndicator &&
+    !showDestructiveRowStyle &&
+    workLogEntryIsToolLike(workEntry) &&
+    !questionHeading &&
+    !mcpSignIn &&
+    !threadLabel &&
+    !answerPreview &&
+    !wrapLabel;
+  const toolAction = toolGroupAction(workEntry);
+  const toolChipIcon: CallChipIcon =
+    entryIconName === "terminal" || toolAction === "command"
+      ? "terminal"
+      : toolAction === "edit"
+        ? "edit"
+        : entryIconName === "search" || entryIconName === "globe" || toolAction === "search"
+          ? "search"
+          : "file";
+  const toolChipStatus = showFailedIndicator
+    ? "error"
+    : workEntry.toolLifecycleStatus === "inProgress"
+      ? "running"
+      : "done";
+
+  if (isReasoning && groupView === null) {
+    const live = workEntry.toolLifecycleStatus === "inProgress";
+    const pillLabel = live
+      ? gt`Thinking`
+      : canExpandProjectedItem
+        ? expanded
+          ? gt`Hide thinking`
+          : gt`Show thinking`
+        : gt`Thought`;
+    const headerInner = (
+      <>
+        <span aria-hidden="true" className="inline-flex shrink-0">
+          <StatusMark
+            status={showFailedIndicator ? "failed" : live ? "running" : "done"}
+            size={13}
+            strokeWidth={2}
+            color="var(--muted-foreground)"
+            doneColor="var(--muted-foreground)"
+            errorColor="var(--destructive)"
+          />
+        </span>
+        <ThoughtLine
+          glyph="none"
+          collapsible={false}
+          showTimer={false}
+          working={live}
+          label={pillLabel}
+          doneLabel={pillLabel}
+          shimmer={live}
+          fontSize={12.5}
+          color="var(--muted-foreground)"
+          className="min-w-0"
+          renderLabel={(text) => <span className="relative block truncate">{text}</span>}
+        />
+        {canExpandProjectedItem ? (
+          <ChevronDownIcon
+            aria-hidden
+            className={cn(
+              "relative size-3.5 shrink-0 text-icon-muted opacity-75 transition-transform duration-200",
+              expanded && "rotate-180",
+            )}
+          />
+        ) : null}
+      </>
+    );
+    return (
+      <div
+        data-work-entry-id={workEntry.id}
+        data-v2-item-type={workEntry.projectedItem?.item.type}
+        data-v2-item-visibility={workEntry.projectedItem?.visibility}
+        className="group/timeline-row space-y-1.5"
+      >
+        <div className="flex items-center gap-2">
+          {canExpandProjectedItem ? (
+            <button
+              type="button"
+              aria-label={accessibleDisplayText}
+              aria-expanded={expanded}
+              onClick={toggleExpanded}
+              className="inline-flex max-w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            >
+              {headerInner}
+            </button>
+          ) : (
+            <div className="inline-flex max-w-full items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
+              {headerInner}
+            </div>
+          )}
+          <TimelineRowTimestamp
+            createdAt={workEntry.createdAt}
+            timestampFormat={timestampFormat}
+            className="ms-auto"
+          />
+        </div>
+        {expanded && canExpandProjectedItem ? (
+          <SingleReasoningDetails workEntry={workEntry} framed />
+        ) : null}
+      </div>
+    );
+  }
+
   const rowToggleProps = canExpandProjectedItem
     ? {
         role: "button" as const,
@@ -704,79 +892,109 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       toggle={rowToggleProps}
       wrapLabel={wrapLabel}
       icon={
-        <span
-          className={iconWrapperClass}
-          role={showFailedIndicator ? "img" : undefined}
-          aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
-        >
-          <ToolActivityIconView
-            icon={entryToolIcon}
-            fallbackName={entryIconName}
-            className="block size-4 shrink-0 stroke-2"
-            muted
-          />
-        </span>
+        isExpandedToolChip ? undefined : (
+          <span
+            className={iconWrapperClass}
+            role={showFailedIndicator ? "img" : undefined}
+            aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
+          >
+            <ToolActivityIconView
+              icon={entryToolIcon}
+              fallbackName={entryIconName}
+              className="block size-4 shrink-0 stroke-2"
+              muted
+            />
+          </span>
+        )
       }
       label={
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
-            <span
-              ref={labelRef}
-              onClick={
-                wrapLabel
-                  ? (event) => {
-                      const selection = window.getSelection();
-                      if (
-                        selection &&
-                        !selection.isCollapsed &&
-                        event.currentTarget.contains(selection.anchorNode)
-                      ) {
-                        event.stopPropagation();
-                      }
-                    }
-                  : undefined
-              }
-              className={cn(
-                answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
-                wrapLabel ? "whitespace-pre-wrap select-text! wrap-anywhere" : "truncate",
-                headingClass,
-              )}
-            >
-              {isReasoning && !expanded ? (
-                <ChatMarkdown
-                  inline
-                  text={sliceThoughtPreviewSource(workEntry.detail ?? previewText)}
-                  cwd={ctx.markdownCwd}
-                  parseRawHtml={false}
-                  extensions={
-                    workEntry.toolLifecycleStatus === "inProgress"
-                      ? thoughtPreviewMarkdown(gt`Thinking`)
-                      : thoughtPreviewMarkdown(gt`Thought`)
-                  }
-                />
-              ) : threadLabel ? (
-                <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
-              ) : (
-                previewText
-              )}
+        isExpandedToolChip ? (
+          <div className="flex min-w-0 items-center py-0.5">
+            <span className="sr-only">{accessibleDisplayText}</span>
+            <span aria-hidden="true" className="inline-flex min-w-0 max-w-full">
+              <CallChip
+                icon={toolChipIcon}
+                name={splitPath?.primary ?? previewText}
+                argument={splitPath?.secondaryPath ?? ""}
+                status={toolChipStatus}
+                size={22}
+                radius={7}
+                showTimer={false}
+                surfaceColor="var(--card)"
+                color="var(--foreground)"
+                progressColor="var(--foreground)"
+                doneColor="var(--success)"
+                errorColor="var(--destructive)"
+                className="max-w-full border border-border/70 font-mono"
+              />
             </span>
-            {answerPreview ? (
+          </div>
+        ) : (
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <p className="flex min-w-0 w-full items-baseline gap-1.5 text-sm leading-relaxed">
               <span
+                ref={labelRef}
+                onClick={
+                  wrapLabel
+                    ? (event) => {
+                        const selection = window.getSelection();
+                        if (
+                          selection &&
+                          !selection.isCollapsed &&
+                          event.currentTarget.contains(selection.anchorNode)
+                        ) {
+                          event.stopPropagation();
+                        }
+                      }
+                    : undefined
+                }
                 className={cn(
-                  "min-w-0 truncate",
-                  !expanded &&
-                    workEntry.questionAnswer &&
-                    hasQuestionAnswer(workEntry.questionAnswer)
-                    ? "text-foreground"
-                    : "text-muted-foreground",
+                  answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
+                  wrapLabel ? "whitespace-pre-wrap select-text! wrap-anywhere" : "truncate",
+                  headingClass,
                 )}
               >
-                {answerPreview}
+                {isReasoning && !expanded ? (
+                  <ChatMarkdown
+                    inline
+                    text={sliceThoughtPreviewSource(workEntry.detail ?? previewText)}
+                    cwd={ctx.markdownCwd}
+                    parseRawHtml={false}
+                    extensions={
+                      workEntry.toolLifecycleStatus === "inProgress"
+                        ? thoughtPreviewMarkdown(gt`Thinking`)
+                        : thoughtPreviewMarkdown(gt`Thought`)
+                    }
+                  />
+                ) : threadLabel ? (
+                  <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
+                ) : (
+                  (splitPath?.primary ?? previewText)
+                )}
               </span>
-            ) : null}
-            {mcpSignIn}
-          </p>
-        </div>
+              {splitPath?.secondaryPath ? (
+                <span className="hidden shrink-0 truncate font-mono text-2xs text-muted-foreground/65 sm:inline">
+                  {splitPath.secondaryPath}
+                </span>
+              ) : null}
+              {answerPreview ? (
+                <span
+                  className={cn(
+                    "min-w-0 truncate",
+                    !expanded &&
+                      workEntry.questionAnswer &&
+                      hasQuestionAnswer(workEntry.questionAnswer)
+                      ? "text-foreground"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {answerPreview}
+                </span>
+              ) : null}
+              {mcpSignIn}
+            </p>
+          </div>
+        )
       }
       trailing={
         <>
@@ -860,7 +1078,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           questions={userInputRequestQuestions(workEntry.structuredPayload)}
         />
       ) : null}
-      {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
+      {expanded && isReasoning ? <SingleReasoningDetails workEntry={workEntry} framed /> : null}
       {expanded &&
       !isReasoning &&
       !labelOnly &&

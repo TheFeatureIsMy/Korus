@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { TiltedCard } from "../reactbits/TiltedCard";
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
@@ -114,31 +115,32 @@ function ProviderOptionGrid({
       className="grid grid-cols-1 sm:grid-cols-2"
     >
       {options.map((option) => (
-        <RadioPrimitive.Root
-          key={option.driverKind}
-          value={option.driverKind}
-          className="relative flex cursor-pointer items-center gap-3 rounded-lg bg-card px-3 py-3 text-left text-muted-foreground outline-none ring-1 ring-black/5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/5 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
-        >
-          <ProviderInstanceIcon
-            driverKind={option.driverKind}
-            displayName={option.label}
-            iconClassName="size-4"
-          />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-            {option.label}
-          </span>
-          <RadioPrimitive.Indicator
-            className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
-            aria-hidden
+        <TiltedCard key={option.driverKind} maxTiltDeg={3} className="rounded-xl">
+          <RadioPrimitive.Root
+            value={option.driverKind}
+            className="relative flex w-full cursor-pointer items-center gap-3 rounded-xl bg-card px-3.5 py-3 text-left text-muted-foreground outline-none ring-1 ring-border/75 transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-checked:bg-primary/8 data-checked:text-foreground data-checked:ring-2 data-checked:ring-inset data-checked:ring-primary data-checked:hover:bg-primary/8 dark:bg-white/3 dark:ring-white/8 dark:hover:bg-white/5 dark:data-checked:bg-primary/15 dark:data-checked:ring-primary dark:data-checked:hover:bg-primary/15"
           >
-            <CheckIcon className="size-3.5 shrink-0" />
-          </RadioPrimitive.Indicator>
-          {option.badgeLabel ? (
-            <Badge variant="warning" size="sm">
-              {option.badgeLabel}
-            </Badge>
-          ) : null}
-        </RadioPrimitive.Root>
+            <ProviderInstanceIcon
+              driverKind={option.driverKind}
+              displayName={option.label}
+              iconClassName="size-4"
+            />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+              {option.label}
+            </span>
+            <RadioPrimitive.Indicator
+              className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground"
+              aria-hidden
+            >
+              <CheckIcon className="size-3.5 shrink-0" />
+            </RadioPrimitive.Indicator>
+            {option.badgeLabel ? (
+              <Badge variant="warning" size="sm">
+                {option.badgeLabel}
+              </Badge>
+            ) : null}
+          </RadioPrimitive.Root>
+        </TiltedCard>
       ))}
     </RadioGroup>
   );
@@ -154,6 +156,12 @@ interface AddProviderInstanceDialogProps {
   readonly showMoreProviders?: boolean;
   /** False leaves out the link to connect a ChatGPT account, as the Welcome page does. */
   readonly offerChatGptAccount?: boolean;
+  /** True moves directly to the sign-in step after creating an account instance. */
+  readonly continueToSignIn?: boolean;
+  /** True when opened from the account pool, so the wizard speaks about accounts, not providers. */
+  readonly accountMode?: boolean;
+  /** Optional driver to pre-select when mounted from a quick-add trigger. */
+  readonly initialDriver?: ProviderDriverKind | null;
 }
 
 export function AddProviderInstanceDialog({
@@ -164,6 +172,9 @@ export function AddProviderInstanceDialog({
   onCreated,
   showMoreProviders: initialShowMoreProviders = false,
   offerChatGptAccount = true,
+  continueToSignIn = false,
+  accountMode = false,
+  initialDriver = null,
 }: AddProviderInstanceDialogProps) {
   const gt = useGT();
   const m = useMessages();
@@ -184,9 +195,33 @@ export function AddProviderInstanceDialog({
   );
   const acpRegistryAllowed = isManagedDriverAllowed(managedPolicy, ACP_REGISTRY_DRIVER_KIND);
   const [driver, setDriver] = useState<ProviderDriverKind>(
-    () =>
-      (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
-      (acpRegistryAllowed ? ACP_REGISTRY_DRIVER_KIND : DEFAULT_DRIVER_KIND),
+    () => {
+      if (
+        initialDriver &&
+        (featuredDriverOptions.some((option) => option.driverKind === initialDriver) ||
+          moreDriverOptions.some((option) => option.driverKind === initialDriver))
+      ) {
+        return initialDriver;
+      }
+      if (accountMode) {
+        const counts = new Map<ProviderDriverKind, number>();
+        for (const instance of Object.values(settings.providerInstances ?? {})) {
+          counts.set(instance.driver, (counts.get(instance.driver) ?? 0) + 1);
+        }
+        const preferred = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+        if (
+          preferred &&
+          (featuredDriverOptions.some((option) => option.driverKind === preferred) ||
+            moreDriverOptions.some((option) => option.driverKind === preferred))
+        ) {
+          return preferred;
+        }
+      }
+      return (
+        (featuredDriverOptions[0] ?? moreDriverOptions[0])?.driverKind ??
+        (acpRegistryAllowed ? ACP_REGISTRY_DRIVER_KIND : DEFAULT_DRIVER_KIND)
+      );
+    },
   );
   const [identityByDriver, setIdentityByDriver] = useState<Record<string, ProviderIdentityDraft>>(
     {},
@@ -220,12 +255,19 @@ export function AddProviderInstanceDialog({
   // Searches while Show more is closed, so the fold opens on results.
   const registry = useAcpRegistrySearch(environmentId, showRegistrySearch);
   const isPreparingRegistryAgent = registry.preparingId !== null;
+  const existingDriverInstances = Object.values(settings.providerInstances ?? {}).filter(
+    (instance) => instance.driver === driver,
+  ).length;
   const defaultIdentity: ProviderIdentityDraft = {
-    label: driverOption.label,
+    label:
+      existingDriverInstances > 0
+        ? `${driverOption.label} ${existingDriverInstances + 1}`
+        : driverOption.label,
     accentColor: "",
     instanceIdOverride: null,
   };
   const { label, accentColor, instanceIdOverride } = identityByDriver[driver] ?? defaultIdentity;
+  const instanceIdLabel = label === defaultIdentity.label ? driverOption.label : label;
   const instanceId =
     instanceIdOverride ??
     deriveAvailableInstanceId(
@@ -234,7 +276,7 @@ export function AddProviderInstanceDialog({
         if (candidateLabel === driverOption.label) return fallback;
         return deriveInstanceId(driver, candidateLabel) || fallback;
       },
-      label,
+      instanceIdLabel,
       existingIds,
     );
   const driverSettingsFields = deriveProviderSettingsFields(driverOption, undefined, m);
@@ -426,7 +468,7 @@ export function AddProviderInstanceDialog({
       return;
     }
     onCreated?.(brandedId, driver);
-    if (signIn || (isAcpRegistry && !isLocalAcp)) {
+    if (signIn || continueToSignIn || (isAcpRegistry && !isLocalAcp)) {
       setCreatedInstanceId(brandedId);
       setIsSaving(false);
       setWizardStep(2);
@@ -461,11 +503,18 @@ export function AddProviderInstanceDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup size="wide">
         <WizardHeader
-          title={gt`Add provider`}
+          title={accountMode ? gt`Add account` : gt`Add provider`}
           description={
-            <T>
-              Add an account or configure a provider on <Var>{environmentLabel}</Var>.
-            </T>
+            accountMode ? (
+              <T>
+                Sign in once on <Var>{environmentLabel}</Var>. The same seat fails over inside
+                Korus and can be shared with external CLI and IDE tools.
+              </T>
+            ) : (
+              <T>
+                Add an account or configure a provider on <Var>{environmentLabel}</Var>.
+              </T>
+            )
           }
         >
           {isAcpRegistry ? (
@@ -502,7 +551,9 @@ export function AddProviderInstanceDialog({
             <WizardPanel className={cn(isAcpRegistry && wizardStep === identityStep && "min-h-72")}>
               <div className={cn("grid gap-2", wizardStep !== 0 && "hidden")}>
                 <div id="add-instance-driver-label" className="text-sm font-medium text-foreground">
-                  {gt({ context: "wizard step" })`Provider`}
+                  {accountMode
+                    ? gt({ context: "wizard step" })`Engine`
+                    : gt({ context: "wizard step" })`Provider`}
                 </div>
                 <ProviderOptionGrid
                   options={featuredDriverOptions}
@@ -666,12 +717,12 @@ export function AddProviderInstanceDialog({
                 <SettingsRow
                   title={
                     <label htmlFor="add-provider-label">
-                      {gt({ context: "noun, display name" })`Label`}
+                      {gt({ context: "noun, display name" })`Display name`}
                     </label>
                   }
                   description={
                     <span id="add-provider-label-description">
-                      <T>Shown in the provider list.</T>
+                      <T>Shown in the account pool and provider list.</T>
                     </span>
                   }
                   control={
@@ -680,7 +731,7 @@ export function AddProviderInstanceDialog({
                       aria-describedby="add-provider-label-description"
                       size="sm"
                       className="w-full @min-[32rem]/settings-row:w-56"
-                      placeholder={gt`e.g. Work`}
+                      placeholder={gt`e.g. Work Google account`}
                       value={label}
                       onChange={(event) => setIdentityDraft({ label: event.target.value })}
                       onKeyDown={handleIdentityKeyDown}
@@ -806,11 +857,11 @@ export function AddProviderInstanceDialog({
                 <Button
                   size="sm"
                   disabled={isSaving || !canManageProviders}
-                  onClick={() => void handleSave()}
+                  onClick={() => void handleSave({ signIn: continueToSignIn })}
                 >
                   {isSaving
                     ? gt`Adding...`
-                    : isAcpRegistry && !isLocalAcp
+                    : continueToSignIn || (isAcpRegistry && !isLocalAcp)
                       ? gt`Continue to sign-in`
                       : gt`Add instance`}
                 </Button>

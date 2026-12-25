@@ -46,7 +46,11 @@ import {
   E2EE_RELAY_ENABLED_SECRET,
   isRelayE2eeEnabledBytes,
 } from "../security/PrivacyService.ts";
-import { deriveEnvelopeKey, sealEnvelope } from "@t3tools/shared/privacyEnvelope";
+import {
+  deriveEnvelopeKey,
+  RELAY_AWARENESS_CONTEXT,
+  sealEnvelope,
+} from "@t3tools/shared/privacyEnvelope";
 import {
   isAgentActivityPublishingEnabledValue,
   PUBLISH_AGENT_ACTIVITY_SECRET,
@@ -559,7 +563,7 @@ export const make = Effect.gen(function* () {
           Option.isSome(masterKeyOpt) &&
           masterKeyOpt.value.length === 32
         ) {
-          const relayKey = deriveEnvelopeKey(masterKeyOpt.value, "relay/awareness");
+          const relayKey = deriveEnvelopeKey(masterKeyOpt.value, RELAY_AWARENESS_CONTEXT);
           stateToPublish = {
             ...stateToPublish,
             projectTitle: sealEnvelope(

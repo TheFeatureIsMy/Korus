@@ -40,8 +40,24 @@ export function startProviderAuthDelivery(): void {
     return true;
   };
   if (deliver(appAtomRegistry.get(destinationAtom))) return;
+  let pendingTimer: number | null = window.setTimeout(() => {
+    pendingTimer = null;
+    toastManager.add({
+      type: "warning",
+      title: m(msg("Waiting for environment to reconnect")),
+      description: m(
+        msg("ChatGPT sign-in will finish automatically once the target environment comes online."),
+      ),
+    });
+  }, 12_000);
   const unsubscribe = appAtomRegistry.subscribe(destinationAtom, (destination) => {
-    if (deliver(destination)) unsubscribe();
+    if (deliver(destination)) {
+      if (pendingTimer !== null) {
+        window.clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+      unsubscribe();
+    }
   });
 }
 

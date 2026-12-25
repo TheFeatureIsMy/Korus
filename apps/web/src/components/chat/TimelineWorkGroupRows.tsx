@@ -1,12 +1,12 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
-import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
+import { WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
 import { type ToolActivityIcon } from "@t3tools/contracts";
 import {
-  liveThoughtLine,
   resolveViewedImageAsset,
   workEntriesViewedImagePaths,
 } from "@t3tools/client-runtime/work-log/presentation";
+import { extractLatestThoughtLine } from "./thoughtCockpit.logic";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -17,10 +17,12 @@ import { T, useGT, useMessages } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
-import ChatMarkdown from "../ChatMarkdown";
-import { escapeAsterisksOutsideMath } from "~/markdown/wordsHast";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { ChevronDownIcon, Minimize2Icon, XIcon } from "lucide-react";
+import StatusMark from "../reactbits/StatusMark";
+import ThoughtLine from "../reactbits/ThoughtLine";
+import { AgentIdentityMedallion } from "./AgentIdentityMedallion";
+import { LiveThoughtCockpit } from "./LiveThoughtCockpit";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -34,7 +36,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Spinner } from "../ui/spinner";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
-import { type TimestampFormat } from "@t3tools/contracts/settings";
 import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
@@ -43,8 +44,7 @@ import {
   type TimelineWorkEntry,
   type TimelineRow,
 } from "./timelineRowContext";
-import { ProviderStartingIcon } from "./ProviderStartingIcon";
-import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
+import { ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   failedToolIconClassName,
   toolIconAcceptsTint,
@@ -58,12 +58,7 @@ import {
   ReasoningTraceContent,
   SimpleWorkEntryRow,
 } from "./TimelineWorkEntryRow";
-import {
-  sliceThoughtPreviewSource,
-  thoughtPreviewMarkdown,
-  toolGroupSummaryIconName,
-  workEntryIconName,
-} from "./TimelineWorkEntryRow.logic";
+import { toolGroupSummaryIconName, workEntryIconName } from "./TimelineWorkEntryRow.logic";
 import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 
@@ -214,7 +209,7 @@ function ExpandedWorkGroupEntries({
   const groupView = {
     state: viewState,
     viewedImages,
-    onToggleEntry: () => onToggleWorkEntry(anchorKey),
+    onToggleEntry: (expanding: boolean) => onToggleWorkEntry(anchorKey, expanding),
   };
   const updateScrollFades = useStableCallback(() => {
     const element = listRef.current?.getScrollableNode();
@@ -276,7 +271,18 @@ function ExpandedWorkGroupEntries({
     };
     updateLayout();
     const content = element.firstElementChild;
-    return observeResize(content ? [element, content] : element, updateLayout);
+    let rafId: number | null = null;
+    const stopObserving = observeResize(content ? [element, content] : element, () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        updateLayout();
+      });
+    });
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      stopObserving();
+    };
   }, [updateScrollFades]);
 
   const renderEntry = ({ item }: { item: TimelineWorkEntry }) => (
@@ -301,46 +307,48 @@ function ExpandedWorkGroupEntries({
 
   return (
     <WorkGroupViewCtx value={groupView}>
-      <WorkLogList>
-        <LegendList
-          ref={listRef}
-          data={entries}
-          extraData={workspaceRoot}
-          keyExtractor={workEntryKey}
-          renderItem={renderEntry}
-          estimatedItemSize={compactWorkEntryHeight}
-          drawDistance={240}
-          recycleItems
-          {...(initialScrollIndex ? { initialScrollIndex } : {})}
-          maintainScrollAtEnd={
-            appendState.follow ? { animated: false, on: { dataChange: true } } : false
-          }
-          maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
-          // Measure the restored row even when an intra-row offset puts its
-          // estimated bounds outside the list's small bootstrap render window.
-          {...(restoringPosition && initialScrollIndex
-            ? { alwaysRender: { indices: [initialScrollIndex.index] } }
-            : {})}
-          maintainVisibleContentPosition
-          onLoad={handleLoad}
-          onScroll={handleScroll}
-          onLayout={updateScrollFades}
-          onItemSizeChanged={updateExpandedContentHeight}
-          tabIndex={0}
-          role="region"
-          aria-label={gt`Tool calls`}
-          data-tool-group-scroll
-          style={{
-            maxHeight: `calc(min(18rem, 50dvh) + ${
-              expandedContentHeight + (fitsWithAllowance ? workGroupOverflowAllowance : 0)
-            }px)`,
-          }}
-          className={cn(
-            "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-            getVirtualizedScrollFadeClassName(fades),
-          )}
-        />
-      </WorkLogList>
+      <div className="reasoning-reveal-enter mt-1.5 rounded-xl border border-border/50 bg-muted/20 px-2.5 py-1.5 dark:bg-card/45">
+        <WorkLogList>
+          <LegendList
+            ref={listRef}
+            data={entries}
+            extraData={workspaceRoot}
+            keyExtractor={workEntryKey}
+            renderItem={renderEntry}
+            estimatedItemSize={compactWorkEntryHeight}
+            drawDistance={240}
+            recycleItems
+            {...(initialScrollIndex ? { initialScrollIndex } : {})}
+            maintainScrollAtEnd={
+              appendState.follow ? { animated: false, on: { dataChange: true } } : false
+            }
+            maintainScrollAtEndThreshold={1 / Math.max(1, fades.viewportHeight)}
+            // Measure the restored row even when an intra-row offset puts its
+            // estimated bounds outside the list's small bootstrap render window.
+            {...(restoringPosition && initialScrollIndex
+              ? { alwaysRender: { indices: [initialScrollIndex.index] } }
+              : {})}
+            maintainVisibleContentPosition
+            onLoad={handleLoad}
+            onScroll={handleScroll}
+            onLayout={updateScrollFades}
+            onItemSizeChanged={updateExpandedContentHeight}
+            tabIndex={0}
+            role="region"
+            aria-label={gt`Tool calls`}
+            data-tool-group-scroll
+            style={{
+              maxHeight: `min(calc(min(18rem, 48dvh) + ${
+                expandedContentHeight + (fitsWithAllowance ? workGroupOverflowAllowance : 0)
+              }px), calc(100dvh - 19rem))`,
+            }}
+            className={cn(
+              "scrollbar-gutter-stable scroll-py-6 overflow-x-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+              getVirtualizedScrollFadeClassName(fades),
+            )}
+          />
+        </WorkLogList>
+      </div>
     </WorkGroupViewCtx>
   );
 }
@@ -348,10 +356,14 @@ function ExpandedWorkGroupEntries({
 const workEntryKey = (entry: TimelineWorkEntry) => entry.id;
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
+  const ctx = use(TimelineRowCtx);
+  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup, workingHeaderOwnedByCard } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
-  const shimmer = isPreparingWorktree || compacting;
+  if (workingHeaderOwnedByCard && !isPreparingWorktree && !compacting && !backgroundWorktreeSetup) {
+    return null;
+  }
+  const shimmer = true;
   const label = isPreparingWorktree ? (
     <T>Setting up worktree…</T>
   ) : compacting ? (
@@ -364,18 +376,25 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     <T>Working...</T>
   );
   return (
-    <div className="border-b border-border/60 pb-2 pt-1">
-      <div className="flex h-6 min-w-0 items-baseline gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
-        <span
-          ref={shimmer ? observeVisibleAnimation : undefined}
-          className="relative shrink-0 overflow-hidden whitespace-nowrap"
-        >
-          {label}
-          {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
-        </span>
-        {backgroundWorktreeSetup ? (
-          <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
-        ) : null}
+    <div className="pb-1.5">
+      <div className="border-b border-border/60 pb-2 pt-1">
+        <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-sm leading-relaxed text-muted-foreground tabular-nums">
+          <AgentIdentityMedallion
+            state="think"
+            provider={ctx.activeProvider}
+            environmentId={ctx.activeThreadEnvironmentId}
+          />
+          <span
+            ref={observeVisibleAnimation}
+            className="relative shrink-0 overflow-hidden whitespace-nowrap"
+          >
+            {label}
+            {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
+          </span>
+          {backgroundWorktreeSetup ? (
+            <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -445,43 +464,45 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     liveAnswerPreview,
     providerStartingLabel,
     providerStarting,
+    activeTurnStartedAt,
   } = use(TimelineRowActivityCtx);
   if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const activity = (
-    <LiveActivityRow
-      label={
-        (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-        row.label ??
-        liveAnswerPreview ??
-        gt`Thinking`
-      }
-      iconName="brain"
-      iconNode={
-        providerStarting === null ? undefined : (
-          <ProviderStartingIcon
-            environmentId={ctx.activeThreadEnvironmentId ?? null}
-            instanceId={providerStarting.instanceId}
-            driver={providerStarting.driver}
-          />
-        )
-      }
-      active={live}
-      shimmer={live}
-    />
-  );
+  const providerStartingText = providerStartingLabel === null ? null : m(providerStartingLabel);
+  const isStarting = providerStarting !== null && providerStartingText !== null;
+  const statusText = providerStartingText ?? row.label ?? gt`Thinking`;
+  const streamText = isStarting ? "" : (liveAnswerPreview ?? "");
+  const turnStartedAt = activeTurnStartedAt ?? row.createdAt;
+  const timerNode = live ? (
+    turnStartedAt ? (
+      <T>
+        Working for <WorkingTimer createdAt={turnStartedAt} />
+      </T>
+    ) : (
+      <T>Working...</T>
+    )
+  ) : undefined;
   const { groupId } = row;
-  if (groupId === undefined) return activity;
   return (
-    <button
-      type="button"
-      className="group/live-work flex min-h-6 w-full max-w-full cursor-pointer items-center rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      aria-expanded={row.expanded === true}
-      onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
-    >
-      {activity}
-    </button>
+    <LiveThoughtCockpit
+      isLive={live}
+      isStarting={isStarting}
+      provider={providerStarting ?? ctx.activeProvider}
+      environmentId={ctx.activeThreadEnvironmentId}
+      statusLabel={statusText}
+      placeholderStepLabel={row.label ?? undefined}
+      streamText={streamText}
+      entries={[]}
+      timerNode={timerNode}
+      resolveStepLabel={() => ""}
+      {...(groupId !== undefined
+        ? {
+            expanded: row.expanded === true,
+            onToggleExpanded: () => ctx.onToggleWorkGroup(groupId, row.id),
+          }
+        : {})}
+    />
   );
 }
 
@@ -612,6 +633,7 @@ export function LiveWorkEntryTimelineRow({
   row: Extract<TimelineRow, { kind: "work-live" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const { activeTurnStartedAt } = use(TimelineRowActivityCtx);
   const serverIcon = useMcpServerIcon(row.entry.toolSource?.key);
   const gt = useGT();
   const m = useMessages();
@@ -629,83 +651,95 @@ export function LiveWorkEntryTimelineRow({
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
 
   const failed = workEntryDisplayIndicatesToolFailure(row.entry);
-  const thoughtLine =
-    row.thought && !row.expanded
-      ? liveThoughtLine(sliceThoughtPreviewSource(row.thought.detail ?? ""))
-      : "";
+  const rawThoughtLine = row.thought ? extractLatestThoughtLine(row.thought.detail ?? "") : "";
+  const thoughtLine = !row.expanded ? rawThoughtLine : "";
   const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
+  const activeStepText = threadLabel?.text ?? label;
+  const timerStart = activeTurnStartedAt ?? row.createdAt;
+  const useThoughtCockpit =
+    row.active ||
+    row.groupedEntries.length > 1 ||
+    rawThoughtLine !== "" ||
+    row.entry.itemType === "reasoning";
+
+  if (useThoughtCockpit) {
+    return (
+      <LiveThoughtCockpit
+        isLive={row.active}
+        failed={failed}
+        provider={ctx.activeProvider}
+        environmentId={ctx.activeThreadEnvironmentId}
+        statusLabel={thoughtIsStatus ? (row.active ? gt`Thinking` : gt`Thought`) : activeStepText}
+        streamText={rawThoughtLine}
+        entries={row.groupedEntries}
+        expanded={row.expanded}
+        onToggleExpanded={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
+        timerNode={
+          row.active ? (
+            <T>
+              Working for <WorkingTimer createdAt={timerStart} />
+            </T>
+          ) : undefined
+        }
+        resolveStepLabel={(entry) =>
+          liveWorkEntryLabel(
+            entry,
+            ctx.workspaceRoot,
+            row.active && (entry.toolLifecycleStatus === "inProgress" || entry.id === row.entry.id),
+            m,
+          )
+        }
+        resolveStepDetail={(entry) => entry.command?.trim() || entry.detail?.trim() || undefined}
+        isStepFailed={(entry) => workEntryDisplayIndicatesToolFailure(entry)}
+      />
+    );
+  }
+
+  const showLiveDot = row.active && !failed;
+  const activityNode = (
+    <LiveActivityRow
+      label={threadLabel ? <ThreadReadLabel label={threadLabel} linked={false} /> : label}
+      iconName={workEntryIconName(row.entry)}
+      toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
+      failed={failed}
+      active={row.active}
+      shimmer={false}
+    />
+  );
 
   return (
     <button
       type="button"
-      className={cn(
-        "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        thoughtLine ? "flex-col items-start" : "min-h-6 items-center",
-      )}
+      className="group/live-work flex min-h-7 w-full max-w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       aria-label={
-        failed
-          ? gt`${{ label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel?.text ?? label}` }}, tool call failed`
-          : undefined
+        failed ? gt`${{ label: threadLabel?.text ?? label }}, tool call failed` : undefined
       }
       aria-expanded={row.expanded}
       onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     >
-      {thoughtLine ? (
-        <WorkLogRow
-          icon={
-            <span className="flex size-4 items-center justify-center text-icon-muted">
-              <ToolActivityIconView
-                icon={undefined}
-                fallbackName="brain"
-                className="block size-4 shrink-0 stroke-2"
-                muted
-              />
-            </span>
-          }
-          label={
-            <span className="line-clamp-4">
-              <ChatMarkdown
-                inline
-                text={escapeAsterisksOutsideMath(thoughtLine)}
-                cwd={ctx.markdownCwd}
-                parseRawHtml={false}
-                extensions={thoughtPreviewMarkdown(gt`Thought`)}
-              />
-            </span>
-          }
-          wrapLabel
-        />
-      ) : null}
-      <LiveActivityRow
-        label={
-          thoughtIsStatus ? (
-            row.active ? (
-              gt`Thinking`
-            ) : (
-              gt`Thought`
-            )
-          ) : row.entry.itemType === "reasoning" ? (
-            <ChatMarkdown
-              inline
-              text={sliceThoughtPreviewSource(row.entry.detail ?? label)}
-              cwd={ctx.markdownCwd}
-              parseRawHtml={false}
-              extensions={
-                row.active
-                  ? thoughtPreviewMarkdown(gt`Thinking`)
-                  : thoughtPreviewMarkdown(gt`Thought`)
-              }
-            />
-          ) : threadLabel ? (
-            <ThreadReadLabel label={threadLabel} linked={false} />
-          ) : (
-            label
-          )
-        }
-        iconName={workEntryIconName(row.entry)}
-        toolIcon={row.entry.toolIcon ?? row.entry.toolSource?.icon ?? serverIcon}
-        failed={failed}
-        active={row.active}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {row.entry.itemType === "reasoning" ? (
+          <AgentIdentityMedallion
+            state={showLiveDot ? "think" : "settled"}
+            provider={ctx.activeProvider}
+            environmentId={ctx.activeThreadEnvironmentId}
+            failed={failed}
+          />
+        ) : showLiveDot ? (
+          <span
+            ref={observeVisibleAnimation}
+            aria-hidden
+            className="thinking-live-pulse size-1.5 shrink-0 rounded-full bg-primary/80"
+          />
+        ) : null}
+        <div className="min-w-0 flex-1">{activityNode}</div>
+      </div>
+      <ChevronDownIcon
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0 text-icon-muted opacity-75 transition-transform duration-200",
+          row.expanded && "rotate-180",
+        )}
       />
     </button>
   );
@@ -725,8 +759,8 @@ export function WorkGroupToggleTimelineRow({
       toolIcon={row.toolIcon ?? serverIcon}
       failed={row.hasFailure}
       expanded={row.expanded}
-      createdAt={row.createdAt}
-      timestampFormat={ctx.timestampFormat}
+      hiddenCount={row.hiddenCount}
+      isReasoning={row.summaryKind === "reasoning"}
       onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     />
   );
@@ -738,28 +772,99 @@ function WorkGroupHeader(props: {
   toolIcon?: ToolActivityIcon | undefined;
   failed?: boolean | undefined;
   expanded: boolean;
-  createdAt: string;
-  timestampFormat: TimestampFormat;
+  hiddenCount: number;
+  isReasoning: boolean;
   onToggle: () => void;
 }) {
   const gt = useGT();
+  if (props.isReasoning) {
+    const labelText =
+      props.hiddenCount === 1
+        ? props.expanded
+          ? gt`Hide thinking`
+          : gt`Show thinking`
+        : props.label;
+    return (
+      <button
+        type="button"
+        aria-label={props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label}
+        aria-expanded={props.expanded}
+        onClick={props.onToggle}
+        className="group/timeline-row inline-flex max-w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      >
+        <span aria-hidden="true" className="inline-flex shrink-0">
+          <StatusMark
+            status={props.failed ? "failed" : "done"}
+            size={13}
+            strokeWidth={2}
+            color="var(--muted-foreground)"
+            doneColor="var(--muted-foreground)"
+            errorColor="var(--destructive)"
+          />
+        </span>
+        <ThoughtLine
+          glyph="none"
+          collapsible={false}
+          showTimer={false}
+          working={false}
+          doneLabel={labelText}
+          fontSize={12.5}
+          color="var(--muted-foreground)"
+          className="min-w-0"
+          renderLabel={(text) => <span className="relative block truncate">{text}</span>}
+        />
+        {props.hiddenCount > 1 ? (
+          <span className="relative shrink-0 font-mono text-2xs tabular-nums text-muted-foreground/80">
+            {gt`${props.hiddenCount} steps`}
+          </span>
+        ) : null}
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "relative size-3.5 shrink-0 text-icon-muted opacity-75 transition-transform duration-200",
+            props.expanded && "rotate-180",
+          )}
+        />
+      </button>
+    );
+  }
   return (
-    <WorkLogButton
+    <button
+      type="button"
       aria-label={props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label}
       aria-expanded={props.expanded}
       onClick={props.onToggle}
-      icon={
+      className={cn(
+        "group/timeline-row inline-flex max-w-full cursor-pointer select-none items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        props.failed
+          ? "border-destructive/30 bg-destructive/8 text-destructive hover:bg-destructive/12"
+          : "border-border/50 bg-muted/25 text-muted-foreground hover:border-border/80 hover:bg-muted/50 hover:text-foreground",
+      )}
+    >
+      <span aria-hidden="true" className="inline-flex shrink-0 items-center">
         <ToolActivityIconView
           icon={props.toolIcon}
           fallbackName={props.iconName}
-          className="size-4 shrink-0 stroke-2 text-icon-muted"
-          muted
+          className={cn(
+            "size-3.5 shrink-0 stroke-2",
+            props.failed ? failedToolIconClassName : "text-icon-muted",
+          )}
+          muted={!props.failed}
         />
-      }
-      label={<span className="block truncate">{props.label}</span>}
-      trailing={
-        <TimelineRowTimestamp createdAt={props.createdAt} timestampFormat={props.timestampFormat} />
-      }
-    />
+      </span>
+      <span className="min-w-0 truncate">{props.label}</span>
+      {props.hiddenCount > 1 ? (
+        <span className="shrink-0 font-mono text-2xs tabular-nums text-muted-foreground/75">
+          · {props.hiddenCount}
+        </span>
+      ) : null}
+      <ChevronDownIcon
+        aria-hidden
+        className={cn(
+          "size-3 shrink-0 text-icon-muted opacity-70 transition-transform duration-200",
+          props.expanded && "rotate-180",
+        )}
+      />
+    </button>
   );
 }

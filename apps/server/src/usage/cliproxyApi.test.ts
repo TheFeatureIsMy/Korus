@@ -294,6 +294,7 @@ describe("CLIProxyAPI built-in management API", () => {
         upstream: () => ({
           status: 200,
           body: {
+            subscriptionTier: "SuperGrok Lite",
             config: {
               creditUsagePercent: 40,
               currentPeriod: { type: "USAGE_PERIOD_TYPE_WEEKLY", end: "2099-01-01T00:00:00Z" },
@@ -304,7 +305,11 @@ describe("CLIProxyAPI built-in management API", () => {
       const {
         accounts: [account],
       } = yield* (yield* test.api).readAccounts(config);
-      expect(account).toMatchObject({ driver: "grok", email: "x@example.com" });
+      expect(account).toMatchObject({
+        driver: "grok",
+        email: "x@example.com",
+        plan: "SuperGrok Lite",
+      });
       expect(account?.usageLimits.windows).toMatchObject([
         { id: "subscription", kind: "weekly", usedPercent: 40 },
       ]);

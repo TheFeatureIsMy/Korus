@@ -8,9 +8,8 @@ import * as Schema from "effect/Schema";
 
 export const QoderSettings = makeProviderSettingsSchema(
   {
-    // Off by default until the user enables Qoder CLI in Settings.
     enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
     binaryPath: makeBinaryPathSetting("qodercli").pipe(

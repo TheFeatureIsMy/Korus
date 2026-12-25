@@ -19,6 +19,12 @@ const VENDOR_CLI_INSTALL_COMMANDS = {
     posix: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
     windows: "irm https://antigravity.google/cli/install.ps1 | iex",
   },
+  grok: {
+    binary: "grok",
+    posix:
+      "curl -fsSL https://storage.googleapis.com/grok-build-public-artifacts/cli/install.sh | bash",
+    windows: "irm https://storage.googleapis.com/grok-build-public-artifacts/cli/install.ps1 | iex",
+  },
 } as const;
 
 export type VendorCliInstallDriver = keyof typeof VENDOR_CLI_INSTALL_COMMANDS;
@@ -58,10 +64,15 @@ function vendorCliInstallDirectory(
       ? Object.entries(input.env).findLast(([key]) => key.toUpperCase() === name)?.[1]
       : input.env[name]
     )?.trim() || undefined;
-  if (!windows) return `${read("HOME") ?? input.home}/.local/bin`;
+  if (!windows) {
+    const home = read("HOME") ?? input.home;
+    return driver === "grok" ? `${home}/.grok/bin` : `${home}/.local/bin`;
+  }
   const profile = read("USERPROFILE") ?? input.home;
   const localAppData = read("LOCALAPPDATA") ?? `${profile}\\AppData\\Local`;
   switch (driver) {
+    case "grok":
+      return `${profile}\\.grok\\bin`;
     case "claudeAgent":
       return `${profile}\\.local\\bin`;
     case "codex":

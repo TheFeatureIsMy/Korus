@@ -120,6 +120,25 @@ const layerScannerTest = (input: ScannerTestInput) =>
               ],
               config: {},
             },
+            // Keeps the default Qoder instance off the developer's real ~/.qoder.
+            [ProviderInstanceId.make("qoder")]: {
+              driver: ProviderDriverKind.make("qoder"),
+              enabled: true,
+              environment: [
+                {
+                  name: "QODER_HOME",
+                  value: `${input.claudeHomePath}/qoder-home`,
+                  sensitive: false,
+                },
+              ],
+              config: {},
+            },
+            // Keeps the default Antigravity instance off the developer's real ~/.gemini/antigravity.
+            [ProviderInstanceId.make("antigravity")]: {
+              driver: ProviderDriverKind.make("antigravity"),
+              enabled: false,
+              config: {},
+            },
             ...input.providerInstances,
           },
         }),
@@ -2006,4 +2025,81 @@ describe("parseAgentSessionTranscript", () => {
       "It wraps CLIProxyAPI on port 8317.",
     ]);
   });
+
+  it.effect("scans and imports Qoder Claude-style transcripts even when built-in qoder is disabled", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const nowMs = Date.parse("2026-12-25T07:00:00.000Z");
+      yield* TestClock.setTime(nowMs);
+      const claudeHomePath = yield* makeTempDir("t3code-qoder-scan-claude-");
+      const codexHomePath = yield* makeTempDir("t3code-qoder-scan-codex-");
+      const qoderHomePath = yield* makeTempDir("t3code-qoder-scan-home-");
+      const workspace = yield* makeTempDir("t3code-qoder-workspace-");
+      const sessionId = "11111111-2222-4333-8444-555555555555";
+      const contents = [
+        JSON.stringify({ type: "workspace-directories", sessionId, directories: [workspace] }),
+        JSON.stringify({ type: "runtime-config", sessionId, model: "qoder-latest" }),
+        JSON.stringify({ type: "custom-title", sessionId, customTitle: "Qoder Imported Title" }),
+        JSON.stringify({
+          type: "user",
+          sessionId,
+          timestamp: "2026-12-24T06:55:10.223Z",
+          message: { role: "user", content: [{ type: "text", text: "Hello Qoder" }] },
+        }),
+        JSON.stringify({
+          type: "assistant",
+          sessionId,
+          timestamp: "2026-12-24T06:55:12.000Z",
+          message: { role: "assistant", model: "qoder-latest", content: [{ type: "text", text: "Hi there" }] },
+        }),
+      ].join("\n");
+      yield* writeTranscript({
+        filePath: path.join(qoderHomePath, "projects", "-slug", `${sessionId}.jsonl`),
+        contents,
+        mtimeMs: nowMs,
+      });
+      yield* writeTranscript({
+        filePath: path.join(qoderHomePath, "projects", "-slug", "memory", "ignored.jsonl"),
+        contents,
+        mtimeMs: nowMs,
+      });
+
+      const providerInstances: ContractServerSettings["providerInstances"] = {
+        [ProviderInstanceId.make("qoder")]: {
+          driver: ProviderDriverKind.make("qoder"),
+          enabled: false,
+          hidden: true,
+          environment: [{ name: "QODER_HOME", value: qoderHomePath, sensitive: false }],
+          config: {},
+        },
+      };
+
+      const scan = yield* runScan({ claudeHomePath, codexHomePath, providerInstances });
+      expect(scan.candidates).toEqual([
+        {
+          path: workspace,
+          title: path.basename(workspace),
+          sources: ["qoder"],
+          threadCount: 1,
+          lastActiveAt: "2026-12-25T07:00:00.000Z",
+          alreadyImported: false,
+          git: null,
+        },
+      ]);
+
+      const threads = yield* runRecentThreads({
+        claudeHomePath,
+        codexHomePath,
+        providerInstances,
+        workspaceRoot: workspace,
+      });
+      expect(threads).toHaveLength(1);
+      expect(threads[0]?.providerSessionId).toBe(sessionId);
+      expect(threads[0]?.title).toBe("Qoder Imported Title");
+      expect(threads[0]?.messages.map((message) => message.text)).toEqual([
+        "Hello Qoder",
+        "Hi there",
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

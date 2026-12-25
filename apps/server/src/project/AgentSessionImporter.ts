@@ -231,6 +231,91 @@ const make = Effect.gen(function* () {
         );
         if (outcome._tag === "AlreadyImported") {
           importedThreadIds.add(threadId);
+          if (
+            (source.provider === "qoder" || source.provider === "antigravity") &&
+            (outcome.archivedAt !== undefined || outcome.title !== undefined)
+          ) {
+            yield* threadCommands
+              .withLock(
+                threadId,
+                Effect.gen(function* () {
+                  const { thread: existing, runs } = yield* orchestrator.getThreadRecords(
+                    threadId,
+                    ["runs"],
+                  );
+                  if (
+                    existing.deletedAt !== null ||
+                    existing.projectId !== input.projectId ||
+                    existing.historyOrigin !== "v1_import"
+                  ) {
+                    return;
+                  }
+                  const events: Array<OrchestrationV2DomainEvent> = [];
+                  let nextThread = existing;
+                  if (
+                    runs.length === 0 &&
+                    typeof outcome.title === "string" &&
+                    outcome.title.trim().length > 0 &&
+                    nextThread.title !== outcome.title.trim()
+                  ) {
+                    nextThread = { ...nextThread, title: outcome.title.trim() };
+                    events.push({
+                      id: yield* idAllocator.allocate.event({ threadId }),
+                      type: "thread.metadata-updated",
+                      threadId,
+                      occurredAt: nextThread.updatedAt,
+                      payload: nextThread,
+                    });
+                  }
+                  if (
+                    typeof outcome.archivedAt === "string" &&
+                    nextThread.archivedAt === null
+                  ) {
+                    const archivedAt = dateTime(outcome.archivedAt);
+                    nextThread = {
+                      ...nextThread,
+                      archivedAt,
+                      settledOverride: "settled",
+                      settledAt: archivedAt,
+                      updatedAt: archivedAt,
+                    };
+                    events.push({
+                      id: yield* idAllocator.allocate.event({ threadId }),
+                      type: "thread.archived",
+                      threadId,
+                      occurredAt: archivedAt,
+                      payload: nextThread,
+                    });
+                  } else if (
+                    outcome.archivedAt === null &&
+                    nextThread.archivedAt === null &&
+                    runs.length === 0 &&
+                    (nextThread.settledOverride === "settled" ||
+                      nextThread.autoSettleDisabledAt === undefined)
+                  ) {
+                    const wasSettled = nextThread.settledOverride === "settled";
+                    nextThread = {
+                      ...nextThread,
+                      settledOverride: null,
+                      settledAt: null,
+                      autoSettleDisabledAt:
+                        nextThread.autoSettleDisabledAt ?? nextThread.updatedAt,
+                    };
+                    events.push({
+                      id: yield* idAllocator.allocate.event({ threadId }),
+                      type: wasSettled ? "thread.unsettled" : "thread.auto-settle-set",
+                      threadId,
+                      occurredAt: nextThread.updatedAt,
+                      payload: nextThread,
+                    });
+                  }
+                  if (events.length > 0) {
+                    yield* eventSink.write({ events });
+                  }
+                }),
+              )
+              .pipe(Effect.ignore);
+          }
           return;
         }
         if (outcome._tag === "Duplicate") {
@@ -366,9 +451,19 @@ const make = Effect.gen(function* () {
             forkedFrom: null,
             createdAt,
             updatedAt,
-            archivedAt: null,
-            settledOverride: "settled",
-            settledAt: updatedAt,
+            archivedAt: thread.archivedAt ? dateTime(thread.archivedAt) : null,
+            settledOverride:
+              (thread.source === "qoder" || thread.source === "antigravity") && !thread.archivedAt
+                ? null
+                : "settled",
+            settledAt:
+              (thread.source === "qoder" || thread.source === "antigravity") && !thread.archivedAt
+                ? null
+                : updatedAt,
+            autoSettleDisabledAt:
+              (thread.source === "qoder" || thread.source === "antigravity") && !thread.archivedAt
+                ? updatedAt
+                : null,
             unsettledAt: null,
             snoozedUntil: null,
             snoozedAt: null,

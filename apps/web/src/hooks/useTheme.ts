@@ -667,3 +667,9 @@ export function useTheme() {
     themeHalves: snapshot.themeHalves,
   } as const;
 }
+
+if (import.meta.hot) {
+  import.meta.hot.accept(["../themePalette"], () => {
+    refreshTheme({ preservePreview: true });
+  });
+}

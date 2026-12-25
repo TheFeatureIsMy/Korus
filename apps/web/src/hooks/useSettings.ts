@@ -18,6 +18,7 @@ import {
   type ClientSettings,
   DEFAULT_CLIENT_SETTINGS,
   type EnvironmentIdentificationMode,
+  type SidebarWeatherBackdropMode,
   type UnifiedSettings,
 } from "@t3tools/contracts/settings";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
@@ -441,6 +442,12 @@ export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMod
     paletteThemeActive: previewSidebarArtwork !== null || activeThemeDefinition !== null,
     paletteThemeAllowsArtwork: previewSidebarArtwork ?? themeAllowsSidebarArtwork(activeTheme),
   });
+}
+
+export function useSidebarWeatherBackdropMode(): SidebarWeatherBackdropMode {
+  const settingsHydrated = useClientSettingsHydrated();
+  const mode = useClientSettings((settings) => settings.sidebarWeatherBackdrop);
+  return settingsHydrated ? mode : "off";
 }
 
 export async function prepareModelPreferencesPatch(

@@ -1,3 +1,4 @@
+import { loadRelayE2eeKeysByEnvironment } from "../connection/relayE2eeKeyring.ts";
 import { m, type MessageResolver } from "../i18n/messages.ts";
 import { t3Platform } from "../platform/native.ts";
 import {
@@ -36,7 +37,13 @@ function writeAgentActivityWidget(
   resolve: MessageResolver,
 ): void {
   try {
-    const { props, expiries } = buildAgentActivityWidgetPayload(source, now, resolve);
+    const relayKeysByEnvironment = loadRelayE2eeKeysByEnvironment();
+    const { props, expiries } = buildAgentActivityWidgetPayload(
+      source,
+      now,
+      resolve,
+      relayKeysByEnvironment,
+    );
     t3Platform().setWidgetSnapshot("AgentActivity", JSON.stringify(props), expiries);
   } catch {
     // Non-fatal in test/headless environments without native widget host.

@@ -126,6 +126,7 @@ const decodeClaudeUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(Claud
 const decodeCodexUsage = Schema.decodeUnknownEffect(Schema.fromJsonString(CodexUsage));
 const GROK_USAGE_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const GrokUsageResponse = Schema.Struct({
+  subscriptionTier: Schema.optional(Schema.String),
   config: Schema.optional(
     Schema.Struct({
       creditUsagePercent: Schema.optional(Schema.Number),
@@ -422,6 +423,7 @@ const HUB_PROVIDERS = new Map<string, HubProvider>([
         const usage = yield* decodeGrokUsage(yield* call(GROK_USAGE_URL));
         return {
           ...listedIdentity(account),
+          plan: usage.subscriptionTier,
           usageLimits: grokUsageResponseToLimits(usage, checkedAt),
         };
       }),

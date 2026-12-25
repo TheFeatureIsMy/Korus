@@ -32,8 +32,12 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { Counter } from "../reactbits/Counter";
+import { PillNav } from "../reactbits/PillNav";
+import { SpotlightCard } from "../reactbits/SpotlightCard";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
@@ -110,7 +114,14 @@ function AccountName({
   readonly account: LimitAccount;
   readonly className?: string;
 }) {
-  if (account.displayName) return <span className={className}>{account.displayName}</span>;
+  if (account.displayName) {
+    return (
+      <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+        {account.email ? <AccountChip email={account.email} /> : null}
+        <span className="truncate">{account.displayName}</span>
+      </span>
+    );
+  }
   if (account.email) {
     return (
       <span className={cn("inline-flex min-w-0 items-center", className)}>
@@ -595,6 +606,73 @@ function PoolBar({
   );
 }
 
+const formatIntPercent = (value: number) => `${Math.round(value)}%`;
+
+function cleanBucketTitle(raw: string): string {
+  return raw
+    .replace(/\s*[-·]\s*(Five Hour|5-hour|5h|Weekly|Monthly)\s*(Limit)?\s*(Remaining)?$/i, "")
+    .replace(/\s*(Limit\s*Remaining|Quota)$/i, "")
+    .trim();
+}
+
+function windowKindLabel(kind: LimitPoolWindow["kind"], gt: ReturnType<typeof useGT>): string {
+  switch (kind) {
+    case "session":
+      return gt`5h window`;
+    case "weekly":
+      return gt`Weekly`;
+    case "monthly":
+      return gt`Monthly`;
+    default:
+      return gt`Quota`;
+  }
+}
+
+function QuotaRingGauge({
+  percent,
+  color,
+}: {
+  readonly percent: number;
+  readonly color: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const radius = 19;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference * (1 - clamped / 100);
+  const strokeColor =
+    clamped <= 10 ? "var(--destructive)" : clamped <= 25 ? "var(--warning)" : color;
+  return (
+    <div className="relative flex size-12 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 46 46" className="size-12 -rotate-90" aria-hidden="true">
+        <circle
+          cx="23"
+          cy="23"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3.5"
+          className="text-muted/80"
+        />
+        <circle
+          cx="23"
+          cy="23"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className="transition-[stroke-dashoffset] duration-300"
+        />
+      </svg>
+      <span className="absolute text-2xs font-semibold text-foreground tabular-nums">
+        {Math.round(clamped)}%
+      </span>
+    </div>
+  );
+}
+
 function PoolWindowCard({
   pool,
   color,
@@ -608,75 +686,110 @@ function PoolWindowCard({
   readonly label?: string | null | undefined;
   readonly description?: string | undefined;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const rawTitle = label === null ? null : (label ?? pool.label);
+  const displayTitle = rawTitle ? cleanBucketTitle(rawTitle) || rawTitle : null;
+  const kindTag = windowKindLabel(pool.kind, gt);
+
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
-        ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {pool.remainingPercent}%
-          </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
+    <SpotlightCard
+      spotlightColor={`color-mix(in srgb, ${color} 11%, transparent)`}
+      className="flex flex-col justify-between gap-4 rounded-2xl border border-border/70 bg-card/75 p-4 transition-colors hover:border-border"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            {displayTitle ? (
+              <span className="truncate text-sm font-semibold text-foreground">{displayTitle}</span>
+            ) : null}
+            <Badge variant="secondary" size="sm">
+              {kindTag}
+            </Badge>
+            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
+          </div>
+          <div className="flex flex-wrap items-baseline gap-2">
+            <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+              <Counter value={pool.remainingPercent} format={formatIntPercent} />
+            </span>
+            <span className="text-xs text-muted-foreground">
               <T context="remaining usage percentage">left</T>
             </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
-          </span>
-        </span>
-        {nextRefill && pool.columns.length > 1 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            <T context="usage limit refill">
-              <span className="font-medium text-foreground">
-                ↻ +<Var>{nextRefill.restoresPercent}</Var>%
-              </span>{" "}
-              in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
-            </T>
-          </span>
-        ) : null}
+            {nextRefill && pool.columns.length > 1 ? (
+              <span className="text-xs text-muted-foreground tabular-nums">
+                <T context="usage limit refill">
+                  <span className="font-medium text-foreground">
+                    ↻ +<Var>{nextRefill.restoresPercent}</Var>%
+                  </span>{" "}
+                  in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
+                </T>
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <QuotaRingGauge percent={pool.remainingPercent} color={color} />
       </div>
+
       <PoolBar pool={pool} color={color} now={now} />
-      {description ? (
-        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
-      ) : null}
-    </div>
+
+      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+    </SpotlightCard>
   );
 }
 
 function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
+  const gt = useGT();
   const color = barColor(pool.driver);
   const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
   const windows = displayLimitWindows(pool);
   const m = useMessages();
+  const avgRemaining =
+    windows.length > 0
+      ? Math.round(windows.reduce((sum, w) => sum + w.remainingPercent, 0) / windows.length)
+      : 100;
+
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={label}
-          indicatorBackground="var(--background)"
-          className="size-5"
-          iconClassName="size-4 text-foreground/80"
-        />
-        {label}
-      </h2>
-      {windows.map((window) => {
-        const details =
-          pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
-        return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details?.label}
-            description={details?.description}
+    <section className="flex flex-col gap-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2.5">
+        <h2 className="flex items-center gap-2.5 text-sm font-semibold text-foreground">
+          <ProviderInstanceIcon
+            driverKind={pool.driver}
+            displayName={label}
+            indicatorBackground="var(--background)"
+            className="size-5"
+            iconClassName="size-4 text-foreground/80"
           />
-        );
-      })}
+          <span>{label}</span>
+          <Badge variant="outline" size="sm">
+            {gt`${{ count: String(pool.accounts.length) }} seats`}
+          </Badge>
+        </h2>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {gt`Pool average ${{ pct: String(avgRemaining) }}%`}
+        </span>
+      </div>
+      <div
+        className={cn(
+          "grid gap-3.5",
+          windows.length > 1 ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1",
+        )}
+      >
+        {windows.map((window) => {
+          const details =
+            pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+          return (
+            <PoolWindowCard
+              key={`${window.kind}:${window.id}`}
+              pool={window}
+              color={color}
+              now={now}
+              label={details?.label}
+              description={details?.description}
+            />
+          );
+        })}
+      </div>
     </section>
   );
 }
@@ -692,12 +805,82 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
+  const [selectedDriver, setSelectedDriver] = useState<string>("all");
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
+
+  const visiblePools =
+    selectedDriver === "all" ? pools : pools.filter((pool) => pool.driver === selectedDriver);
+  const allWindows = pools.flatMap((pool) => displayLimitWindows(pool));
+  const totalAccounts = pools.reduce((sum, pool) => sum + pool.accounts.length, 0);
+  const overallRemaining =
+    allWindows.length > 0
+      ? Math.round(
+          allWindows.reduce((sum, window) => sum + window.remainingPercent, 0) / allWindows.length,
+        )
+      : null;
+  const soonestRefill = allWindows
+    .flatMap((window) => window.resets)
+    .filter((reset) => reset.at > now && reset.restoresPercent > 0)
+    .toSorted((left, right) => left.at - right.at)[0];
+
+  const driverNavItems = [
+    { value: "all", label: gt`All` },
+    ...pools.map((pool) => ({
+      value: pool.driver,
+      label: providerClients.get(pool.driver)?.label ?? String(pool.driver),
+    })),
+  ];
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-7">
+      {pools.length > 0 ? (
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border/70 pb-5">
+          <div className="space-y-1">
+            <div className="flex items-baseline gap-2.5">
+              <span className="text-4xl font-semibold tracking-tight text-foreground tabular-nums">
+                {overallRemaining !== null ? (
+                  <Counter value={overallRemaining} format={formatIntPercent} />
+                ) : (
+                  "-"
+                )}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                <T>average quota remaining</T>
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {soonestRefill ? (
+                <T>
+                  Monitoring <Var>{totalAccounts}</Var> seats across <Var>{pools.length}</Var>{" "}
+                  providers. Next refill in{" "}
+                  <strong className="font-medium text-foreground">
+                    <Var>{formatDuration(soonestRefill.at - now, m)}</Var>
+                  </strong>
+                  .
+                </T>
+              ) : (
+                <T>
+                  Monitoring <Var>{totalAccounts}</Var> seats across <Var>{pools.length}</Var>{" "}
+                  providers.
+                </T>
+              )}
+            </p>
+          </div>
+
+          {pools.length > 1 ? (
+            <PillNav
+              ariaLabel={gt`Filter limits by provider`}
+              value={pools.some((p) => p.driver === selectedDriver) ? selectedDriver : "all"}
+              onChange={setSelectedDriver}
+              items={driverNavItems}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       {pools.length === 0 &&
       notices.length === 0 &&
       externalLinks.length === 0 &&
@@ -707,7 +890,7 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
+        {visiblePools.map((pool) => (
           <Fragment key={pool.driver}>
             <PoolSection pool={pool} now={now} />
           </Fragment>
@@ -734,16 +917,25 @@ export function UsageLimitsPooled({
               <h3 className="text-sm font-medium">{account.label}</h3>
               {account.windows.map((window) => {
                 const reset = formatResetsIn(window, now, m);
+                const remaining = remainingPercent(window);
                 return (
-                  <div
-                    key={window.id}
-                    className="flex justify-between gap-3 text-sm text-muted-foreground"
-                  >
-                    <span>{window.label}</span>
-                    <span>
-                      {gt`${{ remaining: remainingPercent(window) }}% left`}
-                      {reset ? ` · ${reset}` : ""}
-                    </span>
+                  <div key={window.id} className="space-y-1">
+                    <div className="flex justify-between gap-3 text-sm text-muted-foreground">
+                      <span>{window.label}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {gt`${{ remaining }}% left`}
+                        {reset ? ` · ${reset}` : ""}
+                      </span>
+                    </div>
+                    <div
+                      aria-hidden
+                      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
+                    >
+                      <div
+                        className="h-full rounded-full bg-foreground/40"
+                        style={{ width: `${remaining}%` }}
+                      />
+                    </div>
                   </div>
                 );
               })}

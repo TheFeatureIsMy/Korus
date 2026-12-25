@@ -151,6 +151,10 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as GatewaySidecarService from "./gateway/GatewaySidecarService.ts";
+import * as QuickTunnelService from "./cloud/QuickTunnelService.ts";
+import * as SshBootstrapService from "./cloud/SshBootstrapService.ts";
+import * as PluginRegistryService from "./plugins/PluginRegistryService.ts";
+import * as RepoTriggerService from "./triggers/RepoTriggerService.ts";
 import * as MemoryService from "./memory/MemoryService.ts";
 import * as ToolConfigSyncService from "./mcp/ToolConfigSyncService.ts";
 import * as GroupTurnCoordinator from "./orchestration-v2/GroupTurnCoordinator.ts";
@@ -902,9 +906,12 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   ),
 );
 
-const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
+const layerRuntimeWithoutGateway = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerUsage),
-  Layer.provideMerge(GatewaySidecarService.layer),
+  Layer.provideMerge(QuickTunnelService.layer),
+  Layer.provideMerge(SshBootstrapService.layer),
+  Layer.provideMerge(PluginRegistryService.layer),
+  Layer.provideMerge(RepoTriggerService.layer),
   Layer.provideMerge(MemoryService.layer),
   Layer.provideMerge(
     Layer.mergeAll(
@@ -928,6 +935,12 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   // fetch interval goes in context here, before the first build captures it.
   Layer.provideMerge(VcsAutomaticFetchInterval.layer.pipe(Layer.provide(layerServerSettings))),
   Layer.provide(NetService.layer),
+);
+
+// Build the gateway after ProviderRegistry and inside that context. The reverse
+// order leaves the registry empty, so shared seats never show up in the list.
+const layerRuntimeDependencies = GatewaySidecarService.layer.pipe(
+  Layer.provideMerge(layerRuntimeWithoutGateway),
 );
 
 const layerCommandReadiness = HttpRouter.middleware(
@@ -955,6 +968,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(ServerHttp.layerApiBodyLimit),
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
+    ServerHttp.layerWeatherRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
@@ -1479,7 +1493,20 @@ const layerMakeServer = Layer.unwrap(
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),
-    }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
+    }).pipe(
+      // GatewaySidecarService is built before ProviderRegistry. Adopt the registry once both
+      // exist so signed-in seats show up in the gateway list and the local proxy.
+      Layer.provideMerge(
+        Layer.effectDiscard(
+          Effect.andThen(
+            GatewaySidecarService.GatewaySidecarService,
+            (gateway) => gateway.adoptCallerContext,
+          ),
+        ),
+      ),
+      Layer.provideMerge(layerRuntimeDependencies),
+      Layer.provide(layerLauncher),
+    );
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,

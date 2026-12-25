@@ -147,6 +147,17 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "synthesizeCloud",
+        Effect.fn("environment.voice.synthesizeCloud")(function* (args) {
+          yield* guard(args.endpoint.name);
+          return yield* cloud.synthesize(args.payload).pipe(
+            Effect.catchTags({
+              ServerSettingsError: (error) => failEnvironmentInternal("internal_error", error),
+            }),
+          );
+        }),
+      )
+      .handle(
         "status",
         Effect.fn("environment.voice.status")(function* (args) {
           yield* guard(args.endpoint.name);

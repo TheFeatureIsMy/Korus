@@ -44,9 +44,13 @@ export function splitMarkdownBlocks(text: string): string[] | null {
   const headingKeys = new Set<string>();
   const needsWholeHeading = (headingText: string | undefined) => {
     if (headingText === undefined) return false;
-    // Inline syntax and path/directive colons need the renderer before their slug is known.
-    if (/[`*_~[\]<&\\!$]|:(?!\s|$)/.test(headingText)) return true;
-    const key = githubHeadingSlug(headingText);
+    // Links, raw HTML, entities, escapes, math, and colons without space need the full renderer for slug/link resolution.
+    if (/[[\]<&\\!$]|:(?!\s|$)/.test(headingText)) return true;
+    const candidate = headingText
+      .replace(/`+/g, "")
+      .replace(/\*\*|~~/g, "")
+      .replace(/(^|\s)[*_]+|[*_]+(?=\s|$)/g, "$1");
+    const key = githubHeadingSlug(candidate);
     if (!key) return false;
     if (headingKeys.has(key)) return true;
     headingKeys.add(key);

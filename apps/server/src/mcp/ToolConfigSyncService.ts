@@ -621,6 +621,9 @@ export const make = Effect.gen(function* () {
         const removedSkillNames: Array<string> = [];
         let backupPath: string | null = null;
         let error: string | null = null;
+        let createdConfigFile = false;
+        const createdSkillDirs: Array<string> = [];
+        const overwrittenSkills: Array<{ readonly filePath: string; readonly content: string }> = [];
 
         yield* Effect.gen(function* () {
           if (input.syncMcp) {
@@ -654,6 +657,7 @@ export const make = Effect.gen(function* () {
               backupPath = candidateBackup;
             } else {
               yield* fs.makeDirectory(path.dirname(target.configPath), { recursive: true });
+              createdConfigFile = true;
             }
 
             const nextRoot = { ...root, [serversKey]: nextServers };
@@ -680,6 +684,21 @@ export const make = Effect.gen(function* () {
               if (alreadyExists && !prevManagedSkills.has(skill.name)) {
                 skippedConflicts.push(`skill:${skill.name}`);
                 continue;
+              }
+              if (alreadyExists) {
+                const prevSkillContent = yield* fs
+                  .readFileString(skillFile)
+                  .pipe(Effect.option);
+                if (prevSkillContent._tag === "Some") {
+                  overwrittenSkills.push({ filePath: skillFile, content: prevSkillContent.value });
+                }
+              } else {
+                const dirExists = yield* fs
+                  .exists(skillDir)
+                  .pipe(Effect.orElseSucceed(() => false));
+                if (!dirExists) {
+                  createdSkillDirs.push(skillDir);
+                }
               }
               yield* fs.makeDirectory(skillDir, { recursive: true });
               yield* provideFs(
@@ -711,8 +730,37 @@ export const make = Effect.gen(function* () {
           };
         }).pipe(
           Effect.catch((cause) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               error = cause instanceof Error ? cause.message : String(cause);
+              // Roll back partial MCP config and skill writes so a failed target never leaves half-synced state.
+              if (backupPath !== null) {
+                const rawBackup = yield* fs.readFileString(backupPath).pipe(Effect.option);
+                if (rawBackup._tag === "Some") {
+                  yield* provideFs(
+                    writeFileStringAtomically({
+                      filePath: target.configPath,
+                      contents: rawBackup.value,
+                    }),
+                  ).pipe(Effect.ignore);
+                }
+              } else if (createdConfigFile) {
+                yield* fs.remove(target.configPath).pipe(Effect.ignore);
+              }
+              for (const saved of overwrittenSkills) {
+                yield* provideFs(
+                  writeFileStringAtomically({
+                    filePath: saved.filePath,
+                    contents: saved.content,
+                  }),
+                ).pipe(Effect.ignore);
+              }
+              for (const dir of createdSkillDirs) {
+                yield* fs.remove(dir, { recursive: true }).pipe(Effect.ignore);
+              }
+              syncedMcpNames.length = 0;
+              removedMcpNames.length = 0;
+              syncedSkillNames.length = 0;
+              removedSkillNames.length = 0;
             }),
           ),
         );

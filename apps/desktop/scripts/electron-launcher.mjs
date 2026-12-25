@@ -13,7 +13,7 @@ const repoRoot = NodePath.resolve(desktopDir, "..", "..");
 const devBundleIdSuffix = NodePath.basename(repoRoot)
   .toLowerCase()
   .replaceAll(/[^a-z0-9]+/g, "");
-const APP_BASE_NAME = process.env.T3CODE_APP_NAME?.trim() || "XCode";
+const APP_BASE_NAME = process.env.T3CODE_APP_NAME?.trim() || "Korus";
 const APP_DISPLAY_NAME = isDevelopment ? `${APP_BASE_NAME} (Dev)` : `${APP_BASE_NAME} (Beta)`;
 const APP_BUNDLE_ID = isDevelopment
   ? `com.t3tools.t3code.dev.${devBundleIdSuffix || "local"}`
@@ -269,8 +269,8 @@ function resolveMacBundleInfoPlistStrings(executableName) {
     CFBundleExecutable: executableName,
     CFBundleIconFile: "icon.icns",
     NSScreenCaptureUsageDescription:
-      "XCode captures the active window when you use the snapshot shortcut.",
-    NSDocumentsFolderUsageDescription: "XCode reads project files you open in the desktop app.",
+      "Korus captures the active window when you use the snapshot shortcut.",
+    NSDocumentsFolderUsageDescription: "Korus reads project files you open in the desktop app.",
   };
 }
 

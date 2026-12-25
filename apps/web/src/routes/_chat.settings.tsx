@@ -7,6 +7,7 @@ import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
+import { AiSettingsTabs, isAiSettingsPathname } from "../components/settings/AiSettingsTabs";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
@@ -15,7 +16,10 @@ import {
 } from "../components/settings/SettingsScopeContext";
 import { useEnvironments } from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
-import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
+import {
+  SETTINGS_DEVICE_ONLY_PATHS,
+  SettingsScopeSentence,
+} from "../components/settings/SettingsScopeSentence";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
 import { useRenderedSettingsPathname } from "../components/settings/useRenderedSettingsPathname";
 import {
@@ -145,6 +149,8 @@ function SettingsContentLayout() {
   const contentScopeKey =
     pathname === "/settings/diagnostics" ||
     pathname === "/settings/providers" ||
+    pathname === "/settings/account-pool" ||
+    pathname === "/settings/gateway" ||
     pathname === "/settings/tools" ||
     pathname === "/settings/memory"
       ? environment?.environmentId
@@ -158,7 +164,8 @@ function SettingsContentLayout() {
         <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
             <SettingsBreadcrumb pathname={pathname} />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
+            <div className="ms-auto flex min-w-0 shrink-0 items-center gap-2">
+              <SettingsScopeSentence />
               {pathname === "/settings/general" ? (
                 <RestoreDeviceDefaultsButton
                   onRestored={() => setRestoreSignal((value) => value + 1)}
@@ -167,6 +174,7 @@ function SettingsContentLayout() {
               <AppRouteModalClose />
             </div>
           </header>
+          {isAiSettingsPathname(pathname) ? <AiSettingsTabs pathname={pathname} /> : null}
           <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
             <SettingsScopeBoundary pathname={pathname}>
               <Outlet />
@@ -188,6 +196,8 @@ function SettingsRouteLayout() {
       search={rawSearch}
       singleEnvironment={
         pathname === "/settings/providers" ||
+        pathname === "/settings/account-pool" ||
+        pathname === "/settings/gateway" ||
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools" ||
         pathname === "/settings/memory"

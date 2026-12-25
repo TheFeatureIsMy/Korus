@@ -355,7 +355,18 @@ const carrySavedAntigravityAccount = (
   }
   const status =
     nextProvider.installed && nextProvider.status === "warning" ? "ready" : nextProvider.status;
-  return { auth: previousProvider.auth, status };
+  return {
+    auth: {
+      ...previousProvider.auth,
+      ...(nextProvider.auth.type !== undefined ? { type: nextProvider.auth.type } : {}),
+      ...(nextProvider.auth.label !== undefined ? { label: nextProvider.auth.label } : {}),
+      ...(nextProvider.auth.email !== undefined ? { email: nextProvider.auth.email } : {}),
+      ...(nextProvider.auth.workspaceId !== undefined
+        ? { workspaceId: nextProvider.auth.workspaceId }
+        : {}),
+    },
+    status,
+  };
 };
 
 /** One failed check after a ready one is often transient, so its retained catalog stays offered. */

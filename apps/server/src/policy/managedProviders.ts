@@ -18,6 +18,8 @@ import {
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
 import { fxClient } from "@t3tools/provider-fx/client";
+import { grokClient } from "@t3tools/provider-grok/client";
+import { kimiClient } from "@t3tools/provider-kimi/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
@@ -47,6 +49,8 @@ const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
   fxClient,
   kiroClient,
   qoderClient,
+  kimiClient,
+  grokClient,
   museClient,
   openCodeClient,
   piClient,
@@ -87,7 +91,7 @@ type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];
 /**
  * Fields that decide what a provider starts and reads on startup; a driver has those its schema
  * has. Under a ceiling they are the administrator's: a wrapper binary, a skip-permissions flag, or
- * a config directory with allow rules each outrank T3 Code's mode, and no flag filter stops a wrapper.
+ * a config directory with allow rules each outrank Korus's mode, and no flag filter stops a wrapper.
  */
 const LAUNCH_CONFIG_FIELDS = [
   "binaryPath",

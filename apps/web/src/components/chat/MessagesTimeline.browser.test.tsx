@@ -376,6 +376,114 @@ describe("MessagesTimeline work rows", () => {
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
   });
 
+  it("collapses live work rows cleanly and keeps repeated toggles clear of the composer", async () => {
+    const runId = RunId.make("live-toggle-run");
+    const props = {
+      ...baseProps(),
+      isWorking: true,
+      runningRunId: runId,
+      latestRun: {
+        runId,
+        status: "running" as const,
+        startedAt: CREATED_AT,
+        completedAt: null,
+        turnEnded: false,
+      },
+      contentInsetEndAdjustment: 128,
+      activeTurnStartedAt: CREATED_AT,
+    };
+    const entries: Entry[] = [
+      ...Array.from({ length: 10 }, (_, index) => [
+        message(`Earlier prompt ${index}`, {}, `ctx-u-${index}`),
+        message(`Earlier answer ${index}`, { role: "assistant" }, `ctx-a-${index}`),
+      ]).flat(),
+      message("Check live stock data", {}, "live-u"),
+      work("live-thought", {
+        runId,
+        tone: "thinking",
+        itemType: "reasoning",
+        label: "Thinking",
+        detail: "Querying current market data across exchanges reveals conflicting metrics.",
+        toolLifecycleStatus: "completed",
+      }),
+      work("live-search-1", {
+        runId,
+        tone: "tool",
+        itemType: "web_search",
+        label: 'Searched "CATL" stock price',
+        detail: 'Searched "CATL" stock price',
+        toolLifecycleStatus: "completed",
+      }),
+      work("live-search-2", {
+        runId,
+        tone: "tool",
+        itemType: "web_search",
+        label: 'Searched "300750" earnings',
+        detail: 'Searched "300750" earnings',
+        toolLifecycleStatus: "inProgress",
+      }),
+    ];
+    await using screen = await renderElement(
+      <div
+        data-chat-canvas="true"
+        className="relative flex h-[600px] w-[820px] flex-col overflow-hidden"
+      >
+        <div className="min-h-0 flex-1">
+          <MessagesTimeline {...props} timelineEntries={entries} />
+        </div>
+        <div
+          data-chat-composer-stack="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[120px]"
+        />
+      </div>,
+    );
+
+    const toggleButton = screen.getByRole("button", { name: /Show thinking details|Hide thinking details/i });
+    const composer = screen.container.querySelector<HTMLElement>('[data-chat-composer-stack="true"]')!;
+    const cockpit = () =>
+      screen.container.querySelector<HTMLElement>('[data-slot="live-thought-cockpit"]')!;
+
+    await expect.element(toggleButton).toHaveAttribute("aria-expanded", "false");
+    await vi.waitFor(() => {
+      expect(screen.container.querySelector(".titanium-accordion-open")).toBeNull();
+      expect(cockpit().getBoundingClientRect().bottom).toBeLessThan(
+        composer.getBoundingClientRect().top,
+      );
+    });
+
+    await toggleButton.click();
+    await expect.element(toggleButton).toHaveAttribute("aria-expanded", "true");
+    await vi.waitFor(() => {
+      const region = screen.container.querySelector<HTMLElement>('[role="region"][aria-label="Tool calls"]');
+      expect(region).not.toBeNull();
+      expect(region!.getBoundingClientRect().bottom).toBeLessThan(
+        composer.getBoundingClientRect().top,
+      );
+    });
+
+    await toggleButton.click();
+    await expect.element(toggleButton).toHaveAttribute("aria-expanded", "false");
+    await vi.waitFor(() => {
+      expect(
+        screen.container.querySelector('[role="region"][aria-label="Tool calls"]'),
+      ).toBeNull();
+      expect(screen.container.querySelector(".titanium-accordion-open")).toBeNull();
+      expect(cockpit().getBoundingClientRect().bottom).toBeLessThan(
+        composer.getBoundingClientRect().top,
+      );
+    });
+
+    await toggleButton.click();
+    await expect.element(toggleButton).toHaveAttribute("aria-expanded", "true");
+    await vi.waitFor(() => {
+      const region = screen.container.querySelector<HTMLElement>('[role="region"][aria-label="Tool calls"]');
+      expect(region).not.toBeNull();
+      expect(region!.getBoundingClientRect().bottom).toBeLessThan(
+        composer.getBoundingClientRect().top,
+      );
+    });
+  });
+
   it.each(["delegated", "legacy", "missing"] as const)(
     "uses the reported task for %s completion notifications",
     async (source) => {

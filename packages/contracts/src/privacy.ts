@@ -15,8 +15,14 @@ export const PrivacySetRelayE2eeInput = Schema.Struct({
 });
 export type PrivacySetRelayE2eeInput = typeof PrivacySetRelayE2eeInput.Type;
 
+export const PrivacyContextPath = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^(?!.*\.\.)[a-zA-Z0-9][a-zA-Z0-9/_-]*$/),
+);
+export type PrivacyContextPath = typeof PrivacyContextPath.Type;
+
 export const PrivacySealInput = Schema.Struct({
-  contextPath: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  contextPath: PrivacyContextPath,
   plaintext: Schema.String.check(Schema.isMaxLength(256_000)),
   aad: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
 });
@@ -29,7 +35,7 @@ export const PrivacySealResult = Schema.Struct({
 export type PrivacySealResult = typeof PrivacySealResult.Type;
 
 export const PrivacyOpenInput = Schema.Struct({
-  contextPath: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  contextPath: PrivacyContextPath,
   envelope: TrimmedNonEmptyString.check(Schema.isMaxLength(512_000)),
   aad: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
 });

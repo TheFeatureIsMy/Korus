@@ -40,9 +40,9 @@ import {
   workEntriesViewedImages,
   type ToolGroupSummaryKind,
   type ViewedImage,
-  liveThoughtLine,
   workEntryHiddenByToolCallVisibility,
 } from "@t3tools/client-runtime/work-log/presentation";
+import { extractLatestThoughtLine } from "./thoughtCockpit.logic";
 import {
   deriveRevertTurnCountByUserMessageId,
   isStreamingMessageTextUpdate,
@@ -66,6 +66,7 @@ import {
   type OrchestrationV2ProjectedTurnItem,
   type RunAttemptId,
   type RuntimeRequestId,
+  type ServerProvider,
   RunId,
   type ThreadId,
   type TurnItemId,
@@ -87,6 +88,23 @@ import {
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivityCopy";
 import { isHostPath } from "@t3tools/shared/path";
+
+export function assistantMessageProvider<
+  T extends { readonly instanceId: ServerProvider["instanceId"] },
+>(input: {
+  readonly providers: ReadonlyArray<ServerProvider> | null | undefined;
+  readonly runs: ReadonlyArray<HandoffTimelineRun>;
+  readonly runId: RunId | null | undefined;
+  readonly activeProvider: T | null;
+}): ServerProvider | T | null {
+  const providerInstanceId = input.runId
+    ? input.runs.find((run) => run.id === input.runId)?.providerInstanceId
+    : undefined;
+  return (
+    input.providers?.find((provider) => provider.instanceId === providerInstanceId) ??
+    input.activeProvider
+  );
+}
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -656,7 +674,7 @@ type MessagesTimelineRowContent =
       label: string;
       tokenCounts: ReturnType<typeof contextCompactionTokenCounts>;
       active: boolean;
-      /** Replaces "Context compacted" when T3 Code compacted without being asked. */
+      /** Replaces "Context compacted" when Korus compacted without being asked. */
       title?: string;
       /** The compaction finished, so `title` names it. */
       compacted?: true;
@@ -1641,7 +1659,7 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
         : entry.kind === "work" && entry.entry.itemType === "reasoning"
           ? (entry.entry.detail ?? "")
           : "";
-    const line = liveThoughtLine(text);
+    const line = extractLatestThoughtLine(text);
     if (line !== "") return line;
   }
   return null;

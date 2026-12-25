@@ -34,7 +34,41 @@ import {
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
+  assistantMessageProvider,
 } from "./MessagesTimeline.logic";
+
+describe("assistantMessageProvider", () => {
+  it("keeps the provider that produced the historical run after the active provider changes", () => {
+    const antigravity = {
+      instanceId: ProviderInstanceId.make("antigravity_2"),
+      driver: ProviderDriverKind.make("antigravity"),
+      displayName: "Antigravity 2",
+    } as const;
+    const grok = {
+      instanceId: ProviderInstanceId.make("grok"),
+      driver: ProviderDriverKind.make("grok"),
+      displayName: "Grok CLI (xAI)",
+    } as const;
+    const runId = RunId.make("run-antigravity");
+    const providers = [antigravity, grok].map((provider) => provider as never);
+
+    expect(
+      assistantMessageProvider({
+        providers,
+        runs: [
+          {
+            id: runId,
+            ordinal: 1,
+            providerInstanceId: antigravity.instanceId,
+            modelSelection: { instanceId: antigravity.instanceId, model: "claude-sonnet-5-5" },
+          },
+        ],
+        runId,
+        activeProvider: grok,
+      }),
+    ).toBe(antigravity);
+  });
+});
 
 describe("deriveMessagesTimelineRows", () => {
   it.each(["waiting"] as const)(

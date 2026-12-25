@@ -1389,9 +1389,11 @@ export function makeModelDisabledReason(
     "nextModelSelection"
   > | null,
   resolve: MessageResolver = m,
+  allowInstanceSwitch?: (instanceId: ProviderInstanceId) => boolean,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
     if (!context) return null;
+    if (allowInstanceSwitch?.(instanceId)) return null;
     const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },
       resolve,

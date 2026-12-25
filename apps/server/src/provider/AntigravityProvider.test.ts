@@ -31,6 +31,10 @@ import {
   buildAntigravityModelsFromSession,
   makeAntigravityProvider,
 } from "./AntigravityProvider.ts";
+import type {
+  AntigravityAccountIdentity,
+  AntigravityDesktopAccount,
+} from "./antigravityUsageLimits.ts";
 import { mergeProviderSnapshot } from "./ProviderRegistry.ts";
 
 const decodeSettings = Schema.decodeSync(AntigravitySettings);
@@ -139,9 +143,14 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     readonly enabled?: boolean;
     readonly safe?: boolean;
     readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
+    readonly probeAccount?: Effect.Effect<AntigravityAccountIdentity | null>;
+    readonly probeDesktop?: Effect.Effect<AntigravityDesktopAccount | null>;
     readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
+    readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands" | "models">;
   } = {},
 ) {
+  const accountCalls = yield* Ref.make(0);
+  const desktopCalls = yield* Ref.make(0);
   const savedRuntimeModes = yield* Ref.make<ReadonlyArray<ReadonlyArray<RuntimeMode>>>([]);
   const initialProbe = yield* Deferred.make<EffectAcpSchema.InitializeResponse, ProbeError>();
   const probeCalls = yield* Ref.make(0);
@@ -156,9 +165,24 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
       stampIdentity: (snapshot) => Effect.succeed({ ...snapshot, instanceId, driver }),
       ...(options.auth ? { auth: options.auth } : {}),
       ...(options.probeUsage ? { probeUsage: options.probeUsage } : {}),
+      ...(options.probeAccount
+        ? {
+            probeAccount: Ref.update(accountCalls, (count) => count + 1).pipe(
+              Effect.andThen(options.probeAccount),
+            ),
+          }
+        : {}),
+      ...(options.probeDesktop
+        ? {
+            probeDesktop: Ref.update(desktopCalls, (count) => count + 1).pipe(
+              Effect.andThen(options.probeDesktop),
+            ),
+          }
+        : {}),
       ...(options.rememberedRuntimeModes
         ? { rememberedRuntimeModes: options.rememberedRuntimeModes }
         : {}),
+      ...(options.rememberedMetadata ? { rememberedMetadata: options.rememberedMetadata } : {}),
       rememberRuntimeModes: (modes) => Ref.update(savedRuntimeModes, (saved) => [...saved, modes]),
       probe: Ref.update(probeCalls, (count) => count + 1).pipe(
         Effect.andThen(Ref.get(probe)),
@@ -195,6 +219,8 @@ const makeHarness = Effect.fn("makeAntigravityProviderHarness")(function* (
     initialize,
     nextPublish,
     savedRuntimeModes,
+    accountCalls,
+    desktopCalls,
   };
 });
 
@@ -268,6 +294,35 @@ describe("Antigravity model catalog", () => {
 });
 
 it.layer(layerTest)("Antigravity provider snapshots", (it) => {
+  it.effect("restores remembered models before opening an ACP session", () =>
+    Effect.gen(function* () {
+      const models = buildAntigravityModelsFromSession(sessionSetupResult);
+      const harness = yield* makeHarness({
+        rememberedMetadata: { version: "1.5.32", slashCommands: expectedCommands, models },
+      });
+      expect((yield* harness.provider.snapshot.getSnapshot).models).toEqual(models);
+    }),
+  );
+
+  it.effect("clears the unchecked warning after the account probe succeeds", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeHarness({
+        probeAccount: Effect.succeed({
+          email: "user@example.com",
+          label: "Google AI Pro",
+          authenticated: true,
+        }),
+      });
+      const accountPublished = yield* harness.nextPublish(
+        (snapshot) => snapshot.auth.email === "user@example.com",
+      );
+      yield* harness.initialize;
+      const snapshot = yield* accountPublished;
+      expect(snapshot).toMatchObject({ status: "ready", installed: true });
+      expect(snapshot.message).toBeUndefined();
+    }),
+  );
+
   it.effect("does not probe or run helper safety checks while disabled", () =>
     Effect.gen(function* () {
       const harness = yield* makeHarness({ enabled: false });
@@ -664,6 +719,50 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       expect(snapshot.models).toEqual(buildAntigravityModelsFromSession(sessionSetupResult));
       expect(snapshot.slashCommands).toEqual(expectedCommands);
       expect(snapshot.workspaceSnapshots?.[0]?.cwd).toBe("/workspace");
+    }),
+  );
+
+  it.effect("applies the desktop plan once without retriggering health checks", () =>
+    Effect.gen(function* () {
+      const desktopQuota = {
+        checkedAt: "2026-10-09T12:00:00.000Z",
+        windows: [{ id: "gemini-5h", kind: "session", label: "Gemini · 5-hour", usedPercent: 25 }],
+      } as const satisfies ServerProviderUsageLimits;
+      const harness = yield* makeHarness({
+        probeUsage: Effect.succeed({
+          checkedAt: "2026-10-09T12:01:00.000Z",
+          windows: [],
+          unavailable: { reason: "unsupported" },
+        }),
+        probeAccount: Effect.succeed({
+          email: "user@example.com",
+          label: "Google account",
+          authenticated: true,
+        }),
+        probeDesktop: Effect.succeed({
+          email: "user@example.com",
+          plan: "Google AI Pro",
+          quota: desktopQuota,
+        }),
+      });
+      yield* harness.initialize;
+      const planPublished = yield* harness.nextPublish(
+        (snapshot) => snapshot.auth.label === "Google AI Pro" && snapshot.usageLimits !== undefined,
+      );
+      yield* harness.provider.onSessionStarted(started);
+      const snapshot = yield* planPublished;
+      expect(snapshot.auth).toMatchObject({
+        email: "user@example.com",
+        label: "Google AI Pro",
+      });
+      expect(snapshot.usageLimits).toEqual(desktopQuota);
+      const accountCallsAfterPlan = yield* Ref.get(harness.accountCalls);
+      const desktopCallsAfterPlan = yield* Ref.get(harness.desktopCalls);
+
+      yield* harness.provider.snapshot.refresh;
+      expect(yield* Ref.get(harness.accountCalls)).toBe(accountCallsAfterPlan);
+      expect(yield* Ref.get(harness.desktopCalls)).toBe(desktopCallsAfterPlan);
+      expect((yield* harness.provider.snapshot.getSnapshot).usageLimits).toEqual(desktopQuota);
     }),
   );
 

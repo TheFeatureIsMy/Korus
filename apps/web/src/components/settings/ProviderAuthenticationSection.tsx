@@ -307,7 +307,12 @@ export function ProviderAuthenticationSection({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={disabled || !provider.enabled || !provider.installed || !auth}
+                disabled={
+                  disabled ||
+                  !provider.enabled ||
+                  (!provider.installed && provider.driver !== "grok") ||
+                  !auth
+                }
                 onClick={() =>
                   void run(() =>
                     start({

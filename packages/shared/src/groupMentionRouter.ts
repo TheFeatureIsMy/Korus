@@ -3,6 +3,7 @@ export interface GroupMentionTarget {
 }
 
 const MENTION_REGEX = /(?:^|[\s(])@([a-z0-9][a-z0-9_-]*)/gi;
+const MAX_MENTION_TARGETS = 12;
 
 /**
  * Extracts explicit `@handle` mentions from a group message and resolves which participant handles
@@ -35,12 +36,14 @@ export function resolveGroupMentionTargets(input: {
   let match: RegExpExecArray | null;
   MENTION_REGEX.lastIndex = 0;
   while ((match = MENTION_REGEX.exec(input.text)) !== null) {
+    if (resolved.length >= MAX_MENTION_TARGETS) break;
     const token = (match[1] ?? "").toLowerCase();
     if (!token) continue;
     if (token === "all" || token === "everyone") {
+      // Only users can broadcast to @all so peer replies cannot trigger exponential fan-out.
+      if (input.senderKind !== "user") continue;
       for (const participant of input.participants) {
-        const lower = participant.handle.toLowerCase();
-        if (input.senderKind === "agent" && lower === senderLower) continue;
+        if (resolved.length >= MAX_MENTION_TARGETS) break;
         if (!seen.has(participant.handle)) {
           seen.add(participant.handle);
           resolved.push(participant.handle);

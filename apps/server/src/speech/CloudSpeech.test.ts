@@ -164,3 +164,67 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
     expect(wav.readInt16LE(46)).toBe(16384);
   }),
 );
+
+it.effect("synthesizes OpenAI speech and maps missing or rejected keys", () =>
+  Effect.gen(function* () {
+    const upstream = vi.fn<typeof fetch>();
+    const service = yield* CloudSpeech.CloudSpeech.pipe(
+      Effect.provide(
+        CloudSpeech.layer.pipe(
+          Layer.provide(FetchHttpClient.layer),
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
+          Layer.provide(
+            Layer.mock(SecretResolver.SecretResolver)({
+              read: () => Effect.succeed([]),
+              label: () => Effect.succeed("Work"),
+              invalidate: () => Effect.void,
+            }),
+          ),
+        ),
+      ),
+    );
+    const runSynth = () =>
+      service
+        .synthesize({ text: "Build succeeded.", voice: "nova", speed: 1.15 })
+        .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream));
+
+    expect(yield* Effect.flip(runSynth())).toMatchObject({
+      provider: "openai",
+      reason: "missing-key",
+    });
+
+    yield* service.setKey("openai", Redacted.make("sk-tts-test"));
+    upstream.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    expect(yield* Effect.flip(runSynth())).toMatchObject({
+      provider: "openai",
+      reason: "rejected-key",
+    });
+
+    upstream.mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { "content-type": "audio/mpeg" },
+      }),
+    );
+    const synthesized = yield* runSynth();
+    expect(synthesized).toEqual({
+      audioBase64: Buffer.from([1, 2, 3, 4]).toString("base64"),
+      mimeType: "audio/mpeg",
+    });
+    const [[url, init]] = upstream.mock.calls.slice(-1) as [[URL, RequestInit]];
+    expect(String(url)).toBe("https://api.openai.com/v1/audio/speech");
+    const headers = new Headers(init.headers);
+    expect(headers.get("authorization")).toBe("Bearer sk-tts-test");
+    const sent = JSON.parse(yield* Effect.promise(() => new Response(init.body).text())) as Record<
+      string,
+      unknown
+    >;
+    expect(sent).toMatchObject({
+      model: "gpt-4o-mini-tts",
+      voice: "nova",
+      input: "Build succeeded.",
+      speed: 1.15,
+      response_format: "mp3",
+    });
+  }),
+);

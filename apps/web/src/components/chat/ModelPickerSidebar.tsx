@@ -1,6 +1,17 @@
 import { Toolbar } from "@base-ui/react/toolbar";
-import { type ProviderInstanceId } from "@t3tools/contracts";
-import { memo, type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from "react";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
+import {
+  memo,
+  type Dispatch,
+  type SetStateAction,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { msg, T, useMessages } from "gt-react";
 import { StarIcon } from "lucide-react";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -58,18 +69,26 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
   messageResolver: MessageResolver;
   onSelectInstance: (instanceId: ProviderInstanceId | "favorites") => void;
   setHoveredInstanceId: Dispatch<SetStateAction<ProviderInstanceId | null>>;
+  groupSize?: number;
+  groupEntries?: ReadonlyArray<ProviderInstanceEntry>;
 }) {
   const isUnavailable = !isProviderInstancePickerReady(props.entry);
   const isContextDisabled = props.disabledInstanceIds?.has(props.entry.instanceId) ?? false;
   const unavailableSelectionIsReachable =
-    props.selectableUnavailableInstanceIds?.has(props.entry.instanceId) ?? false;
+    (props.groupEntries ?? [props.entry]).some(
+      (entry) => props.selectableUnavailableInstanceIds?.has(entry.instanceId) ?? false,
+    );
   const isDisabled = (isUnavailable && !unavailableSelectionIsReachable) || isContextDisabled;
-  const showInstanceBadge = shouldShowInstanceBadge(props.entry, props.instanceEntries);
+  const groupSize = props.groupSize ?? 1;
+  const showInstanceBadge =
+    groupSize <= 1 && shouldShowInstanceBadge(props.entry, props.instanceEntries);
   const tooltip = isUnavailable
     ? describeUnavailableInstance(props.entry, props.messageResolver)
     : isContextDisabled
       ? (props.getDisabledInstanceTooltip?.(props.entry) ?? props.entry.displayName)
-      : props.entry.displayName;
+      : groupSize > 1
+        ? `${PROVIDER_DISPLAY_NAMES[props.entry.driverKind] ?? props.entry.displayName} · ${groupSize} accounts`
+        : props.entry.displayName;
 
   const button = (
     <Toolbar.Button
@@ -115,13 +134,26 @@ const ModelPickerSidebarItem = memo(function ModelPickerSidebarItem(props: {
         }
         {...(props.entry.accentColor ? { badgeClassName: "h-3 min-w-3 px-0.5 text-5xs" } : {})}
       />
+      {groupSize > 1 ? (
+        <span
+          className="pointer-events-none absolute right-0 bottom-0 z-20 flex h-3 min-w-3 items-center justify-center rounded-full border bg-card px-0.5 text-5xs font-semibold leading-none text-muted-foreground shadow-sm"
+          style={{ borderColor: "var(--background)" }}
+          aria-hidden
+        >
+          {groupSize}
+        </span>
+      ) : null}
     </Toolbar.Button>
   );
 
   const trigger = isDisabled ? <span className="relative block w-full">{button}</span> : button;
 
   return (
-    <div className="relative w-full" data-model-picker-provider={props.entry.instanceId}>
+    <div
+      className="relative w-full"
+      data-model-picker-provider={props.entry.instanceId}
+      data-model-picker-driver={props.entry.driverKind}
+    >
       <Tooltip>
         <TooltipTrigger render={trigger} />
         <TooltipPopup
@@ -151,6 +183,33 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
   const [hoveredInstanceId, setHoveredInstanceId] = useState<ProviderInstanceId | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement>(null);
   const [selectedIndicatorTop, setSelectedIndicatorTop] = useState<number | null>(null);
+  const groups = (() => {
+    const byDriver = new Map<ProviderDriverKind, ProviderInstanceEntry[]>();
+    for (const entry of props.instanceEntries) {
+      const group = byDriver.get(entry.driverKind);
+      if (group) group.push(entry);
+      else byDriver.set(entry.driverKind, [entry]);
+    }
+    return [...byDriver.entries()].map(([driver, entries]) => {
+      const selected = entries.find((entry) => entry.instanceId === props.selectedInstanceId);
+      const ready = entries.filter(isProviderInstancePickerReady);
+      const representative =
+        selected && isProviderInstancePickerReady(selected)
+          ? selected
+          : (ready[0] ?? entries[0]!);
+      return {
+        driver,
+        entries,
+        representative,
+        selected: selected !== undefined,
+      };
+    });
+  })();
+  const selectedDriverKind =
+    props.selectedInstanceId === "favorites"
+      ? null
+      : (props.instanceEntries.find((entry) => entry.instanceId === props.selectedInstanceId)
+          ?.driverKind ?? null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the selected provider item's DOM offset to position the selection indicator
   useLayoutEffect(() => {
     const content = sidebarContentRef.current;
@@ -159,7 +218,11 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     }
     const selectedItem = Array.from(
       content.querySelectorAll<HTMLElement>("[data-model-picker-provider]"),
-    ).find((item) => item.dataset.modelPickerProvider === props.selectedInstanceId);
+    ).find(
+      (item) =>
+        item.dataset.modelPickerProvider === props.selectedInstanceId ||
+        (selectedDriverKind !== null && item.dataset.modelPickerDriver === selectedDriverKind),
+    );
     if (!selectedItem) {
       setSelectedIndicatorTop(null);
       return;
@@ -169,6 +232,7 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
     // Adding, removing or reordering providers moves the selected item, so the indicator re-measures.
     props.instanceEntries,
     props.selectedInstanceId,
+    selectedDriverKind,
     showFavorites,
   ]);
 
@@ -228,19 +292,21 @@ export const ModelPickerSidebar = memo(function ModelPickerSidebar(props: {
             </>
           ) : null}
 
-          {props.instanceEntries.map((entry) => (
+          {groups.map((group) => (
             <ModelPickerSidebarItem
-              key={entry.instanceId}
-              entry={entry}
+              key={group.driver}
+              entry={group.representative}
               instanceEntries={props.instanceEntries}
-              selected={props.selectedInstanceId === entry.instanceId}
-              hovered={hoveredInstanceId === entry.instanceId}
+              selected={group.selected}
+              hovered={hoveredInstanceId === group.representative.instanceId}
               disabledInstanceIds={props.disabledInstanceIds}
               selectableUnavailableInstanceIds={props.selectableUnavailableInstanceIds}
               getDisabledInstanceTooltip={props.getDisabledInstanceTooltip}
               messageResolver={m}
               onSelectInstance={props.onSelectInstance}
               setHoveredInstanceId={setHoveredInstanceId}
+              groupSize={group.entries.length}
+              groupEntries={group.entries}
             />
           ))}
         </div>

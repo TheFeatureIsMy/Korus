@@ -103,6 +103,19 @@ it("does not expose arbitrary cause messages and preserves explicit messages", (
   }
 });
 
+it("classifies usage-limit start failures so recovery can snooze or fail over", () => {
+  for (const cause of [
+    { message: "RESOURCE_EXHAUSTED: quota exceeded" },
+    { errorMessage: "Usage limit reached. Try again later." },
+    { code: 429, message: "Too many requests" },
+    new Error("quota exceeded", { cause: { message: "usage limit" } }),
+  ]) {
+    const failure = makeProviderFailure({ cause });
+    assert.equal(failure.class, "usage_limit");
+    assert.equal(failure.message, "Usage limit reached.");
+  }
+});
+
 it("preserves actionable T3 errors wrapped by turn startup", () => {
   for (const error of [
     new ContextHandoffBudgetError(),

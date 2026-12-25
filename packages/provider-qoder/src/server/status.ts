@@ -69,8 +69,11 @@ export function resolveQoderAuth(input: {
     ) {
       return { status: "unauthenticated" };
     }
-    if (combined.includes("logged in") || combined.includes("authenticated")) {
-      return { status: "authenticated", label: "Qoder account" };
+    const emailMatch = input.statusCommand.stdout.match(/^\s*email:\s*(\S+)/im);
+    const hasIdentityLine =
+      emailMatch !== null || /^\s*username:\s*\S+/im.test(input.statusCommand.stdout);
+    if (combined.includes("logged in") || combined.includes("authenticated") || hasIdentityLine) {
+      return { status: "authenticated", label: emailMatch?.[1] ?? "Qoder account" };
     }
   }
   if (input.hasLocalSessionFile) {
@@ -83,8 +86,10 @@ const hasLocalQoderAuthFile = Effect.fn("Qoder.hasLocalAuthFile")(function* (hom
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const candidates = [
+    path.join(home, ".qoder", "qoder-cli-credentials.json"),
     path.join(home, ".qoder", "auth.json"),
     path.join(home, ".qoder", "credentials.json"),
+    path.join(home, ".qoder", "credentials", "auth.json"),
     path.join(home, ".qoder", "config.json"),
   ];
   for (const candidate of candidates) {
@@ -113,8 +118,8 @@ export const checkQoderProviderStatus = Effect.fn("Qoder.checkStatus")(function*
     null,
   );
   const presentation = {
-    displayName: "Qoder",
-    badgeLabel: "ACP",
+    displayName: "Qoder (Local CLI)",
+    badgeLabel: "Local ACP",
     showInteractionModeToggle: false,
     reportsContextWindow: false,
     supportedRuntimeModes: ["approval-required", "auto-accept-edits", "full-access"] as const,

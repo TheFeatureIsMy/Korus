@@ -77,7 +77,10 @@ export const GroupThreadCreateInput = Schema.Struct({
   title: TrimmedNonEmptyString,
   projectId: ProjectId,
   cwd: TrimmedNonEmptyString,
-  participants: Schema.Array(GroupParticipantDraft).check(Schema.isMinLength(1)),
+  participants: Schema.Array(GroupParticipantDraft).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(12),
+  ),
   maxAutoTurns: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8 }))),
   allowPeerMentions: Schema.optional(Schema.Boolean),
 });
@@ -110,6 +113,12 @@ export const GroupThreadSubscribeEvent = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("updated"),
     group: GroupThread,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("messageAdded"),
+    groupId: GroupId,
+    message: GroupMessage,
+    updatedAt: IsoDateTime,
   }),
   Schema.Struct({
     type: Schema.Literal("deleted"),

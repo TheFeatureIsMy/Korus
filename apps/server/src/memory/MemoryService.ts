@@ -22,6 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -123,31 +124,76 @@ function parseMarkdownEntry(raw: string): MemoryEntry | null {
   };
 }
 
-function tokenize(text: string): ReadonlyArray<string> {
-  return text
-    .toLowerCase()
-    .split(/[^a-z0-9\u4e00-\u9fff_-]+/u)
-    .map((token) => token.trim())
-    .filter((token) => token.length > 0);
+interface IndexedMemoryEntry {
+  readonly entry: MemoryEntry;
+  readonly titleLower: string;
+  readonly tagsLower: ReadonlyArray<string>;
+  readonly contentLower: string;
 }
 
-function buildSnippet(content: string, query: string): string {
+const DEFAULT_LIST_LIMIT = 200;
+const BINARY_CACHE_TTL_MS = 60_000;
+
+function indexEntry(entry: MemoryEntry): IndexedMemoryEntry {
+  return {
+    entry,
+    titleLower: entry.title.toLowerCase(),
+    tagsLower: entry.tags.map((t) => t.toLowerCase()),
+    contentLower: entry.content.toLowerCase(),
+  };
+}
+
+function tokenize(text: string): ReadonlyArray<string> {
+  const tokens: Array<string> = [];
+  const seen = new Set<string>();
+  const addToken = (token: string) => {
+    if (token.length > 0 && !seen.has(token)) {
+      seen.add(token);
+      tokens.push(token);
+    }
+  };
+  const segments = text.toLowerCase().match(/[a-z0-9_-]+|[\u4e00-\u9fff]+/gu) ?? [];
+  for (const segment of segments) {
+    if (/^[\u4e00-\u9fff]+$/u.test(segment)) {
+      if (segment.length === 1) {
+        addToken(segment);
+      } else {
+        for (let i = 0; i < segment.length - 1; i += 1) {
+          addToken(segment.slice(i, i + 2));
+        }
+      }
+    } else {
+      addToken(segment);
+    }
+  }
+  return tokens;
+}
+
+function buildSnippet(content: string, query: string, tokens: ReadonlyArray<string>): string {
   const normalized = content.replace(/\s+/g, " ").trim();
   if (normalized.length <= 180) return normalized;
   const lower = normalized.toLowerCase();
   const qLower = query.trim().toLowerCase();
-  const idx = qLower.length > 0 ? lower.indexOf(qLower) : -1;
+  let idx = qLower.length > 0 ? lower.indexOf(qLower) : -1;
+  if (idx < 0) {
+    for (const token of tokens) {
+      idx = lower.indexOf(token);
+      if (idx >= 0) break;
+    }
+  }
   if (idx < 0) return `${normalized.slice(0, 180)}…`;
   const start = Math.max(0, idx - 60);
   const end = Math.min(normalized.length, idx + 120);
   return `${start > 0 ? "…" : ""}${normalized.slice(start, end)}${end < normalized.length ? "…" : ""}`;
 }
 
-function scoreEntry(entry: MemoryEntry, query: string, tokens: ReadonlyArray<string>): number {
+function scoreEntry(
+  indexed: IndexedMemoryEntry,
+  query: string,
+  tokens: ReadonlyArray<string>,
+): number {
   if (tokens.length === 0) return 1;
-  const titleLower = entry.title.toLowerCase();
-  const tagsLower = entry.tags.map((t) => t.toLowerCase());
-  const contentLower = entry.content.toLowerCase();
+  const { titleLower, tagsLower, contentLower } = indexed;
   const qLower = query.trim().toLowerCase();
 
   let score = 0;
@@ -196,7 +242,11 @@ export const make = Effect.gen(function* () {
     Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""),
   );
 
-  const resolveCodebaseMemoryBinary = Effect.gen(function* () {
+  const binaryCacheRef = yield* Ref.make<
+    Option.Option<{ readonly path: string | null; readonly expiresAtMs: number }>
+  >(Option.none());
+
+  const resolveCodebaseMemoryBinaryUncached = Effect.gen(function* () {
     const binName = codebaseMemoryBinaryName(platform);
     const candidates: string[] = [];
     if (env.T3CODE_CODEBASE_MEMORY_BIN?.trim()) {
@@ -227,6 +277,17 @@ export const make = Effect.gen(function* () {
     return null;
   });
 
+  const resolveCodebaseMemoryBinary = Effect.gen(function* () {
+    const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+    const cached = yield* Ref.get(binaryCacheRef);
+    if (Option.isSome(cached) && cached.value.expiresAtMs > nowMs) {
+      return cached.value.path;
+    }
+    const resolved = yield* resolveCodebaseMemoryBinaryUncached;
+    yield* Ref.set(binaryCacheRef, Option.some({ path: resolved, expiresAtMs: nowMs + BINARY_CACHE_TTL_MS }));
+    return resolved;
+  });
+
   const loadAllEntries = Effect.gen(function* () {
     yield* fs
       .makeDirectory(memoryDir, { recursive: true })
@@ -242,24 +303,24 @@ export const make = Effect.gen(function* () {
           (cause) => new MemoryError({ detail: "Failed to read memory dir.", cause }),
         ),
       );
-    const entries: MemoryEntry[] = [];
+    const entries: IndexedMemoryEntry[] = [];
     for (const name of names) {
       if (!name.endsWith(".md")) continue;
       const raw = yield* fs.readFileString(path.join(memoryDir, name)).pipe(Effect.option);
       if (raw._tag === "None") continue;
       const parsed = parseMarkdownEntry(raw.value);
       if (parsed !== null) {
-        entries.push(parsed);
+        entries.push(indexEntry(parsed));
       }
     }
-    entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    entries.sort((a, b) => b.entry.updatedAt.localeCompare(a.entry.updatedAt));
     return entries;
   });
 
   const initialEntries = yield* loadAllEntries.pipe(
-    Effect.orElseSucceed(() => [] as MemoryEntry[]),
+    Effect.orElseSucceed(() => [] as IndexedMemoryEntry[]),
   );
-  const entriesRef = yield* Ref.make<ReadonlyArray<MemoryEntry>>(initialEntries);
+  const entriesRef = yield* Ref.make<ReadonlyArray<IndexedMemoryEntry>>(initialEntries);
 
   const isCodebaseMemoryRegistered = Effect.gen(function* () {
     const settings = yield* settingsService.getSettings.pipe(Effect.option);
@@ -268,6 +329,7 @@ export const make = Effect.gen(function* () {
   });
 
   const registerCodebaseMemoryInternal = Effect.gen(function* () {
+    yield* Ref.set(binaryCacheRef, Option.none());
     const binaryPath = yield* resolveCodebaseMemoryBinary;
     if (!binaryPath) {
       return yield* new MemoryError({
@@ -303,18 +365,6 @@ export const make = Effect.gen(function* () {
     return yield* getStatus;
   });
 
-  // One-time auto-registration if codebase-memory-mcp binary exists and user has not initialized yet.
-  yield* Effect.gen(function* () {
-    const markerExists = yield* fs.exists(initMarkerPath).pipe(Effect.orElseSucceed(() => false));
-    if (markerExists) return;
-    const binaryPath = yield* resolveCodebaseMemoryBinary;
-    if (!binaryPath) return;
-    const settings = yield* settingsService.getSettings.pipe(Effect.option);
-    if (settings._tag === "Some" && !settings.value.mcpServers[CODEBASE_MEMORY_SERVER_NAME]) {
-      yield* registerCodebaseMemoryInternal.pipe(Effect.ignore);
-    }
-  }).pipe(Effect.forkScoped);
-
   const getStatus: Effect.Effect<MemoryStatus, MemoryError> = Effect.gen(function* () {
     const entries = yield* Ref.get(entriesRef);
     const binaryPath = yield* resolveCodebaseMemoryBinary;
@@ -329,14 +379,14 @@ export const make = Effect.gen(function* () {
   });
 
   const filterEntries = (
-    entries: ReadonlyArray<MemoryEntry>,
+    entries: ReadonlyArray<IndexedMemoryEntry>,
     filter: {
       readonly scope?: MemoryScope | undefined;
       readonly projectId?: ProjectId | null | undefined;
       readonly kind?: MemoryKind | undefined;
     },
   ) =>
-    entries.filter((entry) => {
+    entries.filter(({ entry }) => {
       if (filter.scope !== undefined && entry.scope !== filter.scope) return false;
       if (filter.kind !== undefined && entry.kind !== filter.kind) return false;
       if (filter.projectId !== undefined && filter.projectId !== null) {
@@ -347,7 +397,10 @@ export const make = Effect.gen(function* () {
 
   const list = Effect.fn("MemoryService.list")(function* (input: MemoryListInput) {
     const entries = yield* Ref.get(entriesRef);
-    return filterEntries(entries, input);
+    const limit = input.limit ?? DEFAULT_LIST_LIMIT;
+    return filterEntries(entries, input)
+      .slice(0, limit)
+      .map((item) => item.entry);
   });
 
   const search = Effect.fn("MemoryService.search")(function* (input: MemorySearchInput) {
@@ -355,13 +408,13 @@ export const make = Effect.gen(function* () {
     const tokens = tokenize(input.query);
     const limit = input.limit ?? 10;
     const scored = entries
-      .map((entry): MemorySearchResult | null => {
-        const score = scoreEntry(entry, input.query, tokens);
+      .map((indexed): MemorySearchResult | null => {
+        const score = scoreEntry(indexed, input.query, tokens);
         if (tokens.length > 0 && score <= 0) return null;
         return {
-          entry,
+          entry: indexed.entry,
           score,
-          snippet: buildSnippet(entry.content, input.query),
+          snippet: buildSnippet(indexed.entry.content, input.query, tokens),
         };
       })
       .filter((item): item is MemorySearchResult => item !== null)
@@ -372,7 +425,7 @@ export const make = Effect.gen(function* () {
 
   const get = Effect.fn("MemoryService.get")(function* (id: MemoryId) {
     const entries = yield* Ref.get(entriesRef);
-    return entries.find((entry) => entry.id === id) ?? null;
+    return entries.find((item) => item.entry.id === id)?.entry ?? null;
   });
 
   const upsert = Effect.fn("MemoryService.upsert")(function* (input: MemoryUpsertInput) {
@@ -388,7 +441,7 @@ export const make = Effect.gen(function* () {
         const now = DateTime.formatIso(yield* DateTime.now);
         const existingEntries = yield* Ref.get(entriesRef);
         const id = input.id ?? slugifyId(input.title, yield* randomSuffix);
-        const existing = existingEntries.find((entry) => entry.id === id);
+        const existing = existingEntries.find((item) => item.entry.id === id)?.entry;
         const entry: MemoryEntry = {
           id,
           title: input.title,
@@ -412,9 +465,10 @@ export const make = Effect.gen(function* () {
             (cause) => new MemoryError({ detail: "Failed to save memory file.", cause }),
           ),
         );
-        const nextEntries = [entry, ...existingEntries.filter((e) => e.id !== id)].toSorted(
-          (a, b) => b.updatedAt.localeCompare(a.updatedAt),
-        );
+        const nextEntries = [
+          indexEntry(entry),
+          ...existingEntries.filter((e) => e.entry.id !== id),
+        ].toSorted((a, b) => b.entry.updatedAt.localeCompare(a.entry.updatedAt));
         yield* Ref.set(entriesRef, nextEntries);
         return entry;
       }),
@@ -436,7 +490,7 @@ export const make = Effect.gen(function* () {
             );
         }
         yield* Ref.update(entriesRef, (entries) =>
-          entries.filter((entry) => entry.id !== input.id),
+          entries.filter((item) => item.entry.id !== input.id),
         );
         return existed;
       }),

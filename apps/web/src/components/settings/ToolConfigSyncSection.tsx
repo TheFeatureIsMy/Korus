@@ -4,9 +4,13 @@ import type {
   EnvironmentId,
   ToolSyncTargetId,
 } from "@t3tools/contracts";
+import {
+  BUILT_IN_COLLABORATION_SKILLS,
+  type BuiltInCollaborationSkillName,
+} from "@t3tools/shared/builtInCollaborationSkills";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon, PuzzleIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -21,6 +25,14 @@ import { LocalAiDiscoveryCard } from "../onboarding/LocalAiDiscoveryCard";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
+const COLLABORATION_SKILL_DESCRIPTIONS: Readonly<Record<BuiltInCollaborationSkillName, string>> = {
+  handoff: msg("Hand off the current task to another agent with full context and constraints."),
+  committee: msg(
+    "Convene two contrasting agents in parallel for root-cause analysis and planning.",
+  ),
+  advisor: msg("Consult another agent for a read-only second opinion without modifying files."),
+};
+
 export function ToolConfigSyncSection({
   environmentId,
   canEdit,
@@ -29,6 +41,7 @@ export function ToolConfigSyncSection({
   readonly canEdit: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const searchableSetting = useSearchableSetting();
   const previewQuery = useEnvironmentQuery(
     serverEnvironment.toolsSyncPreview({ environmentId, input: {} }),
@@ -41,12 +54,18 @@ export function ToolConfigSyncSection({
   const deleteSkill = useAtomCommand(serverEnvironment.toolsSkillsDeleteCentral);
 
   const [syncingTarget, setSyncingTarget] = useState<string | null>(null);
+  const [installingPack, setInstallingPack] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [skillNameDraft, setSkillNameDraft] = useState("");
   const [skillContentDraft, setSkillContentDraft] = useState("");
 
   const preview = previewQuery.data;
   const skills: ReadonlyArray<CentralSkill> = skillsQuery.data?.skills ?? [];
+  const skillsByName = new Map(skills.map((skill) => [skill.name, skill]));
+  const missingOrOutdatedPackSkills = BUILT_IN_COLLABORATION_SKILLS.filter((preset) => {
+    const installed = skillsByName.get(preset.name as CentralSkillName);
+    return !installed || installed.content !== preset.content;
+  });
 
   const handleSync = async (targetIds?: ReadonlyArray<ToolSyncTargetId>) => {
     const key = targetIds ? targetIds.join(",") : "all";
@@ -89,6 +108,36 @@ export function ToolConfigSyncSection({
       skillsQuery.refresh();
       previewQuery.refresh();
       toastManager.add({ type: "success", title: gt`Central skill saved` });
+    }
+  };
+
+  const handleInstallPackSkills = async (
+    presets: ReadonlyArray<(typeof BUILT_IN_COLLABORATION_SKILLS)[number]>,
+  ) => {
+    if (!canEdit || installingPack || presets.length === 0) return;
+    setInstallingPack(true);
+    let savedCount = 0;
+    for (const preset of presets) {
+      const res = await upsertSkill({
+        environmentId,
+        input: {
+          name: preset.name as CentralSkillName,
+          content: preset.content,
+        },
+      });
+      if (res._tag === "Success") savedCount += 1;
+    }
+    setInstallingPack(false);
+    if (savedCount > 0) {
+      skillsQuery.refresh();
+      previewQuery.refresh();
+      toastManager.add({
+        type: "success",
+        title:
+          savedCount === 1
+            ? gt`Installed collaboration skill`
+            : gt`Installed official collaboration skill pack`,
+      });
     }
   };
 
@@ -141,6 +190,68 @@ export function ToolConfigSyncSection({
             </div>
           </SettingsRow>
         ) : null}
+
+        <SettingsRow
+          title={gt`Official collaboration skill pack`}
+          description={gt`Pre-built /handoff, /committee, and /advisor workflows powered by your Agent Profiles. Install to customize or sync to all CLIs.`}
+          control={
+            canEdit ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={installingPack || missingOrOutdatedPackSkills.length === 0}
+                onClick={() => void handleInstallPackSkills(missingOrOutdatedPackSkills)}
+              >
+                <T>Install all</T>
+              </Button>
+            ) : null
+          }
+        >
+          <div className="grid gap-2 pt-2">
+            {BUILT_IN_COLLABORATION_SKILLS.map((preset) => {
+              const installed = skillsByName.get(preset.name as CentralSkillName);
+              const customized = installed !== undefined && installed.content !== preset.content;
+              return (
+                <div
+                  key={preset.name}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-medium">{preset.slashCommand}</span>
+                      {!installed ? (
+                        <Badge size="sm" variant="secondary">
+                          <T>Built-in</T>
+                        </Badge>
+                      ) : customized ? (
+                        <Badge size="sm" variant="warning">
+                          <T>Customized</T>
+                        </Badge>
+                      ) : (
+                        <Badge size="sm" variant="success">
+                          <T>Installed</T>
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {m(COLLABORATION_SKILL_DESCRIPTIONS[preset.name])}
+                    </p>
+                  </div>
+                  {canEdit && (!installed || customized) ? (
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={installingPack}
+                      onClick={() => void handleInstallPackSkills([preset])}
+                    >
+                      {customized ? <T>Reset</T> : <T>Install</T>}
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </SettingsRow>
 
         {skills.length === 0 ? (
           <SettingsRow

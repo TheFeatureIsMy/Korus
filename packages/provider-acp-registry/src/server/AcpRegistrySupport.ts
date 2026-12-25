@@ -957,18 +957,41 @@ export const makeAcpRegistryCatalog = Effect.fn("AcpRegistryCatalog.make")(funct
       Effect.ignore,
     );
 
+  const describeFetchFailure = (cause: unknown): string | null => {
+    const seen = new Set<unknown>();
+    let current: unknown = cause;
+    let lastMessage: string | null = null;
+    while (current !== undefined && current !== null && !seen.has(current)) {
+      seen.add(current);
+      if (typeof current === "object") {
+        const record = current as { message?: unknown; code?: unknown; cause?: unknown };
+        if (typeof record.message === "string" && record.message.trim().length > 0) {
+          lastMessage = record.message.trim();
+        } else if (typeof record.code === "string" && record.code.trim().length > 0) {
+          lastMessage = record.code.trim();
+        }
+        current = record.cause;
+      } else {
+        break;
+      }
+    }
+    return lastMessage;
+  };
+
   const fetchRegistry = Effect.fn("AcpRegistryCatalog.fetchRegistry")(function* () {
     yield* assertHttpsUrl(registryUrl, "ACP Registry index URL must use HTTPS.");
     const response = yield* httpClient.execute(HttpClientRequest.get(registryUrl)).pipe(
       Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.mapError(
-        (cause) =>
-          new AcpRegistryError({
-            reason: "registry_unavailable",
-            detail: `Could not fetch ACP Registry index from ${registryUrl}.`,
-            cause,
-          }),
-      ),
+      Effect.mapError((cause) => {
+        const reason = describeFetchFailure(cause);
+        return new AcpRegistryError({
+          reason: "registry_unavailable",
+          detail: reason
+            ? `Could not fetch ACP Registry index from ${registryUrl}: ${reason}`
+            : `Could not fetch ACP Registry index from ${registryUrl}.`,
+          cause,
+        });
+      }),
       Effect.timeoutOrElse({
         duration: REGISTRY_REQUEST_TIMEOUT,
         orElse: () =>

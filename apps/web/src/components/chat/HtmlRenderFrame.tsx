@@ -14,6 +14,7 @@ import { useAssetUrlRefresh } from "~/assets/assetUrls";
 import { useLongLivedAssetUrl } from "~/assets/longLivedAssetUrls";
 
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
+import RefineFrame from "../reactbits/RefineFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
@@ -84,10 +85,23 @@ export function HtmlRenderFrame(props: {
     return () => onFullscreenChange?.(false);
   }, [expanded, onFullscreenChange]);
 
+  const hasMeasuredHeight = contentHeight !== undefined;
+
   return (
     <div ref={observeBox} className="group/html-render relative" style={{ height }}>
-      {src !== null ? (
-        <>
+      <RefineFrame
+        status={
+          failed ? "error" : src === null ? "generating" : !hasMeasuredHeight ? "refining" : "complete"
+        }
+        aspectRatio="auto"
+        width={Math.max(320, width)}
+        radius={12}
+        background="var(--card)"
+        color="var(--foreground)"
+        onRetry={() => void refresh()}
+        className="size-full border border-border/75"
+      >
+        {src !== null ? (
           <HtmlRenderDocument
             src={src}
             title={title}
@@ -100,7 +114,17 @@ export function HtmlRenderFrame(props: {
             }}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+        ) : failed ? (
+          <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
+            <T>
+              Unable to load <Var>{title}</Var>
+            </T>
+          </p>
+        ) : null}
+      </RefineFrame>
+      {src !== null ? (
+        <>
+          <div className="absolute end-2 top-2 z-10 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
             <SharedTooltipTrigger
               render={
                 <Button
@@ -144,12 +168,6 @@ export function HtmlRenderFrame(props: {
             />
           ) : null}
         </>
-      ) : failed ? (
-        <p className="flex size-full items-center justify-center text-muted-foreground text-xs">
-          <T>
-            Unable to load <Var>{title}</Var>
-          </T>
-        </p>
       ) : null}
     </div>
   );

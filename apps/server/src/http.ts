@@ -81,6 +81,7 @@ import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./h
 import { requestUrl } from "./requestUrl.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
+const WEATHER_PROXY_PATH = "/api/weather";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
 const SVG_CONTENT_SECURITY_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 // Opaque origin blocks cookies, storage and API access while allowing scripts.
@@ -666,7 +667,74 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
   ),
 );
 
-const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([OTLP_TRACES_PROXY_PATH]);
+type WeatherScene = "sunny" | "rain" | "snow" | "moon";
+
+const WEATHER_SERVER_CACHE_TTL_MS = 15 * 60 * 1000;
+let cachedWeatherScene: { readonly scene: WeatherScene; readonly fetchedAt: number } | null = null;
+
+function mapWmoToWeatherScene(code: number, isDay: boolean): WeatherScene {
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return "snow";
+  }
+  if (
+    (code >= 51 && code <= 67) ||
+    (code >= 80 && code <= 82) ||
+    (code >= 95 && code <= 99)
+  ) {
+    return "rain";
+  }
+  return isDay ? "sunny" : "moon";
+}
+
+export const layerWeatherRoute = HttpRouter.add(
+  "GET",
+  WEATHER_PROXY_PATH,
+  Effect.gen(function* () {
+    const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
+    if (
+      cachedWeatherScene !== null &&
+      now - cachedWeatherScene.fetchedAt < WEATHER_SERVER_CACHE_TTL_MS
+    ) {
+      return HttpServerResponse.jsonUnsafe(
+        { scene: cachedWeatherScene.scene },
+        { headers: { "Cache-Control": "private, max-age=900" } },
+      );
+    }
+    const httpClient = yield* HttpClient.HttpClient;
+    const scene = yield* Effect.gen(function* () {
+      const geoRes = yield* httpClient
+        .get("https://get.geojs.io/v1/ip/geo.json")
+        .pipe(Effect.timeout("3500 millis"));
+      if (geoRes.status < 200 || geoRes.status >= 300) return null;
+      const geo = (yield* geoRes.json) as { latitude?: string; longitude?: string };
+      const lat = Number(geo.latitude);
+      const lon = Number(geo.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+
+      const meteoUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,is_day`;
+      const weatherRes = yield* httpClient.get(meteoUrl).pipe(Effect.timeout("3500 millis"));
+      if (weatherRes.status < 200 || weatherRes.status >= 300) return null;
+      const weather = (yield* weatherRes.json) as {
+        current?: { weather_code?: number; is_day?: number };
+      };
+      const code = weather.current?.weather_code;
+      if (typeof code !== "number") return null;
+      const nextScene = mapWmoToWeatherScene(code, weather.current?.is_day !== 0);
+      cachedWeatherScene = { scene: nextScene, fetchedAt: now };
+      return nextScene;
+    }).pipe(Effect.orElseSucceed(() => null));
+
+    return HttpServerResponse.jsonUnsafe(
+      { scene },
+      { headers: { "Cache-Control": "private, max-age=900" } },
+    );
+  }).pipe(Effect.withTracerEnabled(false)),
+);
+
+const UNTRACED_REQUEST_PATHS: ReadonlySet<string> = new Set([
+  OTLP_TRACES_PROXY_PATH,
+  WEATHER_PROXY_PATH,
+]);
 
 // HttpRouter.serve builds routes privately; provide the server-wide TracerDisabledWhen to the served layer.
 const layerUntracedRequests = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) => {

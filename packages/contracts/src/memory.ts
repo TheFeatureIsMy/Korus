@@ -40,10 +40,13 @@ export const MemorySearchResult = Schema.Struct({
 });
 export type MemorySearchResult = typeof MemorySearchResult.Type;
 
+export const MAX_MEMORY_CONTENT_LENGTH = 65_536;
+
 export const MemoryListInput = Schema.Struct({
   scope: Schema.optional(MemoryScope),
   projectId: Schema.optional(Schema.NullOr(ProjectId)),
   kind: Schema.optional(MemoryKind),
+  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 500 }))),
 });
 export type MemoryListInput = typeof MemoryListInput.Type;
 
@@ -58,12 +61,12 @@ export type MemorySearchInput = typeof MemorySearchInput.Type;
 
 export const MemoryUpsertInput = Schema.Struct({
   id: Schema.optional(MemoryId),
-  title: TrimmedNonEmptyString,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
   scope: MemoryScope.pipe(Schema.withDecodingDefault(Effect.succeed("global" as const))),
   projectId: Schema.optional(Schema.NullOr(ProjectId)),
   kind: MemoryKind.pipe(Schema.withDecodingDefault(Effect.succeed("knowledge" as const))),
   tags: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  content: Schema.String,
+  content: Schema.String.check(Schema.isMaxLength(MAX_MEMORY_CONTENT_LENGTH)),
 });
 export type MemoryUpsertInput = typeof MemoryUpsertInput.Type;
 

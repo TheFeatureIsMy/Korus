@@ -70,6 +70,56 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
   },
 };
 
+const USAGE_LIMIT_CAUSE_PATTERN =
+  /\b(?:usage limit|quota(?:\s+(?:exceeded|exhausted|reached))?|rate limit(?:ed| exceeded)?|resource_exhausted|too many requests)\b/iu;
+
+/** Start failures bypass the adapter's normal failure report, so classify their cause too. */
+function isUsageLimitCause(cause: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
+    seen.add(cause);
+    try {
+      if (Cause.isCause(cause)) {
+        cause = Cause.squash(cause);
+        continue;
+      }
+      if (typeof cause !== "object") break;
+      const record = cause as Record<string, unknown>;
+      for (const key of ["message", "errorMessage", "detail"] as const) {
+        const value = record[key];
+        if (typeof value === "string" && USAGE_LIMIT_CAUSE_PATTERN.test(value)) return true;
+      }
+      if (record.code === 429) return true;
+      cause = record.cause;
+    } catch {
+      break;
+    }
+  }
+  return false;
+}
+
+function causeResetAt(cause: unknown): string | null {
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 16 && cause != null && !seen.has(cause); depth++) {
+    seen.add(cause);
+    try {
+      if (Cause.isCause(cause)) {
+        cause = Cause.squash(cause);
+        continue;
+      }
+      if (typeof cause !== "object") break;
+      const record = cause as Record<string, unknown>;
+      if (typeof record.resetAt === "string" && Number.isFinite(Date.parse(record.resetAt))) {
+        return record.resetAt;
+      }
+      cause = record.cause;
+    } catch {
+      break;
+    }
+  }
+  return null;
+}
+
 // macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
 const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
@@ -336,27 +386,32 @@ export function makeProviderFailure(input: {
   readonly verificationUrl?: unknown;
 }): OrchestrationV2ProviderFailure {
   const curated = curatedCauseMessages(input.cause);
+  const failureClass =
+    input.class ?? (isUsageLimitCause(input.cause) ? "usage_limit" : "unknown");
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
+  const fallbackMessage =
+    failureClass === "usage_limit" ? "Usage limit reached." : DEFAULT_PROVIDER_FAILURE_MESSAGE;
   const rawMessage = requestTooLarge
     ? REQUEST_TOO_LARGE_MESSAGE
-    : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
+    : (input.message ?? curated.known ?? curated.category ?? fallbackMessage);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
   const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
+  const resetAt = input.resetAt ?? causeResetAt(input.cause);
 
   return {
-    class: input.class ?? "unknown",
+    class: failureClass,
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),
-    ...(input.class === "usage_limit" &&
-    input.resetAt != null &&
-    Number.isFinite(Date.parse(input.resetAt))
-      ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(input.resetAt)) }
+    ...(failureClass === "usage_limit" &&
+    resetAt != null &&
+    Number.isFinite(Date.parse(resetAt))
+      ? { resetAt: DateTime.formatIso(DateTime.makeUnsafe(resetAt)) }
       : {}),
     ...(verificationUrl === undefined ? {} : { verificationUrl }),
   };

@@ -62,15 +62,19 @@ import {
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { parseBuiltInCollaborationCommand } from "@t3tools/shared/builtInCollaborationSkills";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import * as ToolConfigSyncService from "../mcp/ToolConfigSyncService.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
+import { applyBuiltInCollaborationSkillToTurn } from "./builtInCollaborationSkillTurn.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -505,6 +509,8 @@ export const layerWithOptions = (
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+      const providerRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+      const toolConfigSync = yield* ToolConfigSyncService.ToolConfigSyncService;
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
       )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
@@ -557,6 +563,56 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.agentFeedback.mode),
             Effect.orElseSucceed(() => "off" as const),
           );
+      const expandCollaborationSkillTurn = Effect.fn(
+        "ProviderSessionManagerV2.expandCollaborationSkillTurn",
+      )(function* (input: ProviderAdapter.ProviderAdapterV2TurnInput) {
+        if (input.message.createdBy !== "user") return input;
+        const userText = input.message.text.slice(input.inlineContextLength ?? 0);
+        const parsed = parseBuiltInCollaborationCommand(userText);
+        if (!parsed) return input;
+        const normalizedTarget = parsed.skill.name.toLowerCase();
+
+        const providers = Option.isSome(providerRegistry)
+          ? yield* providerRegistry.value.getProviders.pipe(Effect.orElseSucceed(() => []))
+          : [];
+        const activeProvider = providers.find(
+          (provider) => provider.instanceId === input.modelSelection.instanceId,
+        );
+        const providerLoadedNames = new Set<string>();
+        if (activeProvider) {
+          for (const skill of activeProvider.skills) {
+            providerLoadedNames.add(skill.name.trim().toLowerCase());
+          }
+          for (const command of activeProvider.slashCommands) {
+            providerLoadedNames.add(command.name.trim().toLowerCase());
+          }
+          const matchingSnapshot = activeProvider.workspaceSnapshots?.find(
+            (snapshot) => snapshot.cwd === input.runtimePolicy.cwd,
+          );
+          if (matchingSnapshot) {
+            for (const skill of matchingSnapshot.skills) {
+              providerLoadedNames.add(skill.name.trim().toLowerCase());
+            }
+            for (const command of matchingSnapshot.slashCommands) {
+              providerLoadedNames.add(command.name.trim().toLowerCase());
+            }
+          }
+        }
+        if (providerLoadedNames.has(normalizedTarget)) return input;
+
+        const centralSkills = yield* toolConfigSync.listCentralSkills.pipe(
+          Effect.orElseSucceed(() => []),
+        );
+        const centralSkillContent = centralSkills.find(
+          (entry) => entry.name.trim().toLowerCase() === normalizedTarget,
+        )?.content;
+
+        return applyBuiltInCollaborationSkillToTurn(input, {
+          providerAlreadyHasSkill: (skillName) =>
+            providerLoadedNames.has(skillName.trim().toLowerCase()),
+          centralSkillContent,
+        });
+      });
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
@@ -3090,8 +3146,10 @@ export const layerWithOptions = (
             ),
           startTurn: (input) =>
             busyTurn(input, () =>
-              agentFeedbackMode.pipe(
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+              Effect.all([agentFeedbackMode, expandCollaborationSkillTurn(input)]).pipe(
+                Effect.flatMap(([agentFeedback, expandedInput]) =>
+                  runtime.startTurn({ ...expandedInput, agentFeedback }),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),

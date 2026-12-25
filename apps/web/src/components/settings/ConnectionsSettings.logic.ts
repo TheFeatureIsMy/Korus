@@ -27,6 +27,7 @@ import {
   type DesktopUpdateState,
   type DesktopWslState,
   type EnvironmentId,
+  type QuickTunnelStatus,
   type ServerAuthPolicy,
   type ServerDirectEndpoint,
 } from "@t3tools/contracts";
@@ -440,10 +441,88 @@ export function endpointDefaultPreferenceKey(endpoint: AdvertisedEndpoint): stri
   return `${endpoint.provider.id}:${endpoint.reachability}:${scheme}:${endpoint.label}`;
 }
 
+export function quickTunnelToAdvertisedEndpoint(
+  status: QuickTunnelStatus | null | undefined,
+  resolve: MessageResolver = m,
+): AdvertisedEndpoint | null {
+  if (status?.state !== "running" || !status.publicUrl || !status.activeProvider) {
+    return null;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(status.publicUrl);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+  const wsProtocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+  const label =
+    status.activeProvider === "cloudflared"
+      ? resolve(msg("Cloudflare Quick Tunnel"))
+      : resolve(msg("Tailscale Funnel"));
+  return {
+    id: `quick-tunnel:${status.activeProvider}:${parsed.origin}`,
+    label,
+    provider: {
+      id: "quick-tunnel",
+      label,
+      kind: "tunnel",
+      isAddon: true,
+    },
+    httpBaseUrl: parsed.origin,
+    wsBaseUrl: `${wsProtocol}//${parsed.host}`,
+    reachability: "public",
+    compatibility: {
+      hostedHttpsApp: parsed.protocol === "https:" ? "compatible" : "mixed-content-blocked",
+      desktopApp: "compatible",
+    },
+    source: "server",
+    status: "available",
+  };
+}
+
+export function isQuickTunnelEndpoint(endpoint: AdvertisedEndpoint): boolean {
+  return endpoint.provider.id === "quick-tunnel";
+}
+
+export function mergeQuickTunnelAdvertisedEndpoint(
+  endpoints: ReadonlyArray<AdvertisedEndpoint>,
+  status: QuickTunnelStatus | null | undefined,
+  resolve: MessageResolver = m,
+): ReadonlyArray<AdvertisedEndpoint> {
+  const tunnelEndpoint = quickTunnelToAdvertisedEndpoint(status, resolve);
+  if (!tunnelEndpoint) {
+    return endpoints;
+  }
+  const tunnelOrigin = (() => {
+    try {
+      return new URL(tunnelEndpoint.httpBaseUrl).origin;
+    } catch {
+      return tunnelEndpoint.httpBaseUrl;
+    }
+  })();
+  const duplicateIndex = endpoints.findIndex((endpoint) => {
+    try {
+      return new URL(endpoint.httpBaseUrl).origin === tunnelOrigin;
+    } catch {
+      return endpoint.httpBaseUrl === tunnelEndpoint.httpBaseUrl;
+    }
+  });
+  if (duplicateIndex !== -1) {
+    return endpoints;
+  }
+  return [...endpoints, tunnelEndpoint];
+}
+
 export function resolveAdvertisedEndpointPairingUrl(
   endpoint: AdvertisedEndpoint,
   credential: string,
 ): string {
+  if (isQuickTunnelEndpoint(endpoint)) {
+    return resolveDesktopPairingUrl(endpoint.httpBaseUrl, credential);
+  }
   if (endpoint.compatibility.hostedHttpsApp === "compatible") {
     return (
       resolveHostedPairingUrl(endpoint.httpBaseUrl, credential) ??

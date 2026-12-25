@@ -106,7 +106,7 @@ export function XCodeWelcomeDecision({
           <div className="space-y-3">
             <h1 className="text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
               <span className="block text-foreground">
-                <T>Welcome to XCode.</T>
+                <T>Welcome to Korus.</T>
               </span>
               <span className="block text-muted-foreground">
                 <T>Your AI Agent OS.</T>
@@ -115,7 +115,7 @@ export function XCodeWelcomeDecision({
             <p className="max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base">
               <T>
                 Connect local coding CLIs, unify quotas in the Local Gateway, or take a quick tour
-                of XCode before entering your workspace.
+                of Korus before entering your workspace.
               </T>
             </p>
           </div>

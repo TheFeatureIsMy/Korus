@@ -248,7 +248,7 @@ function sendPromptWhenIdle<A>(
  * Emit first chunks and segment-close events immediately; coalesce later chunks into full-text snapshots.
  * This avoids quadratic output; scheduled flushes can run late under host load.
  */
-const ACP_TEXT_FLUSH_INTERVAL: Duration.Input = "50 millis";
+const ACP_TEXT_FLUSH_INTERVAL: Duration.Input = "28 millis";
 // Subagent messages are stored as finished, so they skip the server's paragraph
 // throttle and every snapshot is persisted. Match that throttle's 400 ms cadence.
 const ACP_SUBAGENT_TEXT_FLUSH_INTERVAL: Duration.Input = "400 millis";
@@ -9963,6 +9963,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ? flattenSelectChoices(option.options).some((choice) => choice.value === model)
               : models?.availableModels.some((choice) => choice.modelId === model);
           if (available === false) {
+            // A resumed session can outlive a model alias. Keep the agent's current model
+            // rather than failing the whole turn; the picker refreshes from the live catalog.
+            if (models?.currentModelId !== undefined && models.currentModelId !== model) {
+              yield* Effect.logWarning("AcpAdapterV2.modelSelectionUnavailable", {
+                driver,
+                model,
+                currentModelId: models.currentModelId,
+              });
+              return;
+            }
             return yield* new AcpModelSelectionError({
               model: modelSelection.model,
               cause: EffectAcpErrors.AcpRequestError.invalidParams(

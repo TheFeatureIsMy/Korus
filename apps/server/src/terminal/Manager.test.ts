@@ -2995,4 +2995,77 @@ it.layer(
         expect(caughtUp.sequence).toBe(missed.sequence);
       }),
   );
+
+  it.effect(
+    "spawns a custom command directly when provided and keeps it alive across plain attach",
+    () =>
+      Effect.gen(function* () {
+        const { manager, ptyAdapter } = yield* createManager();
+        const threadId = "thread-custom-command";
+        const events: TerminalAttachStreamEvent[] = [];
+        const stopAttach = yield* manager.attachStream(
+          {
+            threadId,
+            terminalId: DEFAULT_TERMINAL_ID,
+            cwd: process.cwd(),
+            cols: 120,
+            rows: 36,
+            command: "/usr/local/bin/claude",
+            args: ["--resume", "abc"],
+            restartIfNotRunning: true,
+          },
+          (event) => Effect.sync(() => events.push(event)),
+        );
+
+        expect(ptyAdapter.spawnInputs).toHaveLength(1);
+        expect(ptyAdapter.spawnInputs[0]).toMatchObject({
+          shell: "/usr/local/bin/claude",
+          args: ["--resume", "abc"],
+          cols: 120,
+          rows: 36,
+        });
+        expect(events[0]).toMatchObject({
+          type: "snapshot",
+          snapshot: {
+            label: "claude",
+            status: "running",
+          },
+        });
+
+        const metadata = yield* manager.listMetadata;
+        expect(metadata).toContainEqual(
+          expect.objectContaining({
+            threadId,
+            terminalId: DEFAULT_TERMINAL_ID,
+            label: "claude",
+            hasRunningSubprocess: true,
+          }),
+        );
+
+        // Second viewer (desktop/web/mobile) attaches without specifying a command.
+        const secondEvents: TerminalAttachStreamEvent[] = [];
+        const stopSecondAttach = yield* manager.attachStream(
+          {
+            threadId,
+            terminalId: DEFAULT_TERMINAL_ID,
+            cwd: process.cwd(),
+            cols: 120,
+            rows: 36,
+          },
+          (event) => Effect.sync(() => secondEvents.push(event)),
+        );
+
+        expect(ptyAdapter.spawnInputs).toHaveLength(1);
+        expect(secondEvents[0]).toMatchObject({
+          type: "snapshot",
+          snapshot: {
+            label: "claude",
+            status: "running",
+          },
+        });
+
+        stopSecondAttach();
+        stopAttach();
+      }),
+  );
 });

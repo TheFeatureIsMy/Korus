@@ -16,7 +16,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, PhoneCallIcon, PhoneOffIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -50,6 +50,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
@@ -65,6 +66,8 @@ interface ChatHeaderProps {
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
   onFindInThread?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  voiceCallActive?: boolean | undefined;
+  onToggleVoiceCall?: (() => void) | undefined;
 }
 
 function resolveRenameCommit(input: {
@@ -90,6 +93,8 @@ export const ChatHeader = memo(function ChatHeader({
   onNewThreadInProject,
   onOpenProjectSettings,
   onFindInThread,
+  voiceCallActive,
+  onToggleVoiceCall,
 }: ChatHeaderProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -427,6 +432,26 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {onToggleVoiceCall ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-xs"
+              variant={voiceCallActive ? "secondary" : "ghost"}
+              aria-label={voiceCallActive ? gt`End live voice call` : gt`Start live voice call`}
+              onClick={onToggleVoiceCall}
+            />
+          }
+          label={voiceCallActive ? gt`End live voice call` : gt`Start live voice call`}
+        >
+          {voiceCallActive ? (
+            <PhoneOffIcon className="size-3.5" aria-hidden />
+          ) : (
+            <PhoneCallIcon className="size-3.5" aria-hidden />
+          )}
+        </SharedTooltipTrigger>
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

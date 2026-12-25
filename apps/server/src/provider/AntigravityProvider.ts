@@ -46,6 +46,10 @@ import {
 import { resolveUsageLimitsAfterProbe } from "@t3tools/provider-core/server/usageLimits";
 
 import { antigravityThinkingConfig } from "./acp/AntigravityAcpSupport.ts";
+import type {
+  AntigravityAccountIdentity,
+  AntigravityDesktopAccount,
+} from "./antigravityUsageLimits.ts";
 
 const EMPTY_MODEL_CAPABILITIES = createModelCapabilities({ optionDescriptors: [] });
 const MAX_WORKSPACE_SNAPSHOTS = 32;
@@ -194,13 +198,17 @@ function isMissingInstallation(
   return (
     error._tag === "ProviderSetupError" &&
     error.operation === "resolve" &&
-    /not installed|missing|incomplete|changed on disk|does not publish/i.test(error.detail)
+    /not installed|missing|incomplete|changed on disk|does not publish|does not include/i.test(
+      error.detail,
+    )
   );
 }
 
 interface AntigravityProviderState {
   readonly draft: ServerProviderDraft;
   readonly authRevision: number;
+  readonly accountEmail?: string;
+  readonly desktopQuota?: ServerProviderUsageLimits;
 }
 
 export class AntigravityProbeIncompatibility extends Schema.TaggedError<AntigravityProbeIncompatibility>()(
@@ -218,6 +226,10 @@ interface AntigravityProviderOptions {
   readonly supportsTextGeneration: Effect.Effect<boolean>;
   readonly probeUsage?: Effect.Effect<ServerProviderUsageLimits>;
   readonly clearUsage?: Effect.Effect<void>;
+  /** Names the Google account the CLI is using, so duplicate instances are visible. */
+  readonly probeAccount?: Effect.Effect<AntigravityAccountIdentity | null>;
+  /** Reads the plan and live quota from the desktop app's local language server. */
+  readonly probeDesktop?: Effect.Effect<AntigravityDesktopAccount | null>;
   readonly resolveMaintenance?: Effect.Effect<ProviderMaintenanceCapabilities>;
   /** Republishes the snapshot when something `stampIdentity` reads besides the draft changes. */
   readonly snapshotInputChanges?: Stream.Stream<unknown>;
@@ -227,7 +239,7 @@ interface AntigravityProviderOptions {
   readonly rememberedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly rememberRuntimeModes?: (modes: ReadonlyArray<RuntimeMode>) => Effect.Effect<void>;
   /** Last saved values, because passive health checks do not open an ACP session to observe slash commands or unversioned overrides. */
-  readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands">;
+  readonly rememberedMetadata?: Pick<ServerProvider, "version" | "slashCommands" | "models">;
 }
 
 const RUNTIME_MODES_WITHOUT_AUTO = [
@@ -269,7 +281,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       },
       enabled: settings.enabled,
       checkedAt,
-      models: [],
+      models: options.rememberedMetadata?.models ?? [],
       slashCommands: options.rememberedMetadata?.slashCommands ?? [],
       probe: {
         installed: false,
@@ -278,7 +290,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         auth: { status: "unknown", ...(options.auth ? { type: options.auth.type } : {}) },
         message: settings.enabled
           ? "Checking Antigravity availability."
-          : "Antigravity is disabled in T3 Code settings.",
+          : "Antigravity is disabled in Korus settings.",
       },
     }),
     setup: { canAuthenticate: true, canInstall: options.canInstall ?? true },
@@ -332,6 +344,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
   const republish = yield* Deferred.make<Effect.Effect<ServerProvider>>();
   const scope = yield* Effect.scope;
   let lastUsageReadAt: number | undefined;
+  let accountProbeAttempted = false;
   const refreshUsage = Effect.fn("AntigravityProvider.refreshUsage")(function* (throttled = false) {
     if (!options.probeUsage || (yield* PublishingUsage)) return;
     const now = yield* Clock.currentTimeMillis;
@@ -351,10 +364,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
             ...state,
             draft: {
               ...state.draft,
-              usageLimits: resolveUsageLimitsAfterProbe({
-                published: state.draft.usageLimits,
-                probed,
-              }),
+              usageLimits:
+                probed?.unavailable?.reason === "unsupported" && state.desktopQuota
+                  ? state.desktopQuota
+                  : resolveUsageLimitsAfterProbe({
+                      published: state.draft.usageLimits,
+                      probed,
+                    }),
             },
           })),
         ),
@@ -376,6 +392,103 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     lastUsageReadAt = undefined;
     yield* FiberHandle.clear(usageRead);
     if (options.clearUsage) yield* options.clearUsage;
+  });
+  const refreshDesktopAccount = Effect.fn("AntigravityProvider.refreshDesktopAccount")(
+    function* () {
+      if (!options.probeDesktop) return;
+      const desktop = yield* options.probeDesktop;
+      if (desktop === null) {
+        yield* Effect.logWarning("Antigravity desktop plan probe returned no account");
+        return;
+      }
+      const profileEmail = (yield* SubscriptionRef.get(metadata)).accountEmail;
+      if (profileEmail?.trim().toLowerCase() !== desktop.email) {
+        yield* Effect.logWarning("Antigravity desktop plan probe account mismatch", {
+          hasProfileEmail: Boolean(profileEmail),
+        });
+        return;
+      }
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const changed = yield* SubscriptionRef.modify(metadata, (state) => {
+        if (
+          (state.accountEmail ?? state.draft.auth.email)?.trim().toLowerCase() !== desktop.email
+        ) {
+          return [false, state] as const;
+        }
+        const auth =
+          state.draft.auth.label === desktop.plan && state.draft.auth.status === "authenticated"
+            ? state.draft.auth
+            : {
+                ...state.draft.auth,
+                status: "authenticated" as const,
+                email: desktop.email,
+                label: desktop.plan,
+              };
+        const usageLimits = desktop.quota ?? state.draft.usageLimits;
+        if (auth === state.draft.auth && usageLimits === state.draft.usageLimits) {
+          return [false, state] as const;
+        }
+        return [
+          true,
+          {
+            ...state,
+            accountEmail: desktop.email,
+            desktopQuota: desktop.quota ?? state.desktopQuota,
+            draft: { ...state.draft, auth, usageLimits, checkedAt },
+          },
+        ] as const;
+      });
+      if (!changed) return;
+      yield* Effect.logInfo("Antigravity desktop plan applied", { plan: desktop.plan });
+      yield* Deferred.await(republish).pipe(
+        Effect.flatten,
+        Effect.provideService(PublishingUsage, true),
+        Effect.ignoreCause({ log: true }),
+        Effect.forkIn(scope),
+      );
+    },
+  );
+
+  const refreshAccount = Effect.fn("AntigravityProvider.refreshAccount")(function* () {
+    if (!options.probeAccount) return;
+    accountProbeAttempted = true;
+    const identity = yield* options.probeAccount;
+    if (identity === null) return;
+    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    yield* SubscriptionRef.update(metadata, (state) => {
+      const existingLabel = state.draft.auth.label;
+      const keepsPlan =
+        existingLabel !== undefined &&
+        !/google account|google oauth/i.test(existingLabel) &&
+        /pro|ultra|\bai\b|team|enterprise|business|studio|max/i.test(existingLabel);
+      const label = keepsPlan ? existingLabel : identity.label;
+      const status = identity.authenticated ? "authenticated" : "unauthenticated";
+      const clearsUncheckedWarning =
+        identity.authenticated &&
+        state.draft.installed &&
+        state.draft.status === "warning" &&
+        state.draft.message === authUncheckedMessage;
+      if (
+        state.draft.auth.email === identity.email &&
+        state.draft.auth.label === label &&
+        state.draft.auth.status === status &&
+        !clearsUncheckedWarning
+      ) {
+        return state;
+      }
+      const { message: _message, ...draftWithoutMessage } = state.draft;
+      return {
+        ...state,
+        accountEmail: identity.email,
+        draft: {
+          ...(clearsUncheckedWarning ? draftWithoutMessage : state.draft),
+          ...(clearsUncheckedWarning ? { status: "ready" as const } : {}),
+          auth: { ...state.draft.auth, status, email: identity.email, label },
+          checkedAt,
+        },
+      };
+    });
+    yield* refreshDesktopAccount();
   });
 
   const checkProvider = Effect.fn("checkAntigravityProvider")(function* () {
@@ -457,6 +570,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
       return [checked, stored === state ? Option.none() : Option.some(stored)];
     });
     if (initialized !== undefined) yield* refreshUsage(true);
+    if (next.draft.auth.status !== "unauthenticated" && !accountProbeAttempted) {
+      yield* Effect.forkIn(refreshAccount(), scope);
+    }
     return yield* options.stampIdentity(next.draft);
   });
 
@@ -524,9 +640,12 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           status: "ready",
           version: started.initializeResult.agentInfo?.version || draft.version,
           auth: {
+            ...draft.auth,
             status: "authenticated",
             type: options.auth?.type ?? "oauth-personal",
-            label: options.auth?.label ?? "Google account",
+            // Keep the account email and plan the probes discovered; a session start must not
+            // reset them to the generic auth label.
+            label: draft.auth.label || options.auth?.label || "Google account",
           },
           checkedAt: updatedAt,
           models: buildAntigravityModelsFromSession(started.sessionSetupResult, thinkingLevels, {
@@ -556,6 +675,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     });
     yield* rememberRuntimeModes(previousModes, supportedRuntimeModes);
     if (!before.draft.usageLimits || before.draft.usageLimits.unavailable) yield* refreshUsage();
+    if (!accountProbeAttempted) {
+      yield* Effect.forkIn(refreshAccount(), scope);
+    }
   });
 
   const onConfigOptionsUpdated = Effect.fn("AntigravityProvider.onConfigOptionsUpdated")(function* (
@@ -616,6 +738,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
 
   const clearAccountMetadata = Effect.fn("AntigravityProvider.clearAccountMetadata")(function* () {
     yield* resetUsage;
+    accountProbeAttempted = false;
     if (!settings.enabled) return;
     const updatedAt = DateTime.formatIso(yield* DateTime.now);
     const previousModes = yield* SubscriptionRef.modify(metadata, (state) => [
@@ -706,6 +829,7 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
           Effect.provideService(PublishingUsage, true),
         ),
       ),
+      Effect.andThen(Effect.forkIn(refreshAccount(), scope)),
       Effect.asVoid,
     ),
     onSignedOut: clearAccountMetadata(),

@@ -19,6 +19,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   Columns2Icon,
+  FileDiffIcon,
   FlaskConicalOffIcon,
   FolderTreeIcon,
   PilcrowIcon,
@@ -29,7 +30,7 @@ import {
   ChevronsUpDownIcon,
 } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { memo, type MouseEvent, useEffect, useRef, useState } from "react";
+import { memo, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -241,6 +242,23 @@ const DiffFileHeaderSuffix = memo(function DiffFileHeaderSuffix({
     </>
   );
 });
+
+function DiffEmptyNotice({
+  icon,
+  children,
+}: {
+  readonly icon: ReactNode;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-4 text-center">
+      <div className="flex size-9 items-center justify-center rounded-xl border border-border/60 bg-muted/40 text-muted-foreground/75">
+        {icon}
+      </div>
+      <p className="max-w-60 text-xs leading-relaxed text-muted-foreground">{children}</p>
+    </div>
+  );
+}
 
 interface DiffPanelProps {
   mode?: DiffPanelMode;
@@ -787,7 +805,7 @@ export default function DiffPanel({
   const refreshBranchDiffPreview = refreshPreviewQuery;
   const diffRefreshKey = `diff:${activeThreadRefreshKey ?? ""}`;
 
-  // The panel stays mounted while hidden, and edits made outside T3 Code bump no mutation id, so
+  // The panel stays mounted while hidden, and edits made outside Korus bump no mutation id, so
   // showing it revalidates the diff; that also stands in for focus events missed while hidden.
   // A git diff is too costly to repeat on a timer nobody asked for. A diff read within the floor,
   // such as a mutation's refetch while hidden, already counts as that revalidation.
@@ -1610,6 +1628,9 @@ export default function DiffPanel({
           </SharedTooltipTrigger>
         )}
         <span className={cn("contents", narrowHeaderHidden)}>
+          {(canRefreshGitDiff || diffFileKeys.length > 0) && (
+            <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border/65" />
+          )}
           <ToggleGroup
             aria-label={gt`Diff layout`}
             className="shrink-0"
@@ -1629,6 +1650,7 @@ export default function DiffPanel({
               <Columns2Icon className="size-3.5" />
             </Toggle>
           </ToggleGroup>
+          <span aria-hidden="true" className="mx-0.5 h-3.5 w-px shrink-0 bg-border/65" />
         </span>
         <SharedTooltipTrigger
           render={
@@ -1713,17 +1735,17 @@ export default function DiffPanel({
   return (
     <DiffPanelShell mode={mode} header={headerRow}>
       {!activeThread ? (
-        <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        <DiffEmptyNotice icon={<FileDiffIcon className="size-4" aria-hidden="true" />}>
           <T>Select a thread to inspect turn diffs.</T>
-        </div>
+        </DiffEmptyNotice>
       ) : !isGitRepo && !hasRepositoryChanges && !toolCallSelection ? (
-        <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        <DiffEmptyNotice icon={<FileDiffIcon className="size-4" aria-hidden="true" />}>
           <T>Turn diffs are unavailable because this project is not a git repository.</T>
-        </div>
+        </DiffEmptyNotice>
       ) : selectedRunId !== null && orderedTurnDiffSummaries.length === 0 ? (
-        <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
+        <DiffEmptyNotice icon={<FileDiffIcon className="size-4" aria-hidden="true" />}>
           <T>No completed turns yet.</T>
-        </div>
+        </DiffEmptyNotice>
       ) : isGitSelection && !canReadFiles ? (
         fileAccess.isPending ? (
           <DiffPanelLoadingState label={gt`Checking file access...`} />
@@ -1782,13 +1804,19 @@ export default function DiffPanel({
               isLoadingSelectedPatch ? (
                 <DiffPanelLoadingState label={selectedPatchLoadingLabel} />
               ) : (
-                <div className="flex h-full items-center justify-center px-3 py-2 text-xs text-muted-foreground/70">
-                  <p>
-                    {hasNoNetChanges
-                      ? gt`No net changes in this selection.`
-                      : gt`No patch available for this selection.`}
-                  </p>
-                </div>
+                <DiffEmptyNotice
+                  icon={
+                    hasNoNetChanges ? (
+                      <CheckIcon className="size-4" aria-hidden="true" />
+                    ) : (
+                      <FileDiffIcon className="size-4" aria-hidden="true" />
+                    )
+                  }
+                >
+                  {hasNoNetChanges
+                    ? gt`No net changes in this selection.`
+                    : gt`No patch available for this selection.`}
+                </DiffEmptyNotice>
               )
             ) : shownFileEntries.length === 0 && testFileCount > 0 ? (
               <div className="flex h-full flex-wrap items-center justify-center gap-2 px-3 py-2 text-xs text-muted-foreground/70">

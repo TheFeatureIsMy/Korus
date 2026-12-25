@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { T } from "gt-react";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
 
@@ -32,7 +33,13 @@ export function ScrollToEndButton(props: {
   return (
     <div
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
-      style={{ bottom: props.bottom }}
+      style={
+        {
+          bottom: props.bottom,
+          "--glass-opacity": "92%",
+          "--glass-blur": "14px",
+        } as CSSProperties
+      }
     >
       <Button
         data-scroll-to-end="true"

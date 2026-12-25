@@ -300,6 +300,9 @@ interface RightPanelStoreState {
     open: boolean,
   ) => void;
   toggleThreadPanel: (ref: ScopedThreadRef, presentation: ThreadPanelPresentation) => void;
+  floatingMode: boolean;
+  setFloatingMode: (floating: boolean) => void;
+  toggleFloatingMode: () => void;
   removeThread: (ref: ScopedThreadRef) => void;
 }
 
@@ -894,6 +897,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
   persist(
     (set, get) => ({
       byThreadKey: {},
+      floatingMode: false,
+      setFloatingMode: (floating) => set({ floatingMode: floating }),
+      toggleFloatingMode: () => set((state) => ({ floatingMode: !state.floatingMode })),
       pendingMaximizeThreadKey: null,
       requestMaximize: (ref) => set({ pendingMaximizeThreadKey: scopedThreadKey(ref) }),
       consumeMaximizeRequest: (ref) => {
@@ -1558,6 +1564,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
       partialize: (state) => ({
+        floatingMode: state.floatingMode,
         byThreadKey: Object.fromEntries(
           Object.entries(state.byThreadKey).flatMap(([threadKey, threadState]) =>
             isPullRequestsPanelKey(threadKey)

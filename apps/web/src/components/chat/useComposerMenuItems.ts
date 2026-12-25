@@ -265,6 +265,35 @@ export function useComposerMenuItems({
       ];
     }
     if (composerTrigger.kind === "slash-command") {
+      const loadedSkillAndCommandNames = new Set<string>([
+        ...selectedProviderSkills.map((skill) => skill.name.trim().toLowerCase()),
+        ...selectedProviderSlashCommands.map((command) => command.name.trim().toLowerCase()),
+      ]);
+      const builtInCollaborationSlashCommands = (
+        [
+          {
+            id: "slash:handoff",
+            type: "slash-command",
+            command: "handoff",
+            label: "/handoff",
+            description: gt`Hand off this task to another agent with a full briefing`,
+          },
+          {
+            id: "slash:committee",
+            type: "slash-command",
+            command: "committee",
+            label: "/committee",
+            description: gt`Run two contrasting agents in parallel for root-cause analysis and planning`,
+          },
+          {
+            id: "slash:advisor",
+            type: "slash-command",
+            command: "advisor",
+            label: "/advisor",
+            description: gt`Get a read-only second opinion from another agent`,
+          },
+        ] as const
+      ).filter((item) => !loadedSkillAndCommandNames.has(item.command));
       const builtInSlashCommandItems = [
         {
           id: "slash:model",
@@ -302,6 +331,7 @@ export function useComposerMenuItems({
               },
             ] as const)
           : []),
+        ...builtInCollaborationSlashCommands,
       ] satisfies ReadonlyArray<Extract<ComposerCommandItem, { type: "slash-command" }>>;
       const slashMenuSkills = getProviderSkillsForSlashMenu(
         selectedProviderSkills,

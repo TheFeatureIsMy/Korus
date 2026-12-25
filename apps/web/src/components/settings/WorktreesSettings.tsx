@@ -1,6 +1,10 @@
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { useState } from "react";
 
+import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { BranchNamingSettings } from "./BranchNamingSettings";
 import { WorktreeSubmodulesRow } from "./ProjectDefaultsSettings";
@@ -54,6 +58,62 @@ function StartFromRemoteRow() {
   );
 }
 
+const WORKTREE_INCLUDE_EXAMPLE = [
+  "# Copy gitignored local configs into new worktrees",
+  ".env",
+  ".env.local",
+  "config/*.local.json",
+  "!config/production.local.json",
+].join("\n");
+
+function WorktreeIncludeFilesRow() {
+  const gt = useGT();
+  const searchableSetting = useSearchableSetting();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyExample = () => {
+    void navigator.clipboard.writeText(WORKTREE_INCLUDE_EXAMPLE).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+        toastManager.add({
+          type: "success",
+          title: gt`Copied .worktreeinclude template`,
+        });
+      },
+      () => {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not copy to clipboard`,
+        });
+      },
+    );
+  };
+
+  return (
+    <SettingsRow
+      {...searchableSetting("worktree-include-files")}
+      description={
+        <T>
+          Add <code className="font-mono">.worktreeinclude</code> (or{" "}
+          <code className="font-mono">.xcodeinclude</code>) at repo root with gitignore syntax to
+          copy gitignored files like <code className="font-mono">.env</code> into new worktrees.
+        </T>
+      }
+      control={
+        <Button size="xs" variant="outline" onClick={handleCopyExample}>
+          {copied ? (
+            <CheckIcon className="size-3.5" aria-hidden />
+          ) : (
+            <CopyIcon className="size-3.5" aria-hidden />
+          )}
+          <T>Copy example</T>
+        </Button>
+      }
+    />
+  );
+}
+
 export function WorktreesSettingsPanel() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
@@ -68,6 +128,7 @@ export function WorktreesSettingsPanel() {
       >
         {!isProjectScope && <WorktreesDirectoryRow />}
         <StartFromRemoteRow />
+        <WorktreeIncludeFilesRow />
         <AdvancedSettings targetIds={[searchableSetting("worktree-submodules").id]}>
           <WorktreeSubmodulesRow />
         </AdvancedSettings>

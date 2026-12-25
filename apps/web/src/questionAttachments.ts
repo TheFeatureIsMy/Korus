@@ -15,6 +15,9 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { create } from "zustand";
+import { msg } from "gt-react";
+import { toastManager } from "./components/ui/toast";
+import { m } from "./i18n/messages";
 import {
   type ComposerThreadTarget,
   composerTargetKey,
@@ -276,8 +279,20 @@ function returnUnsentAnswersToThreadDraft(
   const images = questionDrafts.flatMap(([, draft]) => draft.images);
   const files = questionDrafts.flatMap(([, draft]) => draft.files);
   if (images.length === 0 && files.length === 0) return;
+  const existingDraft = store.getComposerDraft(target);
+  const existingCount =
+    (existingDraft?.images.length ?? 0) + (existingDraft?.files.length ?? 0);
+  const remainingSlots = Math.max(0, PROVIDER_SEND_TURN_MAX_ATTACHMENTS - existingCount);
+  const requestedCount = images.length + files.length;
   store.addImages(target, images);
   store.addFiles(target, files);
+  if (requestedCount > remainingSlots) {
+    toastManager.add({
+      type: "warning",
+      title: m(msg("The attachment limit has been reached.")),
+      data: { threadRef: scopeThreadRef(environmentId, threadId) },
+    });
+  }
   const moved = useComposerDraftStore.getState().getComposerDraft(target);
   const movedIds = new Set([...(moved?.images ?? []), ...(moved?.files ?? [])].map(({ id }) => id));
   // Only a mounted composer re-serializes images, so carry their saved copies for a reload.

@@ -56,14 +56,67 @@ export const GatewayConfigPatch = Schema.Struct({
 });
 export type GatewayConfigPatch = typeof GatewayConfigPatch.Type;
 
+export const GatewayAccountStatus = Schema.Literals([
+  "healthy",
+  "cooling",
+  "disabled",
+  "unknown",
+]);
+export type GatewayAccountStatus = typeof GatewayAccountStatus.Type;
+
+export const GatewayAccountSeat = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  label: Schema.String,
+  provider: Schema.String,
+  email: Schema.NullOr(Schema.String),
+  status: GatewayAccountStatus,
+  detail: Schema.NullOr(Schema.String),
+  /** Unset means the seat is shared. Native Korus seats can opt out. */
+  shared: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Whether the local proxy can forward with this seat right now.
+   * Native seats are ready when their existing CLI sign-in is on disk and sharing is on.
+   */
+  proxyReady: Schema.optionalKey(Schema.Boolean),
+  latencyMs: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+});
+export type GatewayAccountSeat = typeof GatewayAccountSeat.Type;
+
+export const GatewayStats = Schema.Struct({
+  totalRequests: Schema.Int,
+  failovers: Schema.Int,
+  avgLatencyMs: Schema.NullOr(Schema.Number),
+});
+export type GatewayStats = typeof GatewayStats.Type;
+
+export const GatewayToggleSeatInput = Schema.Struct({
+  seatId: TrimmedNonEmptyString,
+  disabled: Schema.Boolean,
+});
+export type GatewayToggleSeatInput = typeof GatewayToggleSeatInput.Type;
+
+export const GatewayRemoveSeatInput = Schema.Struct({
+  seatId: TrimmedNonEmptyString,
+});
+export type GatewayRemoveSeatInput = typeof GatewayRemoveSeatInput.Type;
+
 export const GatewayClientPreset = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
   description: Schema.String,
   baseUrl: TrimmedNonEmptyString,
   envVars: Schema.Record(Schema.String, Schema.String),
+  autoBindSupported: Schema.optionalKey(Schema.Boolean),
+  bound: Schema.optionalKey(Schema.Boolean),
+  configPath: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type GatewayClientPreset = typeof GatewayClientPreset.Type;
+
+export const GatewaySetClientBindingInput = Schema.Struct({
+  presetId: TrimmedNonEmptyString,
+  enabled: Schema.Boolean,
+});
+export type GatewaySetClientBindingInput = typeof GatewaySetClientBindingInput.Type;
 
 export const GatewayStatus = Schema.Struct({
   enabled: Schema.Boolean,
@@ -80,6 +133,8 @@ export const GatewayStatus = Schema.Struct({
   managementKey: Schema.String,
   routingStrategy: GatewayRoutingStrategy,
   autoRegisterUsageSource: Schema.Boolean,
+  accounts: Schema.optionalKey(Schema.Array(GatewayAccountSeat)),
+  stats: Schema.optionalKey(GatewayStats),
   presets: Schema.Array(GatewayClientPreset),
   lastError: Schema.NullOr(Schema.String),
 });
@@ -91,11 +146,20 @@ export const GatewayStartOAuthInput = Schema.Struct({
 });
 export type GatewayStartOAuthInput = typeof GatewayStartOAuthInput.Type;
 
+export const GatewayStartOAuthOutcome = Schema.Literals([
+  "imported",
+  "needs_local_login",
+  "oauth_started",
+]);
+export type GatewayStartOAuthOutcome = typeof GatewayStartOAuthOutcome.Type;
+
 export const GatewayStartOAuthResult = Schema.Struct({
   provider: GatewayOAuthProvider,
   authUrl: Schema.NullOr(Schema.String),
   deviceCode: Schema.NullOr(Schema.String),
   message: Schema.String,
+  outcome: Schema.optionalKey(GatewayStartOAuthOutcome),
+  checkedPaths: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type GatewayStartOAuthResult = typeof GatewayStartOAuthResult.Type;
 

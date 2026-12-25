@@ -24,6 +24,7 @@ import {
   type EnvironmentId,
   type EnvironmentSpeechModel,
   type EnvironmentSpeechStatus,
+  OpenAiTtsVoice,
   type ProjectId,
   ProviderDriverKind,
   type SpeechAcceleration,
@@ -31,7 +32,9 @@ import {
   type SpeechCustomWords,
   type SpeechModelUnloadTimeout,
   type VoiceShortcutMode,
+  type VoiceTtsEngine,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveSpeechPostProcessingModelSelection } from "@t3tools/shared/serverSettings";
 import {
@@ -54,9 +57,11 @@ import {
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
+  SquareIcon,
   StarIcon,
   Trash2Icon,
   UnlinkIcon,
+  Volume2Icon,
   XIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -89,8 +94,9 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { useEnvironmentProviders, useEnvironments } from "../../state/environments";
-import { useEnvironmentScope } from "../../state/session";
+import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { createVoiceTtsPlayer, type VoiceTtsPlayer } from "../../speech/voiceTtsPlayer";
 import {
   useEnvironmentSpeechInput,
   APPLE_SPEECH_LABEL,
@@ -1429,6 +1435,19 @@ export function VoiceSettingsPanel() {
   const { environments } = useEnvironments();
   const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
   const prepared = destination.cloudProvider ? null : destination.prepared;
+  const ttsPrepared = Option.getOrNull(
+    usePreparedConnection(destination.environmentId ?? environments[0]?.environmentId ?? null),
+  );
+  const ttsPreviewPlayerRef = useRef<VoiceTtsPlayer | null>(null);
+  const [isPreviewingTts, setIsPreviewingTts] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stop TTS preview playback on unmount
+  useEffect(
+    () => () => {
+      ttsPreviewPlayerRef.current?.stop();
+      ttsPreviewPlayerRef.current = null;
+    },
+    [],
+  );
   const catalog = useVoiceModels(prepared);
 
   const microphoneRefreshId = useRef(0);
@@ -1992,6 +2011,206 @@ export function VoiceSettingsPanel() {
             }
           />
         ) : null}
+      </SettingsSection>
+
+      <SettingsSection id="voice-call-section" title={gt`Voice call & speech output`}>
+        <SettingsRow
+          {...setting("voice-call-tts")}
+          title={gt`Speech output engine`}
+          description={gt`Choose whether voice calls speak assistant replies with your offline system voice or OpenAI TTS.`}
+          control={
+            <Select
+              value={settings.voiceTtsEngine}
+              onValueChange={(value) => {
+                if (value === "system" || value === "openai") {
+                  void updateClientSettings({ voiceTtsEngine: value as VoiceTtsEngine });
+                }
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Speech output engine`}>
+                <SelectValue>
+                  {settings.voiceTtsEngine === "openai"
+                    ? gt`OpenAI TTS`
+                    : gt`System voice (offline)`}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem value="system">
+                  <T>System voice (offline)</T>
+                </SelectItem>
+                <SelectItem value="openai">
+                  <T>OpenAI TTS</T>
+                </SelectItem>
+              </SelectPopup>
+            </Select>
+          }
+        />
+
+        <SettingsRow
+          title={gt`Voice`}
+          description={
+            settings.voiceTtsEngine === "openai"
+              ? gt`Select an OpenAI TTS voice for live voice calls.`
+              : gt`Optional OS speech voice name. Leave blank to use your system default.`
+          }
+          control={
+            settings.voiceTtsEngine === "openai" ? (
+              <Select
+                value={
+                  OpenAiTtsVoice.literals.includes(
+                    settings.voiceTtsVoice as (typeof OpenAiTtsVoice.literals)[number],
+                  )
+                    ? settings.voiceTtsVoice
+                    : "alloy"
+                }
+                onValueChange={(value) => {
+                  if (value) void updateClientSettings({ voiceTtsVoice: value });
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={gt`OpenAI TTS voice`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {OpenAiTtsVoice.literals.map((voiceName) => (
+                    <SelectItem key={voiceName} value={voiceName}>
+                      {voiceName}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            ) : (
+              <Input
+                key={settings.voiceTtsVoice}
+                defaultValue={settings.voiceTtsVoice}
+                maxLength={120}
+                placeholder={gt`Default system voice`}
+                aria-label={gt`System voice name`}
+                className="@min-[32rem]/settings-row:w-52"
+                onBlur={(event) => {
+                  const next = event.target.value.trim();
+                  if (next !== settings.voiceTtsVoice) {
+                    void updateClientSettings({ voiceTtsVoice: next });
+                  }
+                }}
+              />
+            )
+          }
+        />
+
+        <SettingsRow
+          title={gt`Speech speed`}
+          description={gt`Playback speed used when speaking assistant replies aloud.`}
+          control={
+            <Select
+              value={String(settings.voiceTtsRate)}
+              onValueChange={(value) => {
+                const parsed = Number(value);
+                if (Number.isFinite(parsed) && parsed >= 0.5 && parsed <= 2) {
+                  void updateClientSettings({ voiceTtsRate: parsed });
+                }
+              }}
+            >
+              <SelectTrigger size="sm" aria-label={gt`Speech speed`}>
+                <SelectValue>{`${settings.voiceTtsRate}x`}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {([0.85, 1, 1.15, 1.3, 1.5] as const).map((rate) => (
+                  <SelectItem key={rate} value={String(rate)}>
+                    {`${rate}x`}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+
+        <SettingsRow
+          title={gt`Auto-speak assistant replies`}
+          description={gt`Automatically read new assistant responses aloud during an active voice call.`}
+          control={
+            <Switch
+              aria-label={gt`Auto-speak assistant replies`}
+              checked={settings.voiceCallAutoSpeak}
+              onCheckedChange={(checked) =>
+                void updateClientSettings({ voiceCallAutoSpeak: checked })
+              }
+            />
+          }
+        />
+
+        <SettingsRow
+          title={gt`Hands-free voice approvals`}
+          description={gt`Read pending approvals aloud and accept spoken approve or reject commands during voice calls.`}
+          control={
+            <Switch
+              aria-label={gt`Hands-free voice approvals`}
+              checked={settings.voiceCallHandsFree}
+              onCheckedChange={(checked) =>
+                void updateClientSettings({ voiceCallHandsFree: checked })
+              }
+            />
+          }
+        />
+
+        <SettingsRow
+          title={gt`Preview speech output`}
+          description={gt`Test the current speech engine, voice, and playback speed.`}
+          control={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                if (isPreviewingTts) {
+                  ttsPreviewPlayerRef.current?.stop();
+                  setIsPreviewingTts(false);
+                  return;
+                }
+                if (!ttsPreviewPlayerRef.current) {
+                  ttsPreviewPlayerRef.current = createVoiceTtsPlayer();
+                }
+                void ttsPreviewPlayerRef.current
+                  .speak(
+                    gt`Voice call output is ready. Assistant replies and approval prompts will sound like this.`,
+                    {
+                      engine: settings.voiceTtsEngine,
+                      voice: settings.voiceTtsVoice,
+                      rate: settings.voiceTtsRate,
+                      prepared: ttsPrepared,
+                      preferredLanguage: settings.speechLanguage,
+                      onStateChange: setIsPreviewingTts,
+                      onFallbackToSystem: () => {
+                        toastManager.add({
+                          type: "info",
+                          title: gt`OpenAI TTS unavailable; using system voice`,
+                        });
+                      },
+                    },
+                  )
+                  .catch((error) => {
+                    setIsPreviewingTts(false);
+                    toastManager.add({
+                      type: "error",
+                      title: gt`Could not preview voice`,
+                      description: thrownErrorMessage(error),
+                    });
+                  });
+              }}
+            >
+              {isPreviewingTts ? (
+                <>
+                  <SquareIcon aria-hidden className="size-3.5" />
+                  <T>Stop</T>
+                </>
+              ) : (
+                <>
+                  <Volume2Icon aria-hidden className="size-3.5" />
+                  <T>Test voice</T>
+                </>
+              )}
+            </Button>
+          }
+        />
       </SettingsSection>
     </SettingsPageContainer>
   );

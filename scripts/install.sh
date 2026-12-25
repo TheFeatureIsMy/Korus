@@ -1,24 +1,26 @@
 #!/bin/sh
-# Installs the T3 Code CLI from a GitHub Release archive. Needs only sh, tar,
+# Installs the XCode CLI from a configured release archive. Needs only sh, tar,
 # sha256sum or shasum, and curl or wget; no Node, npm, or compiler.
 #
-#   curl -fsSL https://t3.codes/install.sh | sh
-#
 # Environment:
+#   T3CODE_RELEASE_BASE_URL  base URL for releases/download (required unless T3CODE_REPO is set)
+#   T3CODE_REPO              GitHub owner/repo if using GitHub Releases
 #   T3CODE_CHANNEL           release train to follow: stable, nightly, or preview
-#                            (default: stable; preview is a maintainers' test train)
 #   T3CODE_VERSION           exact version to install (overrides T3CODE_CHANNEL)
-#   T3CODE_HOME              T3 home directory (default: ~/.t3)
+#   T3CODE_HOME              home directory (default: ~/.t3)
 #   T3CODE_INSTALL_BIN_DIR   where the `t3` command goes (default: ~/.local/bin)
-#   T3CODE_RELEASE_BASE_URL  mirror for releases/download (default: GitHub)
-#
-# The archive is unpacked into $T3CODE_HOME/runtime/versions/<version>, the
-# same layout `t3 service install` uses, so the service reuses this download
-# instead of fetching the release again.
 set -eu
 
-repo="pingdotgg/t3code"
-base_url="${T3CODE_RELEASE_BASE_URL:-https://github.com/${repo}/releases/download}"
+repo="${XCODE_REPO:-${T3CODE_REPO:-}}"
+base_url="${XCODE_RELEASE_BASE_URL:-${T3CODE_RELEASE_BASE_URL:-}}"
+if [ -z "$base_url" ]; then
+  if [ -n "$repo" ]; then
+    base_url="https://github.com/${repo}/releases/download"
+  else
+    printf 't3 install: set T3CODE_RELEASE_BASE_URL or T3CODE_REPO before running this installer.\n' >&2
+    exit 1
+  fi
+fi
 t3_home="${T3CODE_HOME:-$HOME/.t3}"
 case "$t3_home" in
   /*) ;;
@@ -171,7 +173,7 @@ case "$(uname -m)" in
   *) fail "unsupported architecture $(uname -m)" ;;
 esac
 if [ "${platform}-${arch}" = darwin-x64 ]; then
-  fail "there is no t3 CLI for Intel Macs. Install the desktop app from https://t3.codes/download, or run a server from source: https://github.com/${repo}/blob/main/docs/user/install.md#intel-macs"
+  fail "there is no prebuilt CLI for Intel Macs. Use the XCode desktop app or run a server from source."
 fi
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 if command -v sha256sum >/dev/null 2>&1; then

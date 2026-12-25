@@ -108,18 +108,18 @@
               chrome: "oklch(0.245899 0.019144 42.044)",
             },
           },
-          iris: {
+          claude: {
             light: {
-              background: "oklch(0.976531 0.003855 303.226)",
-              foreground: "oklch(0.222003 0.03479 328.979)",
-              accent: "oklch(0.525348 0.15373 294.176)",
-              chrome: "oklch(0.976531 0.003855 303.226)",
+              background: "oklch(0.981 0.0038 72)",
+              foreground: "oklch(0.214 0.004 65)",
+              accent: "oklch(0.568 0.138 39)",
+              chrome: "oklch(0.981 0.0038 72)",
             },
             dark: {
-              background: "oklch(0.225975 0.031062 293.741)",
-              foreground: "oklch(0.990339 0.008411 325.64)",
-              accent: "oklch(0.671712 0.169136 293.929)",
-              chrome: "oklch(0.225975 0.031062 293.741)",
+              background: "oklch(0.228 0.004 68)",
+              foreground: "oklch(0.946 0.005 75)",
+              accent: "oklch(0.672 0.131 39)",
+              chrome: "oklch(0.228 0.004 68)",
             },
           },
         };
@@ -137,12 +137,12 @@
           "grove",
           "ocean",
           "ember",
-          "iris",
+          "claude",
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",
           "t3-ember",
-          "t3-iris",
+          "t3-claude",
         ];
         const setThemeColor = (color) => {
           for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
@@ -226,7 +226,7 @@
             "t3-grove": "grove",
             "t3-ocean": "ocean",
             "t3-ember": "ember",
-            "t3-iris": "iris",
+            "t3-claude": "claude",
           };
           const isLegacyT3ChatDark = storedTheme === "t3-chat-dark";
           const themeId =
@@ -424,6 +424,96 @@
         color: inherit;
       }
 
+      #boot-shell::before,
+      #boot-shell::after {
+        content: "";
+        position: absolute;
+        inset: -25%;
+        pointer-events: none;
+        transform-origin: 85% 10%;
+        will-change: transform, opacity;
+      }
+
+      #boot-shell::before {
+        background:
+          radial-gradient(ellipse 68% 58% at 86% 10%, rgba(37, 99, 235, 0.2), transparent 68%),
+          conic-gradient(
+            from 206deg at 86% 10%,
+            transparent 0deg,
+            rgba(37, 99, 235, 0.16) 14deg,
+            transparent 28deg,
+            rgba(99, 102, 241, 0.14) 44deg,
+            transparent 62deg,
+            rgba(37, 99, 235, 0.1) 76deg,
+            transparent 94deg
+          );
+        animation: boot-shell-rays-a 6s ease-in-out infinite alternate;
+      }
+
+      #boot-shell::after {
+        background:
+          radial-gradient(ellipse 52% 46% at 74% 20%, rgba(99, 102, 241, 0.12), transparent 72%),
+          conic-gradient(
+            from 214deg at 86% 10%,
+            transparent 0deg,
+            rgba(99, 102, 241, 0.12) 18deg,
+            transparent 36deg,
+            rgba(37, 99, 235, 0.11) 56deg,
+            transparent 78deg
+          );
+        animation: boot-shell-rays-b 8s ease-in-out infinite alternate;
+      }
+
+      html.dark #boot-shell::before {
+        background:
+          radial-gradient(ellipse 68% 58% at 86% 10%, rgba(147, 197, 253, 0.24), transparent 68%),
+          conic-gradient(
+            from 206deg at 86% 10%,
+            transparent 0deg,
+            rgba(147, 197, 253, 0.18) 14deg,
+            transparent 28deg,
+            rgba(196, 181, 253, 0.15) 44deg,
+            transparent 62deg,
+            rgba(147, 197, 253, 0.11) 76deg,
+            transparent 94deg
+          );
+      }
+
+      html.dark #boot-shell::after {
+        background:
+          radial-gradient(ellipse 52% 46% at 74% 20%, rgba(196, 181, 253, 0.15), transparent 72%),
+          conic-gradient(
+            from 214deg at 86% 10%,
+            transparent 0deg,
+            rgba(196, 181, 253, 0.14) 18deg,
+            transparent 36deg,
+            rgba(147, 197, 253, 0.12) 56deg,
+            transparent 78deg
+          );
+      }
+
+      @keyframes boot-shell-rays-a {
+        0% {
+          opacity: 0.78;
+          transform: translate3d(0, 0, 0) rotate(-1.5deg) scale(1);
+        }
+        100% {
+          opacity: 1;
+          transform: translate3d(-1.5%, 1%, 0) rotate(2deg) scale(1.03);
+        }
+      }
+
+      @keyframes boot-shell-rays-b {
+        0% {
+          opacity: 0.9;
+          transform: translate3d(-1%, 0.5%, 0) rotate(1.5deg) scale(1.02);
+        }
+        100% {
+          opacity: 0.65;
+          transform: translate3d(1%, -0.5%, 0) rotate(-2deg) scale(0.99);
+        }
+      }
+
       html[data-theme-selected="true"] #boot-shell {
         background: var(--boot-background);
         color: var(--boot-foreground);
@@ -437,32 +527,52 @@
         align-items: center;
         justify-content: center;
         gap: 14px;
-        width: 120px;
-        height: 120px;
-      }
-
-      #boot-shell-card::before {
-        content: "";
-        position: absolute;
-        inset: 4px;
-        border-radius: 32px;
-        background: radial-gradient(
-          circle,
-          color-mix(in srgb, currentColor 14%, transparent) 0%,
-          transparent 72%
-        );
-        animation: boot-shell-glow 2.2s ease-in-out infinite;
-        pointer-events: none;
       }
 
       #boot-shell-logo {
         position: relative;
-        width: 72px;
-        height: 72px;
-        border-radius: 18px;
+        width: 76px;
+        height: 76px;
         object-fit: contain;
-        box-shadow: 0 12px 32px color-mix(in srgb, #000000 35%, transparent);
         animation: boot-shell-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      #boot-shell-wordmark {
+        position: relative;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+        animation: boot-shell-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+      }
+
+      #boot-shell-bar {
+        position: relative;
+        width: 112px;
+        height: 2.5px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: color-mix(in srgb, currentColor 12%, transparent);
+      }
+
+      #boot-shell-bar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 46%;
+        border-radius: inherit;
+        background: currentColor;
+        opacity: 0.72;
+        animation: boot-shell-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      @keyframes boot-shell-sweep {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(240%);
+        }
       }
 
       @keyframes boot-shell-enter {
@@ -489,11 +599,11 @@
       }
 
       #boot-shell-progress {
-        position: absolute;
-        top: 100%;
+        margin: 0;
+        min-height: 18px;
         width: min(360px, 80vw);
         text-align: center;
-        font: 13px system-ui;
+        font: 12px system-ui;
         opacity: 0.7;
       }
 
@@ -733,13 +843,15 @@
       if (desktopDisplayName) document.title = desktopDisplayName;
     </script>
     <!-- vite.config.ts stamps the web build's channel into this title. -->
-    <title>XCode</title>
+    <title>Korus</title>
   </head>
   <body>
     <div id="root">
       <div id="boot-shell">
-        <div id="boot-shell-card" aria-label="XCode splash screen">
-          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="XCode" />
+        <div id="boot-shell-card" aria-label="Korus splash screen">
+          <img id="boot-shell-logo" src="/apple-touch-icon.png" alt="Korus" />
+          <span id="boot-shell-wordmark">Korus</span>
+          <span id="boot-shell-bar" aria-hidden="true"></span>
           <p id="boot-shell-progress" role="status" aria-live="polite"></p>
         </div>
       </div>

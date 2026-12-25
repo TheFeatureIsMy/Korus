@@ -17,7 +17,10 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -33,13 +36,18 @@ import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
+import {
+  buildAdapterRequest,
+  isBuiltInHttpAdapter,
+  parseAdapterQuotaResponse,
+  resolveLocalAdapterToken,
+} from "./providerQuotaAdapters.ts";
 
-const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
-const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
+const readResponseTextUpTo1MiB = Effect.fn("UsageLimitSources.readResponseTextUpTo1MiB")(function* (
   response: HttpClientResponse.HttpClientResponse,
 ) {
   let bytes = 0;
-  const text = yield* response.stream.pipe(
+  return yield* response.stream.pipe(
     Stream.mapEffect((chunk) => {
       bytes += chunk.byteLength;
       return bytes > 1024 * 1024
@@ -58,6 +66,14 @@ const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResp
       (text, chunk) => text + chunk,
     ),
   );
+});
+
+const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
+const decodeHttpQuotaResponse = Effect.fn("UsageLimitSources.decodeHttpQuotaResponse")(function* (
+  response: HttpClientResponse.HttpClientResponse,
+) {
+  const text = yield* readResponseTextUpTo1MiB(response);
   return yield* decodeHttpQuotaJson(text);
 });
 
@@ -174,6 +190,23 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+  const fsOption = yield* Effect.serviceOption(FileSystem.FileSystem);
+  const pathOption = yield* Effect.serviceOption(Path.Path);
+  const readLocalText = Option.match(fsOption, {
+    onNone: () => () => Effect.succeed(null),
+    onSome: (fs) => (filePath: string) =>
+      fs.readFileString(filePath).pipe(Effect.orElseSucceed(() => null)),
+  });
+  const joinLocalPath = Option.match(pathOption, {
+    onNone:
+      () =>
+      (...parts: ReadonlyArray<string>) =>
+        parts.join("/"),
+    onSome:
+      (path) =>
+      (...parts: ReadonlyArray<string>) =>
+        path.join(...parts),
+  });
   const readManagementKey = Effect.fn("UsageLimitSources.readManagementKey")(function* (
     config: UsageLimitSourceConfig,
   ) {
@@ -190,8 +223,10 @@ export const make = Effect.gen(function* () {
     id: UsageLimitSourceId,
     config: UsageLimitSourceConfig,
   ) {
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
+    const now = yield* DateTime.now;
+    const checkedAt = DateTime.formatIso(now);
     const url = URL.parse(config.url);
+    const adapter = config.adapter ?? "generic";
     const base = {
       id,
       kind: config.kind,
@@ -205,6 +240,7 @@ export const make = Effect.gen(function* () {
       // A token or query can scope the dataset, and neither may reach clients, so only an
       // anonymous bare URL names a source that environments share. Its path is kept as is.
       ...(config.kind === "http" &&
+      adapter === "generic" &&
       url &&
       /^https?:$/.test(url.protocol) &&
       !url.search &&
@@ -220,6 +256,67 @@ export const make = Effect.gen(function* () {
       }
       if (typeof config.managementKey !== "string" && !managementKey) {
         return { ...base, accounts: [], error: "Could not resolve the quota source token." };
+      }
+      if (isBuiltInHttpAdapter(adapter)) {
+        let token = managementKey;
+        if (!token) {
+          const local = yield* resolveLocalAdapterToken(adapter, url, {
+            nowMs: DateTime.toEpochMillis(now),
+            readText: readLocalText,
+            joinPath: joinLocalPath,
+          });
+          if (local.kind === "expired") {
+            return {
+              ...base,
+              accounts: [],
+              error: "Saved credentials expired; please sign in again.",
+            };
+          }
+          if (local.kind === "missing") {
+            return {
+              ...base,
+              accounts: [],
+              error: "No token configured and no local credentials found.",
+            };
+          }
+          token = local.token;
+        }
+        const request = buildAdapterRequest(adapter, url, token);
+        const result = yield* http.execute(request).pipe(
+          Effect.flatMap(
+            Effect.fn("UsageLimitSources.handleAdapterResponse")(function* (response) {
+              if (response.status === 401 || response.status === 403) {
+                return {
+                  ok: false as const,
+                  error: `Authentication rejected (HTTP ${response.status}).`,
+                };
+              }
+              if (response.status < 200 || response.status >= 300) {
+                return {
+                  ok: false as const,
+                  error: `Could not read ${base.label} quota (HTTP ${response.status}).`,
+                };
+              }
+              const text = yield* readResponseTextUpTo1MiB(response);
+              const parsed = yield* decodeUnknownJson(text);
+              return parseAdapterQuotaResponse(adapter, parsed, url);
+            }),
+          ),
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+          Effect.timeout("10 seconds"),
+          Effect.result,
+        );
+        if (result._tag === "Failure") {
+          yield* Effect.logDebug("built-in quota adapter failed", {
+            id,
+            adapter,
+            cause: result.failure,
+          });
+          return { ...base, accounts: [], error: `Could not read ${base.label} quota.` };
+        }
+        return result.success.ok
+          ? { ...base, accounts: [], quotaAccounts: result.success.accounts }
+          : { ...base, accounts: [], error: result.success.error };
       }
       const request = HttpClientRequest.get(url).pipe(
         HttpClientRequest.setHeader("Accept", "application/json"),

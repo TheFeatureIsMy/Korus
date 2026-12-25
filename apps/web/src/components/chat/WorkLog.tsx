@@ -23,13 +23,13 @@ export function WorkLogBlock({
 }) {
   return (
     <div
-      className={
+      className={cn(
         continues || layout === "group-header"
           ? "pb-0"
           : layout === "group-content"
-            ? "pb-1"
-            : "pb-2"
-      }
+            ? "ml-2.5 border-l border-border/45 pl-3 pb-1.5"
+            : "pb-2",
+      )}
     >
       {children}
     </div>
@@ -61,7 +61,7 @@ function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowCont
     <div
       {...lineProps}
       className={cn(
-        "flex min-h-6 min-w-0 gap-1.5 text-sm leading-relaxed select-none [&_*]:select-none",
+        "flex min-h-6 min-w-0 gap-1.5 text-xs leading-5 select-none [&_*]:select-none",
         wrapLabel ? "items-start" : "items-center",
         lineProps.role === "button" && focusRingClassName,
       )}
@@ -91,9 +91,9 @@ function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowCont
 function useRowClassName(interactive: boolean, focusable = interactive) {
   const grouped = use(GroupedRows);
   return cn(
-    "group/timeline-row relative w-full min-w-0 rounded-md px-0.5 text-left transition-colors",
+    "group/timeline-row relative w-full min-w-0 rounded-md px-1.5 text-left transition-colors",
     grouped ? "py-0" : "py-0.5",
-    interactive && "cursor-pointer",
+    interactive && "cursor-pointer hover:bg-muted/45",
     focusable && focusRingClassName,
   );
 }
@@ -155,7 +155,7 @@ export function WorkLogDetails({
   followLive = false,
 }: {
   children: ReactNode;
-  kind?: "text" | "panel" | "compact-panel" | "media";
+  kind?: "text" | "panel" | "scroll-panel" | "compact-panel" | "media";
 
   followLive?: boolean;
 }) {
@@ -179,11 +179,13 @@ export function WorkLogDetails({
         "cursor-auto",
         kind === "text"
           ? "ms-7 flex max-h-96 flex-col gap-3 overflow-auto px-0.5 py-1 select-text"
-          : kind === "panel"
-            ? "ms-1 mt-0.5 mb-1.5 pb-2"
-            : kind === "compact-panel"
-              ? "ms-1 my-0.5"
-              : "ms-1 mt-1",
+          : kind === "scroll-panel"
+            ? "ms-1 mt-1 mb-1.5 max-h-96 overflow-auto pb-1 select-text"
+            : kind === "panel"
+              ? "ms-1 mt-0.5 mb-1.5 pb-2"
+              : kind === "compact-panel"
+                ? "ms-1 my-0.5"
+                : "ms-1 mt-1",
       )}
       onClick={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}

@@ -1,24 +1,32 @@
 import {
+  type GatewayAccountSeat,
+  type GatewayAccountStatus,
   type GatewayClientPreset,
   GatewayConfig,
   type GatewayConfigPatch,
   GatewayError,
   type GatewayOAuthProvider,
+  type GatewayRemoveSeatInput,
+  type GatewaySetClientBindingInput,
   type GatewayStartOAuthInput,
   type GatewayStartOAuthResult,
   type GatewayState,
+  type GatewayStats,
   type GatewayStatus,
+  type GatewayToggleSeatInput,
   UsageLimitSourceId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -29,8 +37,35 @@ import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { exhaustedUsageWindow, providerRemainingQuotaPercent } from "@t3tools/shared/usageLimits";
 import * as ServerConfig from "../config.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { type BuiltinGatewaySeat, startBuiltinGatewayServer } from "./BuiltinGatewayServer.ts";
+import {
+  asNonEmptyString,
+  asRecord,
+  binaryFileName,
+  buildClientPresets,
+  buildCliproxyYaml,
+  CODEX_BLOCK_END,
+  CODEX_BLOCK_START,
+  configHomeFromInstance,
+  defaultUpstreamForProvider,
+  extractTokenFromCredentialRecord,
+  localCredentialCandidatePaths,
+  normalizeProviderLabel,
+  oauthFlagForProvider,
+  oauthProviderForDriver,
+  parseAccountSeatFromRecord,
+  sharedCredentialPaths,
+  stripCodexManagedBlock,
+} from "./GatewaySidecarSupport.ts";
+import {
+  beginXaiDeviceFlow,
+  completeXaiDeviceFlow,
+  xaiCredentialDocument,
+} from "@t3tools/provider-grok/server/xaiOAuth";
 
 const LOCAL_GATEWAY_USAGE_SOURCE_ID = UsageLimitSourceId.make("local-gateway");
 
@@ -46,12 +81,20 @@ const decodePersistedState = Schema.decodeUnknownOption(
   Schema.fromJsonString(PersistedGatewayState),
 );
 const encodePersistedState = Schema.encodeSync(Schema.fromJsonString(PersistedGatewayState));
+const UnknownJsonSchema = Schema.fromJsonString(Schema.Unknown);
+const decodeUnknownJsonOption = Schema.decodeUnknownOption(UnknownJsonSchema);
+const decodeUnknownJsonEffect = Schema.decodeUnknownEffect(UnknownJsonSchema);
+const encodeUnknownJsonPretty = Schema.encodeSync(
+  Schema.fromJsonString(Schema.Unknown, { space: 2 }),
+);
+const encodeJsonStringLiteral = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 interface RuntimeGatewayProcess {
   readonly state: GatewayState;
   readonly processScope: Scope.Closeable | null;
   readonly binaryPath: string | null;
   readonly lastError: string | null;
+  readonly getStats?: (() => GatewayStats) | null;
 }
 
 export interface GatewaySidecarServiceShape {
@@ -62,6 +105,18 @@ export interface GatewaySidecarServiceShape {
   readonly startOAuth: (
     input: GatewayStartOAuthInput,
   ) => Effect.Effect<GatewayStartOAuthResult, GatewayError>;
+  readonly setClientBinding: (
+    input: GatewaySetClientBindingInput,
+  ) => Effect.Effect<GatewayStatus, GatewayError>;
+  readonly probePool: Effect.Effect<GatewayStatus, GatewayError>;
+  readonly toggleSeat: (
+    input: GatewayToggleSeatInput,
+  ) => Effect.Effect<GatewayStatus, GatewayError>;
+  readonly removeSeat: (
+    input: GatewayRemoveSeatInput,
+  ) => Effect.Effect<GatewayStatus, GatewayError>;
+  /** Capture ProviderRegistry from the caller. The gateway layer starts before that service exists. */
+  readonly adoptCallerContext: Effect.Effect<void>;
 }
 
 const defaultUnavailableStatus = (): GatewayStatus => {
@@ -81,6 +136,7 @@ const defaultUnavailableStatus = (): GatewayStatus => {
     managementKey: "",
     routingStrategy: config.routingStrategy,
     autoRegisterUsageSource: config.autoRegisterUsageSource,
+    accounts: [],
     presets: [],
     lastError: null,
   };
@@ -97,103 +153,17 @@ export class GatewaySidecarService extends Context.Reference<GatewaySidecarServi
       stop: Effect.succeed(defaultUnavailableStatus()),
       startOAuth: () =>
         Effect.fail(new GatewayError({ detail: "Gateway sidecar service is not mounted." })),
+      setClientBinding: () =>
+        Effect.fail(new GatewayError({ detail: "Gateway sidecar service is not mounted." })),
+      probePool: Effect.fail(new GatewayError({ detail: "Gateway sidecar service is not mounted." })),
+      toggleSeat: () =>
+        Effect.fail(new GatewayError({ detail: "Gateway sidecar service is not mounted." })),
+      removeSeat: () =>
+        Effect.fail(new GatewayError({ detail: "Gateway sidecar service is not mounted." })),
+      adoptCallerContext: Effect.void,
     }),
   },
 ) {}
-
-function binaryFileName(platform: string): string {
-  return platform === "win32" ? "cli-proxy-api.exe" : "cli-proxy-api";
-}
-
-function buildCliproxyYaml(input: {
-  readonly host: string;
-  readonly port: number;
-  readonly managementKey: string;
-  readonly apiKey: string;
-  readonly authDir: string;
-  readonly routingStrategy: GatewayConfig["routingStrategy"];
-}): string {
-  const yamlString = (value: string) => JSON.stringify(value);
-  return [
-    "config-version: 8",
-    "server:",
-    `  host: ${yamlString(input.host)}`,
-    `  port: ${input.port}`,
-    "management:",
-    "  allow-remote: false",
-    `  secret-key: ${yamlString(input.managementKey)}`,
-    "  disable-control-panel: false",
-    "access:",
-    "  api-keys:",
-    `    - ${yamlString(input.apiKey)}`,
-    "routing:",
-    `  strategy: ${yamlString(input.routingStrategy)}`,
-    "oauth:",
-    `  auth-dir: ${yamlString(input.authDir)}`,
-    "",
-  ].join("\n");
-}
-
-function buildClientPresets(baseUrl: string, apiKey: string): ReadonlyArray<GatewayClientPreset> {
-  const openaiBaseUrl = `${baseUrl}/v1`;
-  return [
-    {
-      id: "claude",
-      name: "Claude Code / Claude Desktop",
-      description: "Route Anthropic-compatible clients through the local gateway.",
-      baseUrl,
-      envVars: {
-        ANTHROPIC_BASE_URL: baseUrl,
-        ANTHROPIC_AUTH_TOKEN: apiKey,
-      },
-    },
-    {
-      id: "codex",
-      name: "Codex CLI / Codex App",
-      description: "Route OpenAI / Codex clients through the local gateway.",
-      baseUrl: openaiBaseUrl,
-      envVars: {
-        OPENAI_BASE_URL: openaiBaseUrl,
-        OPENAI_API_KEY: apiKey,
-      },
-    },
-    {
-      id: "qoder",
-      name: "Qoder / Generic OpenAI Client",
-      description: "Configure Qoder or OpenAI-compatible tools against the local gateway.",
-      baseUrl: openaiBaseUrl,
-      envVars: {
-        OPENAI_API_BASE: openaiBaseUrl,
-        OPENAI_API_KEY: apiKey,
-      },
-    },
-  ];
-}
-
-function oauthFlagForProvider(provider: GatewayOAuthProvider): string {
-  switch (provider) {
-    case "claude":
-      return "-claude-login";
-    case "codex":
-      return "-codex-login";
-    case "codex-device":
-      return "-codex-device-login";
-    case "xai":
-      return "-xai-login";
-    case "antigravity":
-      return "-antigravity-login";
-    case "copilot":
-      return "-copilot-login";
-    case "kimi":
-      return "-kimi-login";
-    case "kimi-ai":
-      return "-kimi-ai-login";
-    case "devin":
-      return "-devin-login";
-    case "meta":
-      return "-meta-login";
-  }
-}
 
 export const make = Effect.gen(function* () {
   const serviceScope = yield* Effect.scope;
@@ -209,9 +179,13 @@ export const make = Effect.gen(function* () {
 
   const gatewayDir = path.join(serverConfig.stateDir, "gateway");
   const statePath = path.join(gatewayDir, "state.json");
+  const clientBackupPath = path.join(gatewayDir, "client-backups.json");
   const yamlPath = path.join(gatewayDir, "cliproxy.yaml");
   const authDir = path.join(gatewayDir, "auth");
   const logPath = path.join(serverConfig.logsDir, "gateway-sidecar.log");
+  const homeDir = env.HOME?.trim() || env.USERPROFILE?.trim() || null;
+  const claudeSettingsPath = homeDir ? path.join(homeDir, ".claude", "settings.json") : null;
+  const codexConfigPath = homeDir ? path.join(homeDir, ".codex", "config.toml") : null;
 
   const lifecycleLock = yield* Semaphore.make(1);
 
@@ -311,11 +285,27 @@ export const make = Effect.gen(function* () {
 
   const initialBinary = yield* resolveBinaryPath(initialPersisted.config.binaryPath);
   const persistedRef = yield* Ref.make(initialPersisted);
+  // The gateway layer is built before ProviderRegistry. A lookup here is empty in production,
+  // so remember a registry seen later (status RPC or the post-boot adopt) and use that too.
+  const seenRegistry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+  const nativeRegistryRef = yield* Ref.make<ProviderRegistry.ProviderRegistry["Service"] | null>(
+    Option.isSome(seenRegistry) ? seenRegistry.value : null,
+  );
+  const currentNativeRegistry = Effect.gen(function* () {
+    const current = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    if (Option.isSome(current)) {
+      yield* Ref.set(nativeRegistryRef, current.value);
+      return current;
+    }
+    return Option.fromNullOr(yield* Ref.get(nativeRegistryRef));
+  });
+  const latencyBySeatId = new Map<string, number | null>();
   const runtimeRef = yield* Ref.make<RuntimeGatewayProcess>({
     state: "stopped",
     processScope: null,
     binaryPath: initialBinary,
     lastError: null,
+    getStats: null,
   });
 
   const syncUsageSource = Effect.fn("GatewaySidecarService.syncUsageSource")(function* (
@@ -352,11 +342,190 @@ export const make = Effect.gen(function* () {
       .pipe(Effect.ignoreCause({ log: true }));
   });
 
+  const findSharedCliToken = Effect.fn("GatewaySidecarService.findSharedCliToken")(function* (
+    driver: string,
+    configHome: string | null,
+  ) {
+    for (const candidatePath of sharedCredentialPaths(driver, configHome, homeDir, path)) {
+      const raw = yield* fs.readFileString(candidatePath).pipe(Effect.option);
+      if (raw._tag === "None") continue;
+      const decoded = decodeUnknownJsonOption(raw.value);
+      const parsed = decoded._tag === "Some" ? asRecord(decoded.value) : null;
+      if (!parsed) continue;
+      const token = extractTokenFromCredentialRecord(parsed);
+      if (token) return token;
+    }
+    return null;
+  });
+
+  const loadAccounts = Effect.fn("GatewaySidecarService.loadAccounts")(function* (
+    persisted: PersistedGatewayState,
+    runtime: RuntimeGatewayProcess,
+  ) {
+      const seats: GatewayAccountSeat[] = [];
+      if (runtime.state === "running") {
+        const mgmtUrl = `http://127.0.0.1:${persisted.config.port}/v0/management/auth-files`;
+        const mgmtSeats = yield* http
+          .get(mgmtUrl, {
+            headers: { Authorization: `Bearer ${persisted.managementKey}` },
+          })
+          .pipe(
+            Effect.flatMap((res) => (res.status >= 200 && res.status < 300 ? res.json : Effect.succeed(null))),
+            Effect.timeout("500 millis"),
+            Effect.map((payload) => {
+              const items = Array.isArray(payload)
+                ? payload
+                : Array.isArray(asRecord(payload)?.files)
+                  ? (asRecord(payload)?.files as ReadonlyArray<unknown>)
+                  : Array.isArray(asRecord(payload)?.data)
+                    ? (asRecord(payload)?.data as ReadonlyArray<unknown>)
+                    : [];
+              const discovered: GatewayAccountSeat[] = [];
+              for (let i = 0; i < items.length; i += 1) {
+                const rec = asRecord(items[i]);
+                if (rec) discovered.push(parseAccountSeatFromRecord(rec, `seat-${i + 1}`));
+              }
+              return discovered;
+            }),
+            Effect.orElseSucceed(() => [] as GatewayAccountSeat[]),
+          );
+        if (mgmtSeats.length > 0) {
+          seats.push(...mgmtSeats);
+        }
+      }
+
+      if (seats.length === 0) {
+        const entries = yield* fs.readDirectory(authDir).pipe(Effect.orElseSucceed(() => [] as string[]));
+        for (const entry of entries) {
+          if (!entry.endsWith(".json")) continue;
+          const fullPath = path.join(authDir, entry);
+          const content = yield* fs.readFileString(fullPath).pipe(Effect.option);
+          if (content._tag === "None") continue;
+          const decoded = decodeUnknownJsonOption(content.value);
+          const parsed = decoded._tag === "Some" ? asRecord(decoded.value) : null;
+          if (parsed) {
+            const seat = parseAccountSeatFromRecord(parsed, entry);
+            seats.push({
+              ...seat,
+              latencyMs: latencyBySeatId.get(seat.id) ?? null,
+            });
+          } else {
+            seats.push({
+              id: entry,
+              label: entry.replace(/\.json$/i, ""),
+              provider: normalizeProviderLabel(entry.split(/[-_.]/)[0] ?? "OAuth"),
+              email: null,
+              status: "unknown",
+              detail: null,
+              shared: true,
+              latencyMs: latencyBySeatId.get(entry) ?? null,
+            });
+          }
+        }
+      }
+
+      // Bridge authenticated native Korus accounts into the gateway view as a single source of truth.
+      const providerRegistry = yield* currentNativeRegistry;
+      if (Option.isSome(providerRegistry)) {
+        const nativeProviders = yield* providerRegistry.value.getProviders.pipe(
+          Effect.orElseSucceed(() => []),
+        );
+        const settings = yield* settingsService.getSettings.pipe(Effect.option);
+        const instances = settings._tag === "Some" ? settings.value.providerInstances : {};
+        const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const seenEmails = new Set(
+          seats
+            .map((seat) => seat.email?.trim().toLowerCase())
+            .filter((email): email is string => Boolean(email)),
+        );
+        for (const provider of nativeProviders) {
+          if (provider.driver === "replay" || provider.auth.status === "unauthenticated") continue;
+          if (
+            provider.auth.status !== "authenticated" &&
+            !(provider.enabled && provider.installed)
+          ) {
+            continue;
+          }
+          const email = provider.auth.email?.trim() || null;
+          if (email && seenEmails.has(email.toLowerCase())) continue;
+          if (email) seenEmails.add(email.toLowerCase());
+          const exhausted = exhaustedUsageWindow(provider, nowMs) !== undefined;
+          const status: GatewayAccountStatus = !provider.enabled
+            ? "disabled"
+            : provider.auth.status !== "authenticated"
+              ? "unknown"
+              : exhausted
+                ? "cooling"
+                : "healthy";
+          const instance = instances[provider.instanceId];
+          const shared = instance?.shareWithGateway !== false;
+          const proxyReady =
+            shared &&
+            (yield* findSharedCliToken(
+              provider.driver,
+              configHomeFromInstance(instance, homeDir),
+            )) !== null;
+          seats.push({
+            id: `native:${provider.instanceId}`,
+            label: provider.displayName?.trim() || provider.instanceId,
+            provider: normalizeProviderLabel(provider.driver),
+            email,
+            status,
+            detail: !shared
+              ? "Korus only"
+              : proxyReady
+                ? "Ready for external clients"
+                : "Signed in. External clients can use this seat after its CLI credential is on this machine.",
+            shared,
+            proxyReady,
+            latencyMs: null,
+          });
+        }
+      }
+      return seats;
+  });
+
+  const detectBoundClients = Effect.fn("GatewaySidecarService.detectBoundClients")(function* (
+    baseUrl: string,
+    apiKey: string,
+  ) {
+      const openaiBaseUrl = `${baseUrl}/v1`;
+      let claudeBound = false;
+      if (claudeSettingsPath) {
+        const raw = yield* fs.readFileString(claudeSettingsPath).pipe(Effect.option);
+        if (raw._tag === "Some") {
+          const decoded = decodeUnknownJsonOption(raw.value);
+          const parsed = decoded._tag === "Some" ? asRecord(decoded.value) : null;
+          const envObj = asRecord(parsed?.env);
+          claudeBound =
+            envObj?.ANTHROPIC_BASE_URL === baseUrl && envObj?.ANTHROPIC_AUTH_TOKEN === apiKey;
+        }
+      }
+
+      let codexBound = false;
+      if (codexConfigPath) {
+        const raw = yield* fs.readFileString(codexConfigPath).pipe(Effect.option);
+        if (raw._tag === "Some") {
+          codexBound =
+            raw.value.includes(CODEX_BLOCK_START) && raw.value.includes(openaiBaseUrl);
+        }
+      }
+
+      return {
+        claude: { bound: claudeBound, configPath: claudeSettingsPath },
+        codex: { bound: codexBound, configPath: codexConfigPath },
+      };
+  });
+
   const buildStatus = Effect.gen(function* () {
     const persisted = yield* Ref.get(persistedRef);
     const runtime = yield* Ref.get(runtimeRef);
     const host = persisted.config.allowRemote ? "0.0.0.0" : "127.0.0.1";
     const baseUrl = `http://127.0.0.1:${persisted.config.port}`;
+    const [accounts, bindings] = yield* Effect.all([
+      loadAccounts(persisted, runtime),
+      detectBoundClients(baseUrl, persisted.apiKey),
+    ]);
     return {
       enabled: persisted.config.enabled,
       state: runtime.state,
@@ -369,10 +538,17 @@ export const make = Effect.gen(function* () {
       openaiBaseUrl: `${baseUrl}/v1`,
       anthropicBaseUrl: baseUrl,
       apiKey: persisted.apiKey,
-      managementKey: persisted.managementKey,
+      // Keep the internal management secret on the server; clients never need it over RPC.
+      managementKey: "",
       routingStrategy: persisted.config.routingStrategy,
       autoRegisterUsageSource: persisted.config.autoRegisterUsageSource,
-      presets: buildClientPresets(baseUrl, persisted.apiKey),
+      accounts,
+      stats: runtime.getStats?.() ?? {
+        totalRequests: 0,
+        failovers: 0,
+        avgLatencyMs: null,
+      },
+      presets: buildClientPresets(baseUrl, persisted.apiKey, bindings),
       lastError: runtime.lastError,
     } satisfies GatewayStatus;
   });
@@ -392,6 +568,101 @@ export const make = Effect.gen(function* () {
   const appendLog = (text: string) =>
     fs.writeFileString(logPath, text, { flag: "a" }).pipe(Effect.ignore);
 
+  const loadBuiltinSeatsEffect = Effect.fn("GatewaySidecarService.loadBuiltinSeats")(function* () {
+    const entries = yield* fs.readDirectory(authDir).pipe(Effect.orElseSucceed(() => [] as string[]));
+    const seats: BuiltinGatewaySeat[] = [];
+    for (const entry of entries) {
+      if (!entry.endsWith(".json")) continue;
+      const fullPath = path.join(authDir, entry);
+      const content = yield* fs.readFileString(fullPath).pipe(Effect.option);
+      if (content._tag === "None") continue;
+      const decoded = decodeUnknownJsonOption(content.value);
+      const parsed = decoded._tag === "Some" ? asRecord(decoded.value) : null;
+      if (!parsed) continue;
+      const seatMeta = parseAccountSeatFromRecord(parsed, entry);
+      const token = extractTokenFromCredentialRecord(parsed);
+      if (!token) continue;
+      const defaults = defaultUpstreamForProvider(seatMeta.provider);
+      const isAnthropicProvider =
+        seatMeta.provider.toLowerCase().includes("claude") ||
+        seatMeta.provider.toLowerCase().includes("anthropic");
+      const isClaudeOAuthToken = isAnthropicProvider && !token.startsWith("sk-ant-api");
+      const upstreamUrl =
+        asNonEmptyString(parsed.upstream_url) ??
+        asNonEmptyString(parsed.base_url) ??
+        defaults.upstreamUrl;
+      seats.push({
+        id: seatMeta.id,
+        label: seatMeta.label,
+        provider: seatMeta.provider,
+        email: seatMeta.email,
+        upstreamUrl,
+        authHeaderName: isClaudeOAuthToken ? "authorization" : defaults.authHeaderName,
+        authHeaderValue:
+          isClaudeOAuthToken || defaults.bearerPrefix ? `Bearer ${token}` : token,
+        accessToken: token,
+        ...(isClaudeOAuthToken
+          ? { extraHeaders: { "anthropic-beta": "oauth-2025-04-20" } }
+          : {}),
+        weight: typeof parsed.weight === "number" ? parsed.weight : 100,
+        disabled: seatMeta.status === "disabled",
+      });
+    }
+
+    const providerRegistry = yield* currentNativeRegistry;
+    if (Option.isSome(providerRegistry)) {
+      const nativeProviders = yield* providerRegistry.value.getProviders.pipe(
+        Effect.orElseSucceed(() => []),
+      );
+      const settings = yield* settingsService.getSettings.pipe(Effect.option);
+      const instances = settings._tag === "Some" ? settings.value.providerInstances : {};
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const seenEmails = new Set(
+        seats
+          .map((seat) => seat.email?.trim().toLowerCase())
+          .filter((email): email is string => Boolean(email)),
+      );
+      for (const provider of nativeProviders) {
+        if (provider.driver === "replay" || provider.auth.status !== "authenticated" || !provider.enabled) {
+          continue;
+        }
+        const instance = instances[provider.instanceId];
+        if (instance?.shareWithGateway === false) continue;
+        const email = provider.auth.email?.trim() || null;
+        if (email && seenEmails.has(email.toLowerCase())) continue;
+        const token = yield* findSharedCliToken(
+          provider.driver,
+          configHomeFromInstance(instance, homeDir),
+        );
+        if (!token) continue;
+        if (email) seenEmails.add(email.toLowerCase());
+        const exhausted = exhaustedUsageWindow(provider, nowMs) !== undefined;
+        const remaining = providerRemainingQuotaPercent(provider, nowMs);
+        const providerLabel = normalizeProviderLabel(provider.driver);
+        const defaults = defaultUpstreamForProvider(providerLabel);
+        const isClaudeOAuthToken =
+          providerLabel === "Claude" && !token.startsWith("sk-ant-api");
+        seats.push({
+          id: `native:${provider.instanceId}`,
+          label: provider.displayName?.trim() || provider.instanceId,
+          provider: providerLabel,
+          email,
+          upstreamUrl: defaults.upstreamUrl,
+          authHeaderName: isClaudeOAuthToken ? "authorization" : defaults.authHeaderName,
+          authHeaderValue:
+            isClaudeOAuthToken || defaults.bearerPrefix ? `Bearer ${token}` : token,
+          accessToken: token,
+          ...(isClaudeOAuthToken
+            ? { extraHeaders: { "anthropic-beta": "oauth-2025-04-20" } }
+            : {}),
+          weight: remaining !== null && remaining > 0 ? remaining : 1,
+          disabled: exhausted || remaining === 0,
+        });
+      }
+    }
+    return seats;
+  });
+
   const startInternal = Effect.gen(function* () {
     yield* stopInternal;
     const persisted = yield* Ref.get(persistedRef);
@@ -400,23 +671,72 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(runtimeRef, {
         state: "stopped",
         processScope: null,
-        binaryPath: resolvedBinary,
+        binaryPath: resolvedBinary ?? "builtin",
         lastError: null,
-      });
-      return;
-    }
-    if (!resolvedBinary) {
-      yield* Ref.set(runtimeRef, {
-        state: "missing_binary",
-        processScope: null,
-        binaryPath: null,
-        lastError:
-          "cli-proxy-api binary not found. Place it in ~/.t3/sidecars/ or configure binaryPath.",
       });
       return;
     }
 
     const host = persisted.config.allowRemote ? "0.0.0.0" : "127.0.0.1";
+
+    if (!resolvedBinary) {
+      yield* Ref.set(runtimeRef, {
+        state: "starting",
+        processScope: null,
+        binaryPath: "builtin",
+        lastError: null,
+      });
+      const processScope = yield* Scope.make();
+      const services = yield* Effect.context<never>();
+      const runWithServices = Effect.runPromiseWith(services);
+      const started = yield* Effect.tryPromise({
+        try: () =>
+          startBuiltinGatewayServer({
+            host,
+            port: persisted.config.port,
+            apiKey: persisted.apiKey,
+            managementKey: persisted.managementKey,
+            routingStrategy: persisted.config.routingStrategy,
+            loadSeats: () => runWithServices(loadBuiltinSeatsEffect()),
+            onLog: (line) => {
+              void runWithServices(appendLog(line));
+            },
+          }),
+        catch: (cause) =>
+          new GatewayError({
+            detail: `Failed to start built-in local gateway on ${host}:${persisted.config.port}.`,
+            cause,
+          }),
+      }).pipe(Effect.result);
+
+      if (started._tag === "Failure") {
+        yield* Scope.close(processScope, Exit.void);
+        yield* Ref.set(runtimeRef, {
+          state: "error",
+          processScope: null,
+          binaryPath: "builtin",
+          lastError: started.failure.detail,
+        });
+        return;
+      }
+
+      const handle = started.success;
+      yield* Scope.addFinalizer(
+        processScope,
+        Effect.promise(() => handle.close()).pipe(Effect.ignore),
+      );
+
+      yield* Ref.set(runtimeRef, {
+        state: "running",
+        processScope,
+        binaryPath: "builtin",
+        lastError: null,
+        getStats: handle.getStats,
+      });
+      yield* syncUsageSource(persisted, true);
+      return;
+    }
+
     yield* writeAtomic(
       yamlPath,
       buildCliproxyYaml({
@@ -599,10 +919,91 @@ export const make = Effect.gen(function* () {
   ) {
     const persisted = yield* Ref.get(persistedRef);
     const resolvedBinary = yield* resolveBinaryPath(persisted.config.binaryPath);
+    if (!resolvedBinary && input.provider === "xai") {
+      const flow = yield* beginXaiDeviceFlow().pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+      );
+      const accountId = `xai-${yield* randomHexToken}`;
+      yield* completeXaiDeviceFlow(flow).pipe(
+        Effect.provideService(HttpClient.HttpClient, http),
+        Effect.flatMap((token) =>
+          Effect.gen(function* () {
+            const now = yield* DateTime.now;
+            yield* writeAtomic(
+              path.join(authDir, `${accountId}.json`),
+              `${encodeUnknownJsonPretty(xaiCredentialDocument(accountId, token, DateTime.formatIso(now)))}\n`,
+              "Failed to save the Grok OAuth credential.",
+            );
+          }),
+        ),
+        Effect.andThen(syncUsageSource(persisted, true)),
+        Effect.tapError((error) => appendLog(`[xai-oauth] ${error.detail}\n`)),
+        Effect.ignore,
+        Effect.forkIn(serviceScope),
+      );
+      return {
+        provider: input.provider,
+        authUrl: flow.verificationUrl,
+        deviceCode: flow.userCode,
+        message:
+          "Open the verification URL and enter the device code. Korus will finish Grok sign-in automatically.",
+        outcome: "oauth_started",
+      } satisfies GatewayStartOAuthResult;
+    }
     if (!resolvedBinary) {
-      return yield* new GatewayError({
-        detail: "cli-proxy-api binary not found.",
-      });
+      const candidates = homeDir ? localCredentialCandidatePaths(homeDir, input.provider, path) : [];
+      if (homeDir) {
+        for (const candidatePath of candidates) {
+          const raw = yield* fs.readFileString(candidatePath).pipe(Effect.option);
+          if (raw._tag === "None") continue;
+          const decoded = decodeUnknownJsonOption(raw.value);
+          const parsed = decoded._tag === "Some" ? asRecord(decoded.value) : null;
+          if (!parsed) continue;
+          const token = extractTokenFromCredentialRecord(parsed);
+          if (!token) continue;
+          const providerLabel = normalizeProviderLabel(input.provider);
+          const email =
+            asNonEmptyString(parsed.email) ??
+            asNonEmptyString(parsed.account) ??
+            asNonEmptyString(asRecord(parsed.tokens)?.email) ??
+            null;
+          const targetFile = path.join(authDir, `${input.provider}-local.json`);
+          const seatDoc = {
+            id: `${input.provider}-local`,
+            provider: providerLabel,
+            label: email ? `${providerLabel} · ${email}` : `${providerLabel} · Local CLI`,
+            email,
+            access_token: token,
+            status: "healthy",
+            source_path: candidatePath,
+          };
+          yield* writeAtomic(
+            targetFile,
+            `${encodeUnknownJsonPretty(seatDoc)}\n`,
+            `Failed to import ${providerLabel} credential into local pool.`,
+          );
+          return {
+            provider: input.provider,
+            authUrl: null,
+            deviceCode: null,
+            message: `Imported local ${providerLabel} credentials into your account pool.`,
+            outcome: "imported",
+          } satisfies GatewayStartOAuthResult;
+        }
+      }
+      const displayCheckedPaths = candidates.map((candidatePath) =>
+        homeDir && candidatePath.startsWith(homeDir)
+          ? `~${candidatePath.slice(homeDir.length)}`
+          : candidatePath,
+      );
+      return {
+        provider: input.provider,
+        authUrl: null,
+        deviceCode: null,
+        message: `Built-in gateway is active. Sign in with the ${normalizeProviderLabel(input.provider)} CLI on this machine first, then click Add account again to import it into your pool.`,
+        outcome: "needs_local_login",
+        checkedPaths: displayCheckedPaths,
+      } satisfies GatewayStartOAuthResult;
     }
 
     const host = persisted.config.allowRemote ? "0.0.0.0" : "127.0.0.1";
@@ -638,13 +1039,19 @@ export const make = Effect.gen(function* () {
         ),
       );
 
+    const MAX_OAUTH_OUTPUT_CHARS = 32_768;
     const outputRef = yield* Ref.make("");
     const readyDeferred = yield* Deferred.make<void>();
 
     yield* Stream.merge(child.stdout, child.stderr).pipe(
       Stream.decodeText(),
       Stream.runForEach((chunk) =>
-        Ref.updateAndGet(outputRef, (prev) => prev + chunk).pipe(
+        Ref.updateAndGet(outputRef, (prev) => {
+          const combined = prev + chunk;
+          return combined.length > MAX_OAUTH_OUTPUT_CHARS
+            ? combined.slice(-MAX_OAUTH_OUTPUT_CHARS)
+            : combined;
+        }).pipe(
           Effect.flatMap((combined) =>
             /https?:\/\/[^\s"'<>]+/.test(combined)
               ? Effect.sleep("350 millis").pipe(
@@ -679,7 +1086,220 @@ export const make = Effect.gen(function* () {
       message:
         text.trim().slice(-500) ||
         `Started OAuth login flow for ${input.provider}. Complete authentication in your browser.`,
+      outcome: "oauth_started",
     } satisfies GatewayStartOAuthResult;
+  });
+
+  const setClientBinding = Effect.fn("GatewaySidecarService.setClientBinding")(function* (
+    input: GatewaySetClientBindingInput,
+  ) {
+    return yield* lifecycleLock.withPermits(1)(
+      Effect.gen(function* () {
+        const persisted = yield* Ref.get(persistedRef);
+        const baseUrl = `http://127.0.0.1:${persisted.config.port}`;
+        const openaiBaseUrl = `${baseUrl}/v1`;
+
+        if (input.presetId === "claude") {
+          if (!claudeSettingsPath) {
+            return yield* new GatewayError({ detail: "Home directory unavailable for Claude Code." });
+          }
+          const claudeDir = path.dirname(claudeSettingsPath);
+          yield* fs.makeDirectory(claudeDir, { recursive: true }).pipe(
+            Effect.mapError((cause) => new GatewayError({ detail: "Failed to prepare ~/.claude.", cause })),
+          );
+
+          const rawText = yield* fs.readFileString(claudeSettingsPath).pipe(Effect.option);
+          let settingsObj: Record<string, unknown> = {};
+          if (rawText._tag === "Some" && rawText.value.trim().length > 0) {
+            const decodedSettings = yield* decodeUnknownJsonEffect(rawText.value).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new GatewayError({
+                    detail: "Existing ~/.claude/settings.json is not valid JSON.",
+                    cause,
+                  }),
+              ),
+            );
+            settingsObj = asRecord(decodedSettings) ?? {};
+          }
+          const currentEnv: Record<string, unknown> = { ...asRecord(settingsObj.env) };
+
+          const backupRaw = yield* fs.readFileString(clientBackupPath).pipe(Effect.option);
+          let backups: Record<string, Record<string, string | null>> = {};
+          if (backupRaw._tag === "Some") {
+            const decodedBackup = decodeUnknownJsonOption(backupRaw.value);
+            const parsed = decodedBackup._tag === "Some" ? asRecord(decodedBackup.value) : null;
+            if (parsed) backups = parsed as Record<string, Record<string, string | null>>;
+          }
+
+          if (input.enabled) {
+            if (!backups.claude) {
+              backups.claude = {
+                ANTHROPIC_BASE_URL:
+                  typeof currentEnv.ANTHROPIC_BASE_URL === "string"
+                    ? currentEnv.ANTHROPIC_BASE_URL
+                    : null,
+                ANTHROPIC_AUTH_TOKEN:
+                  typeof currentEnv.ANTHROPIC_AUTH_TOKEN === "string"
+                    ? currentEnv.ANTHROPIC_AUTH_TOKEN
+                    : null,
+              };
+              yield* writeAtomic(
+                clientBackupPath,
+                encodeUnknownJsonPretty(backups),
+                "Failed to save client backup.",
+              );
+            }
+            currentEnv.ANTHROPIC_BASE_URL = baseUrl;
+            currentEnv.ANTHROPIC_AUTH_TOKEN = persisted.apiKey;
+            settingsObj.env = currentEnv;
+          } else {
+            const prev = backups.claude;
+            if (prev?.ANTHROPIC_BASE_URL) {
+              currentEnv.ANTHROPIC_BASE_URL = prev.ANTHROPIC_BASE_URL;
+            } else {
+              delete currentEnv.ANTHROPIC_BASE_URL;
+            }
+            if (prev?.ANTHROPIC_AUTH_TOKEN) {
+              currentEnv.ANTHROPIC_AUTH_TOKEN = prev.ANTHROPIC_AUTH_TOKEN;
+            } else {
+              delete currentEnv.ANTHROPIC_AUTH_TOKEN;
+            }
+            if (Object.keys(currentEnv).length > 0) {
+              settingsObj.env = currentEnv;
+            } else {
+              delete settingsObj.env;
+            }
+            delete backups.claude;
+            yield* writeAtomic(
+              clientBackupPath,
+              encodeUnknownJsonPretty(backups),
+              "Failed to update client backup.",
+            );
+          }
+
+          yield* writeAtomic(
+            claudeSettingsPath,
+            `${encodeUnknownJsonPretty(settingsObj)}\n`,
+            "Failed to update ~/.claude/settings.json.",
+          );
+          return yield* buildStatus;
+        }
+
+        if (input.presetId === "codex") {
+          if (!codexConfigPath) {
+            return yield* new GatewayError({ detail: "Home directory unavailable for Codex CLI." });
+          }
+          const codexDir = path.dirname(codexConfigPath);
+          yield* fs.makeDirectory(codexDir, { recursive: true }).pipe(
+            Effect.mapError((cause) => new GatewayError({ detail: "Failed to prepare ~/.codex.", cause })),
+          );
+          const rawText = yield* fs.readFileString(codexConfigPath).pipe(Effect.orElseSucceed(() => ""));
+          const cleaned = stripCodexManagedBlock(rawText).trim();
+          const nextContent = input.enabled
+            ? [
+                CODEX_BLOCK_START,
+                `openai_base_url = ${encodeJsonStringLiteral(openaiBaseUrl)}`,
+                CODEX_BLOCK_END,
+                ...(cleaned.length > 0 ? ["", cleaned] : []),
+                "",
+              ].join("\n")
+            : cleaned.length > 0
+              ? `${cleaned}\n`
+              : "";
+          yield* writeAtomic(
+            codexConfigPath,
+            nextContent,
+            "Failed to update ~/.codex/config.toml.",
+          );
+          return yield* buildStatus;
+        }
+
+        return yield* new GatewayError({
+          detail: `Auto-binding is not supported for preset "${input.presetId}".`,
+        });
+      }),
+    );
+  });
+
+  const probePool = Effect.fn("GatewaySidecarService.probePool")(function* () {
+    const seats = yield* loadBuiltinSeatsEffect();
+    yield* Effect.forEach(
+      seats,
+      (seat) => {
+        if (seat.disabled) {
+          latencyBySeatId.set(seat.id, null);
+          return Effect.void;
+        }
+        const probeUrl = `${seat.upstreamUrl.replace(/\/$/, "")}/v1/models`;
+        const startedAt = performance.now();
+        return http
+          .get(probeUrl, {
+            headers: {
+              [seat.authHeaderName]: seat.authHeaderValue,
+              ...seat.extraHeaders,
+            },
+          })
+          .pipe(
+            Effect.timeout("4 seconds"),
+            Effect.as(Math.max(1, Math.round(performance.now() - startedAt))),
+            Effect.orElseSucceed(() => null),
+            Effect.tap((latencyMs) =>
+              Effect.sync(() => {
+                latencyBySeatId.set(seat.id, latencyMs);
+              }),
+            ),
+            Effect.asVoid,
+          );
+      },
+      { concurrency: 4 },
+    );
+    return yield* buildStatus;
+  });
+
+  const toggleSeat = Effect.fn("GatewaySidecarService.toggleSeat")(function* (
+    input: GatewayToggleSeatInput,
+  ) {
+    const safeId = path.basename(input.seatId);
+    const targetPath = path.join(authDir, safeId);
+    const content = yield* fs.readFileString(targetPath).pipe(
+      Effect.mapError(
+        (cause) =>
+          new GatewayError({
+            detail: `Account seat "${safeId}" not found.`,
+            cause,
+          }),
+      ),
+    );
+    const decoded = yield* decodeUnknownJsonEffect(content).pipe(
+      Effect.mapError(
+        (cause) =>
+          new GatewayError({
+            detail: `Account seat "${safeId}" has invalid JSON.`,
+            cause,
+          }),
+      ),
+    );
+    const record = asRecord(decoded) ?? {};
+    yield* writeAtomic(
+      targetPath,
+      encodeUnknownJsonPretty({
+        ...record,
+        disabled: input.disabled,
+      }),
+      `Failed to update account seat "${safeId}".`,
+    );
+    return yield* buildStatus;
+  });
+
+  const removeSeat = Effect.fn("GatewaySidecarService.removeSeat")(function* (
+    input: GatewayRemoveSeatInput,
+  ) {
+    const safeId = path.basename(input.seatId);
+    const targetPath = path.join(authDir, safeId);
+    yield* fs.remove(targetPath).pipe(Effect.ignore);
+    latencyBySeatId.delete(safeId);
+    return yield* buildStatus;
   });
 
   return {
@@ -688,6 +1308,11 @@ export const make = Effect.gen(function* () {
     restart,
     stop,
     startOAuth,
+    setClientBinding,
+    probePool: probePool(),
+    toggleSeat,
+    removeSeat,
+    adoptCallerContext: currentNativeRegistry.pipe(Effect.asVoid),
   } satisfies GatewaySidecarServiceShape;
 });
 

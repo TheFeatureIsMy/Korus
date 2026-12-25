@@ -1,8 +1,28 @@
 import { assert, describe, it } from "@effect/vitest";
-import { qoderLaunchArgs } from "./acpSupport.ts";
+import * as Schema from "effect/Schema";
+import { QoderSettings } from "../settings.ts";
+import { qoderHomeBinaryCandidates, qoderLaunchArgs } from "./acpSupport.ts";
+import { extractQoderAuthUrl } from "./auth.ts";
 import { parseQoderVersion, resolveQoderAuth } from "./status.ts";
 
+const decodeQoderSettings = Schema.decodeSync(QoderSettings);
+
 describe("QoderDriver", () => {
+  it("enables Qoder settings by default so installed CLIs are auto-discovered", () => {
+    const defaults = decodeQoderSettings({});
+    assert.equal(defaults.enabled, true);
+  });
+
+  it("probes the usual home install locations after PATH", () => {
+    assert.deepEqual(qoderHomeBinaryCandidates("/Users/dev/", "darwin"), [
+      "/Users/dev/.local/bin/qodercli",
+      "/Users/dev/.qoder/bin/qodercli",
+      "/Users/dev/.local/bin/qoderclicn",
+      "/Users/dev/.qoder/bin/qoderclicn",
+    ]);
+    assert.deepEqual(qoderHomeBinaryCandidates("C:\\Users\\dev", "win32"), []);
+  });
+
   it("parses Qoder CLI semver versions", () => {
     assert.equal(parseQoderVersion("qodercli version 1.4.2\n"), "1.4.2");
     assert.equal(parseQoderVersion("v0.9.10"), "0.9.10");
@@ -45,6 +65,19 @@ describe("QoderDriver", () => {
     assert.deepEqual(
       resolveQoderAuth({
         environment: {},
+        hasLocalSessionFile: false,
+        statusCommand: {
+          code: 0,
+          stdout: "Version: 1.0.46\nUsername: testuser\nEmail: dev@qoder.example\n",
+          stderr: "",
+        },
+      }),
+      { status: "authenticated", label: "dev@qoder.example" },
+    );
+
+    assert.deepEqual(
+      resolveQoderAuth({
+        environment: {},
         hasLocalSessionFile: true,
       }),
       { status: "authenticated", label: "Qoder account" },
@@ -57,5 +90,17 @@ describe("QoderDriver", () => {
       }),
       { status: "unknown" },
     );
+  });
+
+  it("extracts Qoder sign-in URLs from CLI output and strips trailing punctuation", () => {
+    assert.equal(
+      extractQoderAuthUrl("Open https://qoder.com/oauth/authorize?code=abc123. in your browser"),
+      "https://qoder.com/oauth/authorize?code=abc123",
+    );
+    assert.equal(
+      extractQoderAuthUrl("Visit (https://auth.qoder.com/login?state=xyz)!"),
+      "https://auth.qoder.com/login?state=xyz",
+    );
+    assert.equal(extractQoderAuthUrl("Waiting for login confirmation..."), null);
   });
 });

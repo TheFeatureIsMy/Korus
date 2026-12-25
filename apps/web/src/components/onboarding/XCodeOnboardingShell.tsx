@@ -1,18 +1,20 @@
+import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ArrowLeftIcon, LanguagesIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import planetDarkUrl from "../../assets/onboarding/planet-dark.jpg";
-import planetLightUrl from "../../assets/onboarding/planet-light.jpg";
 import { APP_BASE_NAME } from "../../branding";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
+import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { cn } from "../../lib/utils";
 import { ACPRegistryIcon, AntigravityIcon, ClaudeAI, CursorIcon, KiroIcon, OpenAI } from "../Icons";
 import { T3Wordmark } from "../T3Wordmark";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import SideRays from "../reactbits/SideRays";
 import { Button } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 export type OnboardingStepId = "welcome" | "tour" | "agents" | "projects" | "ready";
 
@@ -37,9 +39,8 @@ export function XCodeOnboardingShell({
 }) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-  const planetUrl = isDark ? planetDarkUrl : planetLightUrl;
   const language = useClientSettings((s) => s.language);
-  const isZh = language === "zh";
+  const languageValue = SUPPORTED_LOCALES.includes(language) ? language : SYSTEM_LANGUAGE;
   const gt = useGT();
 
   const activeDotIndex = (() => {
@@ -52,24 +53,33 @@ export function XCodeOnboardingShell({
     transitionDirection === "backward" ? "xcode-step-backward" : "xcode-workflow-enter";
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background lg:flex-row">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-background lg:flex-row lg:overflow-hidden">
       {/* Left Cosmic Brand Pane (Happier BrandPanel fidelity) */}
       <aside
         className={cn(
-          "relative flex min-h-[250px] shrink-0 flex-col justify-between overflow-hidden border-b px-6 py-5 lg:min-h-0 lg:flex-1 lg:border-r lg:border-b-0 lg:px-10 lg:py-9",
+          "relative flex min-h-[160px] shrink-0 flex-col justify-between overflow-hidden border-b px-6 py-4 sm:min-h-[200px] sm:py-5 lg:min-h-0 lg:flex-1 lg:border-r lg:border-b-0 lg:px-10 lg:py-9",
           isDark
             ? "border-white/10 bg-black text-white"
             : "border-black/10 bg-zinc-25 text-foreground",
         )}
       >
-        <div
-          aria-hidden="true"
-          className="xcode-planet-motion pointer-events-none absolute inset-0 bg-cover bg-no-repeat"
-          style={{
-            backgroundImage: `url(${planetUrl})`,
-            backgroundPosition: "80% 50%",
-          }}
-        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+          <SideRays
+            lightMode={!isDark}
+            rayColor1={isDark ? "#93c5fd" : "#2563eb"}
+            rayColor2={isDark ? "#38bdf8" : "#6366f1"}
+            origin="top-left"
+            speed={0}
+            intensity={isDark ? 1.85 : 2.25}
+            opacity={isDark ? 0.78 : 0.72}
+            spread={2.4}
+            density={6}
+            dust={0}
+            followMouse
+            mouseInfluence={0.3}
+            maxDevicePixelRatio={1.5}
+          />
+        </div>
         {/* Bottom fade matching Happier BrandPanel — top planet curvature stays luminous */}
         <div
           aria-hidden="true"
@@ -81,11 +91,11 @@ export function XCodeOnboardingShell({
           }}
         />
 
-        {/* Top bar: XCode monogram + quick language switch */}
+        {/* Top bar: Korus monogram + quick language switch */}
         <div
           className={cn(
             "xcode-hero-stagger-1 relative z-10 flex items-center justify-between gap-3",
-            isElectron && "drag-region pt-4 lg:pt-2",
+            isElectron && "[-webkit-app-region:drag] pt-4 lg:pt-2",
           )}
         >
           <div className="inline-flex items-center gap-2.5">
@@ -112,15 +122,34 @@ export function XCodeOnboardingShell({
             </span>
           </div>
 
-          <div className={cn(isElectron && "[-webkit-app-region:no-drag]")}>
-            <Button
-              size="xs-pill"
-              variant={isDark ? "glass" : "outline"}
-              onClick={() => void updateClientSettings({ language: isZh ? "en" : "zh" })}
+          <div className={cn(isElectron && "[-webkit-app-region:no-drag]", isDark && "dark")}>
+            <Select
+              value={languageValue}
+              onValueChange={(value) => {
+                if (value) {
+                  void updateClientSettings({ language: value });
+                }
+              }}
             >
-              <LanguagesIcon className="size-3.5" aria-hidden />
-              {isZh ? <T>EN</T> : <T>中文</T>}
-            </Button>
+              <SelectTrigger size="xs" aria-label={gt`Language`}>
+                <LanguagesIcon className="size-3.5 shrink-0" aria-hidden />
+                <SelectValue>
+                  {languageValue === SYSTEM_LANGUAGE
+                    ? gt`System`
+                    : nativeLanguageName(languageValue)}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                <SelectItem hideIndicator value={SYSTEM_LANGUAGE}>
+                  <T>System</T>
+                </SelectItem>
+                {SUPPORTED_LOCALES.map((locale) => (
+                  <SelectItem hideIndicator key={locale} value={locale}>
+                    {nativeLanguageName(locale)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
           </div>
         </div>
 
@@ -177,7 +206,7 @@ export function XCodeOnboardingShell({
       </aside>
 
       {/* Right Guided Workflow Pane (Happier WorkflowPanel fidelity) */}
-      <div className="flex min-h-0 w-full shrink-0 flex-col bg-background lg:w-[500px] xl:w-[540px]">
+      <div className="flex min-h-0 w-full flex-1 flex-col bg-background lg:flex-none lg:w-[500px] xl:w-[540px]">
         {isElectron ? <WorkspacePageHeader electron /> : null}
 
         {/* Slim header row with optional BackChevron + Happier WizardStepDots */}

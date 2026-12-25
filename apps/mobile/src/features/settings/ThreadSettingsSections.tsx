@@ -14,13 +14,18 @@ import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScroll
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import type { ComponentProps } from "react";
-import { View } from "react-native";
+import { useState } from "react";
+import { TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
+import {
+  clearRelayE2eeKeys,
+  importRelayE2eeKey,
+} from "../../persistence/relay-e2ee-keyring";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -333,6 +338,20 @@ function EnvironmentRelayE2eeSection({
   const setRelayE2ee = useAtomCommand(serverEnvironment.privacySetRelayE2ee);
   const rotateKey = useAtomCommand(serverEnvironment.privacyRotateKey);
   const status = statusQuery.data;
+  const [keyDraft, setKeyDraft] = useState("");
+  const [keyNotice, setKeyNotice] = useState<string | null>(null);
+
+  const handleImportKey = async () => {
+    const imported = await importRelayE2eeKey(environmentId, keyDraft);
+    if (!imported) {
+      setKeyNotice(gt`Invalid key format (expected 32-byte base64url).`);
+      return;
+    }
+    setKeyDraft("");
+    setKeyNotice(
+      gt`Saved key fingerprint ${imported.fingerprint} (${String(imported.keyCount)} stored).`,
+    );
+  };
 
   return (
     <SettingsSection title={gt`Zero-knowledge Relay E2EE · ${{ env: label }}`}>
@@ -350,6 +369,33 @@ function EnvironmentRelayE2eeSection({
           void setRelayE2ee({ environmentId, input: { enabled: value } });
         }}
       />
+      <View className="gap-2 px-4 py-2">
+        <TextInput
+          value={keyDraft}
+          onChangeText={setKeyDraft}
+          placeholder={gt`Paste host E2EE master key (base64url)…`}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+        />
+        <Button
+          label={gt`Import decryption key`}
+          tone="secondary"
+          disabled={keyDraft.trim().length === 0}
+          onPress={() => void handleImportKey()}
+        />
+        <Button
+          label={gt`Clear saved decryption keys`}
+          tone="secondary"
+          onPress={() => {
+            void clearRelayE2eeKeys(environmentId).then(() => {
+              setKeyNotice(gt`Cleared local decryption keys for this environment.`);
+            });
+          }}
+        />
+        {keyNotice ? <Text className="text-xs text-foreground-muted">{keyNotice}</Text> : null}
+      </View>
       {status?.keyPresent && canWrite ? (
         <View className="px-4 py-2">
           <Button

@@ -57,6 +57,7 @@ import {
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
 } from "@t3tools/contracts";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Option from "effect/Option";
@@ -73,7 +74,7 @@ import {
 } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
-import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
+import { USAGE_LIMITS_COMMAND, selectionQuotaExhausted } from "@t3tools/shared/usageLimits";
 import {
   memo,
   use,
@@ -192,6 +193,7 @@ import {
   ComposerContextActionsContext,
   composerContextRecordsFromDraft,
 } from "../composerContextPresentation";
+import { ComposerContextMeter } from "./ComposerContextMeter";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
   collectInlineContextIds,
@@ -248,6 +250,7 @@ import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
 import { readPromptUltrathink } from "./TraitsPicker";
+import { ComposerFrostOverlay } from "./ComposerFrostOverlay";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import {
   buildAttachmentVideoPreview,
@@ -493,12 +496,14 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  contextWindow?: ContextWindowSnapshot | null | undefined;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
   keybindings: ResolvedKeybindingsConfig;
   getShortcutContext: (eventTarget: EventTarget | null) => ShortcutMatchContext;
   terminalOpen: boolean;
+  quotaFrozen?: boolean;
   gitCwd: string | null;
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
@@ -1097,6 +1102,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Called before the derivation below: a hook between it and its uses stops React Compiler
   // from caching the mode options, and the footer then re-renders on every keystroke.
   const managedPolicy = useManagedPolicy(environmentId);
+  const [quotaNow, setQuotaNow] = useState(() => Date.now());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps quota expiration checks live via a 30s clock timer while mounted
+  useEffect(() => {
+    const timer = window.setInterval(() => setQuotaNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const runtimeModeLimitsFor = runtimeModeLimitsTarget(
     environmentId,
     draftRuntimeModeLimitsInstance(selectedProviderEntry?.instanceId, multipleModelSelections),
@@ -1132,7 +1143,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
+  const quotaFrozen =
+    props.quotaFrozen === true ||
+    (multipleModelSelections === null &&
+      selectionQuotaExhausted({
+        providers: providerStatuses,
+        selection:
+          selectedInstanceId.length > 0 && selectedModel.length > 0
+            ? { instanceId: selectedInstanceId, model: selectedModel }
+            : null,
+        now: quotaNow,
+      }));
   const sendDisabledReason =
+    (quotaFrozen
+      ? gt`Account quota exhausted. Switch account or model to continue.`
+      : null) ??
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
@@ -2254,6 +2279,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       if (item.command === "side" || item.command === "btw") {
         if (props.sideChatDisabledReason) return;
+        const applied = applyPromptReplacement(
+          trigger.rangeStart,
+          trigger.rangeEnd,
+          `/${item.command} `,
+          { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
+        );
+        if (applied) setComposerHighlightedItemId(null);
+        return;
+      }
+      if (
+        item.command === "handoff" ||
+        item.command === "committee" ||
+        item.command === "advisor"
+      ) {
         const applied = applyPromptReplacement(
           trigger.rangeStart,
           trigger.rangeEnd,
@@ -4283,14 +4322,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ref={composerSurfaceRef}
             data-chat-composer-surface="true"
             data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
+            data-quota-frozen={quotaFrozen ? "true" : undefined}
             className={cn(
-              "rounded-2xl transition-[background-color] duration-200",
+              "relative rounded-2xl transition-[background-color] duration-200",
               "in-data-[thread-context-over]:bg-accent/45 in-data-[thread-context-over]:ring-1 in-data-[thread-context-over]:ring-inset in-data-[thread-context-over]:ring-primary/70",
               isDragOverComposer ? "bg-accent/45 ring-1 ring-inset ring-primary/70" : null,
               projectSelectionRequired ? "opacity-75" : null,
               composerProviderState.composerSurfaceClassName,
             )}
           >
+            {props.quotaFrozen !== undefined ? (
+              <ComposerFrostOverlay frozen={props.quotaFrozen} theme={resolvedTheme} />
+            ) : null}
             {showCollapsedMobilePromptRow ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <button
@@ -4321,7 +4364,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <CollapsedComposerStopAction
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
                   canOperateThread={canOperateThread}
-                  canInterrupt={canInterrupt}
+                  canInterrupt={canInterrupt && !quotaFrozen}
                   runId={activeThread?.runtime?.activeRunId ?? null}
                   hasSendableContent={hasMessageToSend}
                   isEditingQueuedMessage={isEditingQueuedMessage}
@@ -4380,8 +4423,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }}
               data-chat-composer-body="true"
               className={cn(
-                "relative px-4 pb-2",
-                "pt-3.5 sm:pt-4",
+                "relative px-4 pb-1.5",
+                "pt-3 sm:pt-3.5",
                 isComposerCollapsedMobile && "hidden",
               )}
             >
@@ -4535,6 +4578,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       ) : undefined
                     }
                     disabled={
+                      quotaFrozen ||
                       projectSelectionRequired ||
                       isChoiceOnlyPendingQuestion ||
                       activePendingIsResponding ||
@@ -4589,16 +4633,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               <div
                 data-chat-composer-footer="true"
                 className={cn(
-                  "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
-                  pendingUserInputs.length > 0 && "pt-2",
+                  "mx-2.5 flex min-w-0 flex-nowrap items-center overflow-visible border-t border-border/50 pt-2 pb-2 sm:mx-3 sm:pb-2.5",
                   showMobilePendingAnswerActions &&
                     speechInput.state.phase === "idle" &&
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
-                ) : null}
+                <div className="flex shrink-0 items-center gap-1">
+                  {composerAttachButton && !dictationTakesFooter ? (
+                    <div className="me-1">{composerAttachButton}</div>
+                  ) : null}
+                  {!dictationTakesFooter && !isComposerPrimaryActionsCompact ? (
+                    <ComposerContextMeter
+                      contextWindow={props.contextWindow}
+                      compactDisabled={props.compactDisabled || props.compactThreadUnavailable}
+                      onCompactContext={
+                        props.compactThreadUnavailable ? undefined : props.onCompactContext
+                      }
+                    />
+                  ) : null}
+                </div>
                 <div
                   data-chat-composer-actions="right"
                   data-chat-composer-transition-actions="true"
@@ -4612,7 +4666,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-controls="footer"
                     data-chat-composer-footer-controls="true"
                     className={cn(
-                      "relative flex min-w-0 flex-1 items-center justify-end gap-0.5",
+                      "relative flex min-w-0 flex-1 items-center justify-end gap-1",
                       dictationTakesFooter && "hidden",
                     )}
                   >
@@ -4625,7 +4679,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canOperateThread={canOperateThread}
                     pendingAction={pendingPrimaryAction}
                     isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
-                    canInterrupt={canInterrupt}
+                    canInterrupt={canInterrupt && !quotaFrozen}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}
                     canSteer={canSteer}

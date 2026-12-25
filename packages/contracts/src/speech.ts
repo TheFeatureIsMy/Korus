@@ -366,3 +366,33 @@ export const SpeechStreamEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
 ]);
 export type SpeechStreamEvent = typeof SpeechStreamEvent.Type;
+
+export const VoiceTtsEngine = Schema.Literals(["system", "openai"]);
+export type VoiceTtsEngine = typeof VoiceTtsEngine.Type;
+
+export const OpenAiTtsVoice = Schema.Literals([
+  "alloy",
+  "ash",
+  "coral",
+  "echo",
+  "fable",
+  "nova",
+  "onyx",
+  "sage",
+  "shimmer",
+]);
+export type OpenAiTtsVoice = typeof OpenAiTtsVoice.Type;
+
+export const VoiceTtsSynthesizeRequest = Schema.Struct({
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
+  voice: Schema.optionalKey(OpenAiTtsVoice),
+  speed: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0.5, maximum: 2.0 }))),
+  model: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type VoiceTtsSynthesizeRequest = typeof VoiceTtsSynthesizeRequest.Type;
+
+export const VoiceTtsSynthesizeResult = Schema.Struct({
+  audioBase64: Schema.String,
+  mimeType: Schema.String,
+});
+export type VoiceTtsSynthesizeResult = typeof VoiceTtsSynthesizeResult.Type;

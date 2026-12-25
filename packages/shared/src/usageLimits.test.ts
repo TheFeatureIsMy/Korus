@@ -1,6 +1,7 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ServerProvider,
@@ -18,9 +19,12 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  hasFreshUsageLimitRecovery,
+  selectionQuotaExhausted,
   paceOf,
   paceRemainingPercent,
   resolveNewThreadModelSelection,
+  resolveUsageLimitFailoverSelection,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
 
@@ -51,6 +55,81 @@ function provider(overrides: Partial<ServerProvider>): ServerProvider {
     ...overrides,
   };
 }
+
+describe("selectionQuotaExhausted", () => {
+  const antigravity = provider({
+    instanceId: ProviderInstanceId.make("antigravity"),
+    driver: ProviderDriverKind.make("antigravity"),
+    usageLimits: {
+      checkedAt: "2026-09-03T11:00:00.000Z",
+      windows: [
+        {
+          id: "gemini-model",
+          kind: "other",
+          label: "Gemini · Individual quota",
+          usedPercent: 100,
+          resetsAt: "2026-09-03T18:00:00.000Z",
+        },
+      ],
+    },
+  });
+
+  it("blocks the selected model when its family is spent", () => {
+    expect(
+      selectionQuotaExhausted({
+        providers: [antigravity],
+        selection: { instanceId: antigravity.instanceId, model: "gemini-4-hydrogen" },
+        now,
+      }),
+    ).toBe(true);
+  });
+
+  it("leaves a model in another family available", () => {
+    expect(
+      selectionQuotaExhausted({
+        providers: [antigravity],
+        selection: { instanceId: antigravity.instanceId, model: "claude-opus-5-5" },
+        now,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("hasFreshUsageLimitRecovery", () => {
+  const stoppedAt = "2026-09-03T11:30:00.000Z";
+  const recovered = provider({
+    usageLimits: {
+      checkedAt: "2026-09-03T11:45:00.000Z",
+      windows: [{ ...window, usedPercent: 0 }],
+    },
+  });
+
+  it("allows a retry when a post-failure probe finds available quota", () => {
+    expect(
+      hasFreshUsageLimitRecovery({ provider: recovered, model: "gpt-6.1-sol", stoppedAt, now }),
+    ).toBe(true);
+  });
+
+  it("does not trust quota read before the failure or an exhausted fresh result", () => {
+    const stale = {
+      ...recovered,
+      usageLimits: { ...recovered.usageLimits!, checkedAt: "2026-09-03T11:00:00.000Z" },
+    };
+    const exhausted = {
+      ...recovered,
+      usageLimits: {
+        ...recovered.usageLimits!,
+        windows: [{ ...window, usedPercent: 100 }],
+      },
+    };
+    expect(
+      hasFreshUsageLimitRecovery({ provider: stale, model: "gpt-6.1-sol", stoppedAt, now }),
+    ).toBe(false);
+    expect(
+      hasFreshUsageLimitRecovery({ provider: exhausted, model: "gpt-6.1-sol", stoppedAt, now }),
+    ).toBe(false);
+  });
+});
 
 describe("new thread model fallback", () => {
   const selection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.1-sol" };
@@ -1137,5 +1216,181 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+});
+
+describe("resolveUsageLimitFailoverSelection", () => {
+  const codexPrimary = ProviderInstanceId.make("codex");
+  const codexWork = ProviderInstanceId.make("codex-work");
+  const codexExhausted = ProviderInstanceId.make("codex-exhausted");
+  const claudeFallback = ProviderInstanceId.make("claudeAgent");
+
+  const currentSelection = {
+    instanceId: codexPrimary,
+    model: "gpt-6.1-sol",
+    options: [{ id: "reasoningEffort", value: "high" }],
+  };
+  const fallbackSelection = {
+    instanceId: claudeFallback,
+    model: "claude-fable-5-1",
+  };
+  const exhaustedLimits = {
+    checkedAt: "2026-09-03T11:00:00.000Z",
+    windows: [{ ...window, usedPercent: 100 }],
+  };
+
+  it("prefers a healthy sibling account on the same driver and preserves model and options", () => {
+    const target = resolveUsageLimitFailoverSelection({
+      currentSelection,
+      fallbackSelection,
+      providers: [
+        provider({ instanceId: codexPrimary, usageLimits: exhaustedLimits }),
+        provider({ instanceId: codexExhausted, usageLimits: exhaustedLimits }),
+        provider({ instanceId: codexWork }),
+        provider({ instanceId: claudeFallback, driver: ProviderDriverKind.make("claudeAgent") }),
+      ],
+      now,
+    });
+
+    expect(target?.reason).toBe("sibling-account");
+    expect(target?.selection).toEqual({
+      instanceId: codexWork,
+      model: "gpt-6.1-sol",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    });
+  });
+
+  it("does not fail over to another instance that shares the same account", () => {
+    const target = resolveUsageLimitFailoverSelection({
+      currentSelection,
+      fallbackSelection: null,
+      providers: [
+        provider({
+          instanceId: codexPrimary,
+          usageLimits: exhaustedLimits,
+          auth: { status: "authenticated", email: "same@example.com" },
+        }),
+        provider({
+          instanceId: codexWork,
+          auth: { status: "authenticated", email: "same@example.com" },
+        }),
+      ],
+      now,
+    });
+
+    expect(target).toBeNull();
+  });
+
+  it("skips excluded, unauthenticated, disabled, and project-disabled siblings and falls back to fallbackSelection", () => {
+    const projectId = ProjectId.make("proj-1");
+    const codexProjectDisabled = ProviderInstanceId.make("codex-proj-disabled");
+    const target = resolveUsageLimitFailoverSelection({
+      currentSelection,
+      fallbackSelection,
+      providers: [
+        provider({ instanceId: codexPrimary, usageLimits: exhaustedLimits }),
+        provider({
+          instanceId: ProviderInstanceId.make("codex-unauth"),
+          auth: { status: "unauthenticated" },
+        }),
+        provider({ instanceId: ProviderInstanceId.make("codex-disabled"), enabled: false }),
+        provider({ instanceId: codexProjectDisabled }),
+        provider({ instanceId: codexWork }),
+        provider({ instanceId: claudeFallback, driver: ProviderDriverKind.make("claudeAgent") }),
+      ],
+      excludeInstanceIds: new Set([codexWork]),
+      settings: {
+        providerInstances: {
+          [codexProjectDisabled]: {
+            driver: ProviderDriverKind.make("codex"),
+            enabled: true,
+            config: {},
+          },
+        },
+        projectSettingsOverrides: {
+          [projectId]: {
+            providerInstances: {
+              [codexProjectDisabled]: { enabled: false },
+            },
+          },
+        },
+      },
+      projectId,
+      now,
+    });
+
+    expect(target?.reason).toBe("fallback-model");
+    expect(target?.selection).toEqual(fallbackSelection);
+  });
+
+  it("picks the sibling account with the highest remaining quota", () => {
+    const codexLow = ProviderInstanceId.make("codex-low");
+    const codexHigh = ProviderInstanceId.make("codex-high");
+    const target = resolveUsageLimitFailoverSelection({
+      currentSelection,
+      fallbackSelection,
+      providers: [
+        provider({ instanceId: codexPrimary, usageLimits: exhaustedLimits }),
+        provider({
+          instanceId: codexLow,
+          usageLimits: {
+            checkedAt: "2026-09-03T11:00:00.000Z",
+            windows: [{ ...window, usedPercent: 85 }],
+          },
+        }),
+        provider({
+          instanceId: codexHigh,
+          usageLimits: {
+            checkedAt: "2026-09-03T11:00:00.000Z",
+            windows: [{ ...window, usedPercent: 15 }],
+          },
+        }),
+      ],
+      now,
+    });
+
+    expect(target?.reason).toBe("sibling-account");
+    expect(target?.selection.instanceId).toBe(codexHigh);
+  });
+
+  it("returns null when all siblings and fallback are exhausted or excluded", () => {
+    const target = resolveUsageLimitFailoverSelection({
+      currentSelection,
+      fallbackSelection,
+      providers: [
+        provider({ instanceId: codexPrimary, usageLimits: exhaustedLimits }),
+        provider({ instanceId: codexWork, usageLimits: exhaustedLimits }),
+        provider({
+          instanceId: claudeFallback,
+          driver: ProviderDriverKind.make("claudeAgent"),
+          usageLimits: exhaustedLimits,
+        }),
+      ],
+      now,
+    });
+
+    expect(target).toBeNull();
+  });
+
+  it("rejects a fallbackSelection or multi-hop sibling sharing an already-excluded account email", () => {
+    const codexDuplicate = ProviderInstanceId.make("codex-dup");
+    const target = resolveUsageLimitFailoverSelection({
+      currentSelection,
+      fallbackSelection: { instanceId: codexDuplicate, model: "gpt-6.1-sol" },
+      providers: [
+        provider({
+          instanceId: codexPrimary,
+          usageLimits: exhaustedLimits,
+          auth: { status: "authenticated", email: "shared@example.com" },
+        }),
+        provider({
+          instanceId: codexDuplicate,
+          auth: { status: "authenticated", email: "shared@example.com" },
+        }),
+      ],
+      now,
+    });
+
+    expect(target).toBeNull();
   });
 });

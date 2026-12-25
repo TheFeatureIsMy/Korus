@@ -1,6 +1,6 @@
 import { useMessages, type Msg } from "gt-react";
 
-import { WizardSteps } from "../ui/wizard";
+import { Stepper } from "../reactbits/Stepper";
 import {
   ADD_PROVIDER_WIZARD_STEPS,
   resolveWizardNavigation,
@@ -32,13 +32,20 @@ export function AddProviderInstanceWizardSteps({
   disabled = false,
 }: AddProviderInstanceWizardStepsProps) {
   const m = useMessages();
+  const stepperItems = steps.map((step, index) => {
+    const label = m(step);
+    return {
+      id: `${label}-${index}`,
+      label,
+      summary: summaries[index] ?? null,
+    };
+  });
   return (
-    <WizardSteps
-      steps={steps.map((step) => m(step))}
-      currentStep={currentStep}
-      summaries={summaries}
-      isStepDisabled={() => disabled}
-      onStepChange={(requestedStep) =>
+    <Stepper
+      steps={stepperItems}
+      activeIndex={currentStep}
+      disabled={disabled}
+      onStepClick={(requestedStep) =>
         onNavigation(
           resolveWizardNavigation(currentStep, requestedStep, steps.length, {
             instanceIdError,

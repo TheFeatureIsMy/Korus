@@ -1822,6 +1822,57 @@ export function createServerEnvironmentAtoms<R, E>(
       const atom = gatewayRevision(environmentId);
       registry.set(atom, registry.get(atom) + 1);
     });
+  // Sign-in and the share switch live outside gateway commands. The sidebar keeps this query
+  // alive, so those changes have to refetch or a newly shared seat stays off the gateway page.
+  const gatewayAccountInputs = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const providers = get(providersValueAtom(environmentId));
+      const instances = get(settingsValueAtom(environmentId))?.providerInstances ?? {};
+      const seats = (providers ?? [])
+        .map((provider) => [
+          provider.instanceId,
+          provider.driver,
+          provider.auth.status,
+          provider.enabled,
+          instances[provider.instanceId]?.shareWithGateway ?? null,
+        ])
+        .sort(([left], [right]) => String(left).localeCompare(String(right)));
+      return `${get(gatewayRevision(environmentId))}\n${JSON.stringify(seats)}`;
+    }).pipe(Atom.withLabel(`environment-data:gateway:account-inputs:${environmentId}`)),
+  );
+  const quickTunnelRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:quickTunnel:revision:${environmentId}`),
+    ),
+  );
+  const bumpQuickTunnel = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = quickTunnelRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const pluginRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:plugins:revision:${environmentId}`),
+    ),
+  );
+  const bumpPlugins = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = pluginRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
+  const repoTriggerRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:repoTriggers:revision:${environmentId}`),
+    ),
+  );
+  const bumpRepoTriggers = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = repoTriggerRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
   const memoryRevision = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(0).pipe(
       Atom.keepAlive,
@@ -2727,7 +2778,7 @@ export function createServerEnvironmentAtoms<R, E>(
     gatewayStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:gateway:status",
       tag: WS_METHODS.gatewayGetStatus,
-      refreshTrigger: ({ environmentId }) => gatewayRevision(environmentId),
+      refreshTrigger: ({ environmentId }) => gatewayAccountInputs(environmentId),
     }),
     gatewayGetStatus: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:gateway:get-status",
@@ -2754,6 +2805,79 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:gateway:start-oauth",
       tag: WS_METHODS.gatewayStartOAuth,
       onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewaySetClientBinding: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:set-client-binding",
+      tag: WS_METHODS.gatewaySetClientBinding,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewayProbePool: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:probe-pool",
+      tag: WS_METHODS.gatewayProbePool,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewayToggleSeat: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:toggle-seat",
+      tag: WS_METHODS.gatewayToggleSeat,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    gatewayRemoveSeat: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:gateway:remove-seat",
+      tag: WS_METHODS.gatewayRemoveSeat,
+      onSuccess: ({ environmentId }, registry) => bumpGateway(registry, environmentId),
+    }),
+    quickTunnelStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:quickTunnel:status",
+      tag: WS_METHODS.quickTunnelGetStatus,
+      refreshTrigger: ({ environmentId }) => quickTunnelRevision(environmentId),
+    }),
+    quickTunnelStart: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:start",
+      tag: WS_METHODS.quickTunnelStart,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    quickTunnelStop: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:stop",
+      tag: WS_METHODS.quickTunnelStop,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    plugins: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:plugins:list",
+      tag: WS_METHODS.pluginList,
+      refreshTrigger: ({ environmentId }) => pluginRevision(environmentId),
+    }),
+    pluginSetEnabled: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:plugins:set-enabled",
+      tag: WS_METHODS.pluginSetEnabled,
+      onSuccess: ({ environmentId }, registry) => bumpPlugins(registry, environmentId),
+    }),
+    sshBootstrapInspect: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:sshBootstrap:inspect",
+      tag: WS_METHODS.sshBootstrapInspect,
+    }),
+    sshBootstrapRun: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:sshBootstrap:run",
+      tag: WS_METHODS.sshBootstrapRun,
+    }),
+    repoTriggers: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:repoTriggers:list",
+      tag: WS_METHODS.repoTriggersList,
+      refreshTrigger: ({ environmentId }) => repoTriggerRevision(environmentId),
+    }),
+    repoTriggersRun: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:repoTriggers:run",
+      tag: WS_METHODS.repoTriggersRun,
+      onSuccess: ({ environmentId }, registry) => bumpRepoTriggers(registry, environmentId),
+    }),
+    repoTriggersDispatch: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:repoTriggers:dispatch",
+      tag: WS_METHODS.repoTriggersDispatch,
+      onSuccess: ({ environmentId }, registry) => bumpRepoTriggers(registry, environmentId),
+    }),
+    repoTriggersScaffold: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:repoTriggers:scaffold",
+      tag: WS_METHODS.repoTriggersScaffold,
+      onSuccess: ({ environmentId }, registry) => bumpRepoTriggers(registry, environmentId),
     }),
     memoryStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:memory:status",
@@ -2838,7 +2962,6 @@ export function createServerEnvironmentAtoms<R, E>(
     groupThreadsSend: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:group-threads:send",
       tag: WS_METHODS.groupThreadsSend,
-      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
     }),
     groupThreadsDelete: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:group-threads:delete",
@@ -2863,6 +2986,14 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:privacy:rotate-key",
       tag: WS_METHODS.privacyRotateKey,
       onSuccess: ({ environmentId }, registry) => bumpPrivacy(registry, environmentId),
+    }),
+    privacySeal: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:privacy:seal",
+      tag: WS_METHODS.privacySeal,
+    }),
+    privacyOpen: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:privacy:open",
+      tag: WS_METHODS.privacyOpen,
     }),
     listTextGeneratorModels: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:list-text-generator-models",

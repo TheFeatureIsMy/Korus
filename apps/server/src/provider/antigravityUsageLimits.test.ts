@@ -5,7 +5,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import { makeAntigravityUsageProbe } from "./antigravityUsageLimits.ts";
+import {
+  antigravityCloudQuotaToLimits,
+  makeAntigravityUsageProbe,
+} from "./antigravityUsageLimits.ts";
 
 // Recorded from `agy usage --json` 1.5.22 (descriptions trimmed).
 const USAGE_OUTPUT = {
@@ -83,6 +86,132 @@ const probeWith = Effect.fn("probeWith")(function* (input: {
     }),
   });
   return yield* usage.probe;
+});
+
+describe("antigravityCloudQuotaToLimits", () => {
+  const checkedAt = "2026-12-19T14:30:00.000Z";
+
+  it.effect("records a spent Gemini family the summary does not mention", () =>
+    Effect.sync(() => {
+      const limits = antigravityCloudQuotaToLimits(
+        checkedAt,
+        {
+          groups: [
+            {
+              displayName: "Claude and GPT models",
+              buckets: [
+                {
+                  bucketId: "3p-weekly",
+                  displayName: "Weekly Limit Remaining",
+                  window: "weekly",
+                  remainingFraction: 1,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          buckets: [
+            {
+              modelId: "gemini-4-hydrogen-sonar",
+              remainingFraction: 0,
+              resetTime: "2026-12-21T14:59:20Z",
+            },
+            { modelId: "claude-opus-5-5-high", remainingFraction: 1 },
+          ],
+        },
+      );
+      expect(limits?.windows).toEqual([
+        {
+          id: "3p-weekly",
+          kind: "weekly",
+          label: "Claude and GPT models · Weekly Limit Remaining",
+          usedPercent: 0,
+          windowDurationMins: 10080,
+        },
+        {
+          id: "gemini-model",
+          kind: "other",
+          label: "Gemini · Individual quota",
+          usedPercent: 100,
+          resetsAt: "2026-12-21T14:59:20.000Z",
+        },
+      ]);
+    }),
+  );
+
+  it.effect("drops a disabled 5-hour bar and a model bar the weekly limit already covers", () =>
+    Effect.sync(() => {
+      const limits = antigravityCloudQuotaToLimits(
+        checkedAt,
+        {
+          groups: [
+            {
+              displayName: "Claude and GPT models",
+              buckets: [
+                {
+                  bucketId: "3p-weekly",
+                  displayName: "Weekly Limit Remaining",
+                  window: "weekly",
+                  remainingFraction: 0,
+                  resetTime: "2026-12-19T15:24:40Z",
+                  description: "You have hit your weekly limit.",
+                },
+                {
+                  bucketId: "3p-5h",
+                  displayName: "Five Hour Limit Remaining",
+                  window: "5h",
+                  remainingFraction: 1,
+                  disabled: true,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          buckets: [
+            {
+              modelId: "gemini-4-hydrogen-sonar",
+              remainingFraction: 0,
+              resetTime: "2026-12-19T14:53:32Z",
+            },
+            { modelId: "claude-opus-5-5-high", remainingFraction: 1 },
+          ],
+        },
+      );
+      expect(limits?.windows.map((window) => [window.id, window.usedPercent])).toEqual([
+        ["3p-weekly", 100],
+        ["gemini-model", 100],
+      ]);
+    }),
+  );
+
+  it.effect("treats a missing fraction with a hit-limit note as spent", () =>
+    Effect.sync(() => {
+      const limits = antigravityCloudQuotaToLimits(
+        checkedAt,
+        {
+          quotaSummary: {
+            groups: [
+              {
+                displayName: "Claude and GPT models",
+                buckets: [
+                  {
+                    bucketId: "3p-weekly",
+                    displayName: "Weekly Limit Remaining",
+                    refreshWindowLabel: "weekly",
+                    description: "You have hit your weekly limit, it refreshes in 56 minutes.",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        null,
+      );
+      expect(limits?.windows[0]).toMatchObject({ id: "3p-weekly", usedPercent: 100 });
+    }),
+  );
 });
 
 // The fake agy is a POSIX shell script.
