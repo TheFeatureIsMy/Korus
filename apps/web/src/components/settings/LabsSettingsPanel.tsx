@@ -1,42 +1,17 @@
-import { msg } from "gt-react";
-import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { useAuth } from "@clerk/react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { Link } from "@tanstack/react-router";
-import {
-  AgentFeedbackMode,
-  AuthSettingsWriteScope,
-  DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT,
-  type EnvironmentId,
-  MAX_WORKFLOW_SKIPPED_RUNS_KEPT,
-} from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
-import { useEnvironmentQuery } from "../../state/query";
-import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
+import { AgentFeedbackMode } from "@t3tools/contracts";
 
-import { hasCloudPublicConfig } from "~/cloud/publicConfig";
-import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
-import { Button } from "../ui/button";
-import { NumberField, NumberFieldGroup, NumberFieldInput } from "../ui/number-field";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { Switch } from "../ui/switch";
-import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
-import {
-  SettingResetButton,
-  SettingsPageContainer,
-  SettingsRow,
-  SettingsSection,
-} from "./settingsLayout";
+import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
   useUpdateScopedSettings,
 } from "./useScopedSettings";
-import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
-import { firstManagedDenial, usePrimaryManagedPolicy } from "~/state/managedPolicy";
+import { useSettingsScope } from "./SettingsScopeContext";
 
 /** Features still settling in. */
 export function LabsSettingsPanel() {
@@ -44,136 +19,14 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
-        <BoringSidebarRow />
-        {/* Clerk is only mounted when this build has T3 Connect. */}
-        {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <LinkedEnvironmentsRow />
-        <WorkflowsRow />
-        <WorkflowSkippedRunsRow />
         <PromptSuggestionsRow />
         <McpGatewayRow />
         <SimlockHostsRow />
         <FastWorktreeCheckoutRow />
-        <RelayE2eeRow />
         <AgentFeedbackRow />
       </SettingsSection>
     </SettingsPageContainer>
-  );
-}
-
-function BoringSidebarRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("boring-sidebar")}
-      devicePreference
-      description={gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
-      control={
-        <Switch
-          checked={settings.boringSidebarEnabled}
-          onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
-          aria-label={gt`Boring sidebar (group by project)`}
-        />
-      }
-    >
-      {settings.boringSidebarEnabled ? (
-        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
-          <BoringSidebarMultilineRow />
-        </div>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function BoringSidebarMultilineRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("boring-sidebar-multiline")}
-      devicePreference
-      className="px-0 py-2 sm:px-0"
-      description={gt`Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.`}
-      control={
-        <Switch
-          checked={settings.boringSidebarMultilineRows}
-          onCheckedChange={(checked) =>
-            updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
-          }
-          aria-label={gt`Two-line folder rows`}
-        />
-      }
-    />
-  );
-}
-
-/** Signed out of T3 Connect, the row offers to sign in instead of its switch. */
-function GuestLinksRowWithSignIn() {
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  const { isSignedIn } = useAuth();
-  const { openAuthPrompt } = useT3ConnectAuthPrompt();
-  // `isSignedIn` is undefined until Clerk loads.
-  if (isSignedIn !== false) return <GuestLinksRow />;
-  return (
-    <SettingsRow
-      {...searchableSetting("guest-links")}
-      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.`}
-      control={
-        <Button size="sm" variant="outline" onClick={openAuthPrompt}>
-          <T>Sign in</T>
-        </Button>
-      }
-    />
-  );
-}
-
-function GuestLinksRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  const messages = useMessages();
-  const scope = useOptionalSettingsScope();
-  const primaryPolicy = usePrimaryManagedPolicy();
-  // Guests arrive through T3 Connect, so a policy that turns Connect off turns this off too.
-  const connectDenial = firstManagedDenial(
-    scope
-      ? scope.connectedEnvironments.map((environment) => environment.serverConfig?.managedPolicy)
-      : [primaryPolicy],
-    (policy) => managedCapabilityDenial(policy, "connect", messages),
-  );
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("guest-links")}
-      settingKeys={["guestSharingEnabled"]}
-      // Turning guest links off still works without T3 Connect.
-      managed={settings.guestSharingEnabled ? undefined : connectDenial}
-      description={
-        <T>
-          Share a thread with a guest who watches it live in a browser and sends messages you
-          approve. Needs T3 Connect: sign in and link this machine in{" "}
-          <Link to="/settings/access" className="underline underline-offset-2">
-            Sharing & access
-          </Link>
-          . Turning it off stops every guest link.
-        </T>
-      }
-      control={
-        <ScopedSwitch
-          settingKeys={["guestSharingEnabled"]}
-          checked={settings.guestSharingEnabled}
-          onCheckedChange={(checked) => updateSettings({ guestSharingEnabled: Boolean(checked) })}
-          aria-label={gt`Guest links`}
-        />
-      }
-    />
   );
 }
 
@@ -192,7 +45,7 @@ function LinkedEnvironmentsRow() {
           Let agents here work on your other machines, and theirs here. Turn it on for each machine,
           then link them in{" "}
           <Link to="/settings/connections" className="underline underline-offset-2">
-            Connections
+            Environments
           </Link>
           . While off, nothing new starts over a link; running tasks finish.
         </T>
@@ -206,82 +59,6 @@ function LinkedEnvironmentsRow() {
           }
           aria-label={gt`Linked environments`}
         />
-      }
-    />
-  );
-}
-
-function WorkflowsRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("workflows-beta")}
-      settingKeys={["workflowsEnabled"]}
-      description={gt`Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
-      control={
-        <ScopedSwitch
-          settingKeys={["workflowsEnabled"]}
-          checked={settings.workflowsEnabled}
-          onCheckedChange={(checked) => updateSettings({ workflowsEnabled: Boolean(checked) })}
-          aria-label={gt`Workflows`}
-        />
-      }
-    />
-  );
-}
-
-const NO_GROUPING: Intl.NumberFormatOptions = { useGrouping: false };
-
-function WorkflowSkippedRunsRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const mixed = useScopedSettingsMixed(["workflowSkippedRunsKept"]);
-  const gt = useGT();
-  if (!settings.workflowsEnabled) return null;
-  const kept = settings.workflowSkippedRunsKept;
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("workflow-skipped-runs")}
-      settingKeys={["workflowSkippedRunsKept"]}
-      description={gt`How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.`}
-      resetAction={
-        mixed || kept !== DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT ? (
-          <SettingResetButton
-            ariaLabel={gt`Reset skipped runs kept to default`}
-            onClick={() =>
-              updateSettings({ workflowSkippedRunsKept: DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT })
-            }
-          />
-        ) : null
-      }
-      control={
-        <div className="w-24">
-          <NumberField
-            value={mixed ? null : kept}
-            min={0}
-            max={MAX_WORKFLOW_SKIPPED_RUNS_KEPT}
-            format={NO_GROUPING}
-            size="sm"
-            onValueCommitted={(value) => {
-              if (value === null || !Number.isInteger(value) || (!mixed && value === kept)) return;
-              updateSettings({ workflowSkippedRunsKept: value });
-            }}
-          >
-            <NumberFieldGroup>
-              <NumberFieldInput
-                aria-label={gt`Skipped runs kept`}
-                placeholder={mixed ? gt`Mixed` : undefined}
-                onKeyDown={commitNumberFieldOnEnter}
-              />
-            </NumberFieldGroup>
-          </NumberField>
-        </div>
       }
     />
   );
@@ -478,63 +255,6 @@ function AgentFeedbackRow() {
             ))}
           </SelectPopup>
         </Select>
-      }
-    />
-  );
-}
-
-function RelayE2eeRow() {
-  const { environment } = useSettingsScope();
-  if (environment === null) return null;
-  return (
-    <RelayE2eeRowInner key={environment.environmentId} environmentId={environment.environmentId} />
-  );
-}
-
-function RelayE2eeRowInner({ environmentId }: { readonly environmentId: EnvironmentId }) {
-  const searchableSetting = useSearchableSetting();
-  const gt = useGT();
-  const canWrite = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const statusQuery = useEnvironmentQuery(
-    serverEnvironment.privacyStatus({ environmentId, input: {} }),
-  );
-  const setRelayE2ee = useAtomCommand(serverEnvironment.privacySetRelayE2ee);
-  const rotateKey = useAtomCommand(serverEnvironment.privacyRotateKey);
-  const status = statusQuery.data;
-
-  return (
-    <SettingsRow
-      serverScoped
-      {...searchableSetting("relay-e2ee")}
-      description={
-        status?.keyFingerprint
-          ? gt`Seal relay titles and alerts with XChaCha20-Poly1305 before leaving this host. Key fingerprint: ${status.keyFingerprint}`
-          : gt`Seal relay titles and alerts with XChaCha20-Poly1305 (HKDF-SHA256) before leaving this host.`
-      }
-      control={
-        <div className="flex items-center gap-2">
-          {status?.keyPresent ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={!canWrite}
-              onClick={() => void rotateKey({ environmentId, input: {} })}
-            >
-              <T>Rotate key</T>
-            </Button>
-          ) : null}
-          <Switch
-            disabled={!canWrite || status === undefined}
-            checked={status?.relayE2eeEnabled === true}
-            onCheckedChange={(checked) => {
-              void setRelayE2ee({
-                environmentId,
-                input: { enabled: Boolean(checked) },
-              });
-            }}
-            aria-label={gt`Zero-knowledge Relay E2EE`}
-          />
-        </div>
       }
     />
   );

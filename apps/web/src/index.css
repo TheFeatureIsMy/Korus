@@ -1018,7 +1018,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   border-radius: 0.4375rem;
   border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   background: color-mix(in srgb, var(--muted) 72%, transparent);
-  transition: opacity 220ms ease, border-color 180ms ease;
+  transition:
+    opacity 220ms ease,
+    border-color 180ms ease;
 }
 
 @utility agent-medallion-wake {
@@ -2591,7 +2593,7 @@ code {
 }
 
 /* Window drag region (frameless titlebar) */
-.drag-region {
+@utility drag-region {
   -webkit-app-region: drag;
 }
 
@@ -3290,9 +3292,7 @@ html[data-theme-id="ocean"] .chat-markdown:not(.user-message-markdown) blockquot
   border-inline-start-color: color-mix(in srgb, var(--app-theme-accent) 52%, transparent);
 }
 
-html[data-theme-id="ocean"]
-  :is(.chat-markdown, .composer-tiptap)
-  .chat-markdown-codeblock {
+html[data-theme-id="ocean"] :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblock {
   border-radius: 0.625rem;
 }
 

@@ -343,6 +343,7 @@ import * as PluginRegistryService from "./plugins/PluginRegistryService.ts";
 import * as RepoTriggerService from "./triggers/RepoTriggerService.ts";
 import * as MemoryService from "./memory/MemoryService.ts";
 import * as ToolConfigSyncService from "./mcp/ToolConfigSyncService.ts";
+import * as GroupBridgeClientService from "./groups/GroupBridgeClientService.ts";
 import * as GroupTurnCoordinator from "./orchestration-v2/GroupTurnCoordinator.ts";
 import * as PrivacyService from "./security/PrivacyService.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -1194,6 +1195,8 @@ const SPLIT_WS_RPC_PREFIXES = [
   "issueTrackers",
   "provider",
   "orchestration",
+  "groupThreads",
+  "groupBridges",
 ] as const;
 type SplitWsRpc = Extract<
   ServerWsRpc,
@@ -2086,6 +2089,7 @@ export const layerWsRpc = (
       const memoryService = yield* MemoryService.MemoryService;
       const toolConfigSync = yield* ToolConfigSyncService.ToolConfigSyncService;
       const groupTurnCoordinator = yield* GroupTurnCoordinator.GroupTurnCoordinator;
+      const groupBridgeClient = yield* GroupBridgeClientService.GroupBridgeClientService;
       const privacyService = yield* PrivacyService.PrivacyService;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
       const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -3580,6 +3584,14 @@ export const layerWsRpc = (
         [WS_METHODS.quickTunnelGetStatus]: (_input) => quickTunnel.getStatus,
         [WS_METHODS.quickTunnelStart]: (input) => quickTunnel.start(input),
         [WS_METHODS.quickTunnelStop]: (_input) => quickTunnel.stop,
+        [WS_METHODS.quickTunnelSshRelaySaveConfig]: (input) =>
+          quickTunnel.sshRelaySaveConfig(input),
+        [WS_METHODS.quickTunnelSshRelayProbe]: (input) => quickTunnel.sshRelayProbe(input),
+        [WS_METHODS.quickTunnelSshRelayProvision]: (input) => quickTunnel.sshRelayProvision(input),
+        [WS_METHODS.quickTunnelSshRelayOneClickEnable]: (input) =>
+          quickTunnel.sshRelayOneClickEnable(input),
+        [WS_METHODS.quickTunnelAliyunListInstances]: (input) =>
+          quickTunnel.aliyunListInstances(input),
         [WS_METHODS.pluginList]: (input) => pluginRegistry.list(input),
         [WS_METHODS.pluginSetEnabled]: (input) => pluginRegistry.setEnabled(input),
         [WS_METHODS.sshBootstrapInspect]: (input) => sshBootstrap.inspect(input),
@@ -3612,6 +3624,22 @@ export const layerWsRpc = (
         [WS_METHODS.groupThreadsDelete]: (input) =>
           Effect.map(groupTurnCoordinator.delete(input), (deleted) => ({ deleted })),
         [WS_METHODS.groupThreadsSubscribe]: () => groupTurnCoordinator.subscribe,
+        [WS_METHODS.groupThreadsInviteCreate]: (input) => groupTurnCoordinator.createInvite(input),
+        [WS_METHODS.groupThreadsInviteRevoke]: (input) => groupTurnCoordinator.revokeInvite(input),
+        [WS_METHODS.groupThreadsMemberRemove]: (input) => groupTurnCoordinator.removeMember(input),
+        [WS_METHODS.groupThreadsParticipantAdd]: (input) =>
+          groupTurnCoordinator.addParticipant(input),
+        [WS_METHODS.groupThreadsApprovalDecide]: (input) =>
+          groupTurnCoordinator.decideGroupApprovalAsHost(input),
+        [WS_METHODS.groupThreadsUpdateSettings]: (input) =>
+          groupTurnCoordinator.updateSettings(input),
+        [WS_METHODS.groupBridgesList]: (_input) =>
+          Effect.map(groupBridgeClient.list, (bridges) => ({ bridges })),
+        [WS_METHODS.groupBridgesAttach]: (input) => groupBridgeClient.attach(input),
+        [WS_METHODS.groupBridgesPause]: (input) => groupBridgeClient.pause(input),
+        [WS_METHODS.groupBridgesResume]: (input) => groupBridgeClient.resume(input),
+        [WS_METHODS.groupBridgesDetach]: (input) =>
+          Effect.map(groupBridgeClient.detach(input), (detached) => ({ detached })),
         [WS_METHODS.privacyGetStatus]: (_input) => privacyService.getStatus,
         [WS_METHODS.privacySetRelayE2ee]: (input) => privacyService.setRelayE2ee(input),
         [WS_METHODS.privacyRotateKey]: (_input) => privacyService.rotateKey,

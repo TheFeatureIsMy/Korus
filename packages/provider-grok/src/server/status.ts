@@ -34,7 +34,7 @@ import { HttpClient } from "effect/http";
 import type { GrokSettings } from "../settings.ts";
 import { resolveGrokBinary } from "./acpSupport.ts";
 import { readGrokStoredCredential, refreshAndPersistGrokCredential } from "./auth.ts";
-import { readXaiSubscriptionStatus } from "./xaiOAuth.ts";
+import { readXaiSubscriptionStatus, xaiSubscriptionTierFromAccessToken } from "./xaiOAuth.ts";
 
 const TOKEN_EXPIRY_SKEW_MS = 2 * 60 * 1000;
 import { clampPercent, makeUsageLimits } from "@t3tools/provider-core/server/usageLimits";
@@ -134,6 +134,26 @@ export function resolveGrokAuth(input: {
     return { status: "authenticated", label: "Grok account" };
   }
   return { status: "unknown" };
+}
+
+export function grokDisplayedAuth(input: {
+  readonly auth: ServerProviderAuth;
+  readonly sessionExpired: boolean;
+  readonly billingTier: string | undefined;
+  readonly accessToken: string | undefined;
+  readonly email: string | null | undefined;
+}): ServerProviderAuth {
+  if (input.sessionExpired) {
+    return { ...input.auth, status: "unauthenticated", label: "Session expired" };
+  }
+  const plan =
+    input.billingTier ??
+    (input.accessToken ? xaiSubscriptionTierFromAccessToken(input.accessToken) : undefined);
+  return {
+    ...input.auth,
+    ...(plan ? { label: plan } : {}),
+    ...(input.email ? { email: input.email } : {}),
+  };
 }
 
 export function grokBillingUsageLimits(
@@ -268,11 +288,12 @@ export const checkGrokProviderStatus = Effect.fn("Grok.checkStatus")(function* (
       : null;
   let billing = null;
   let sessionExpired = false;
+  let activeAccessToken: string | undefined;
   if (credential) {
     const nowMs = yield* Clock.currentTimeMillis;
     const isNearExpiry =
       credential.expiresAtMs !== null && credential.expiresAtMs <= nowMs + TOKEN_EXPIRY_SKEW_MS;
-    let activeAccessToken = credential.accessToken;
+    activeAccessToken = credential.accessToken;
     let attemptedRefresh = false;
 
     if (isNearExpiry && credential.refreshToken) {
@@ -296,7 +317,8 @@ export const checkGrokProviderStatus = Effect.fn("Grok.checkStatus")(function* (
         credential,
       ).pipe(Effect.orElseSucceed(() => null));
       if (refreshed) {
-        subStatus = yield* readXaiSubscriptionStatus(refreshed.accessToken).pipe(
+        activeAccessToken = refreshed.accessToken;
+        subStatus = yield* readXaiSubscriptionStatus(activeAccessToken).pipe(
           Effect.orElseSucceed(() => ({ _tag: "unavailable" as const })),
         );
       }
@@ -308,11 +330,13 @@ export const checkGrokProviderStatus = Effect.fn("Grok.checkStatus")(function* (
       sessionExpired = true;
     }
   }
-  const enrichedAuth = sessionExpired
-    ? { ...auth, status: "unauthenticated" as const, label: "Session expired" }
-    : billing?.subscriptionTier
-      ? { ...auth, label: billing.subscriptionTier }
-      : auth;
+  const enrichedAuth = grokDisplayedAuth({
+    auth,
+    sessionExpired,
+    billingTier: billing?.subscriptionTier,
+    accessToken: activeAccessToken,
+    email: credential?.email,
+  });
 
   if (versionResult === "missing") {
     return buildServerProvider({

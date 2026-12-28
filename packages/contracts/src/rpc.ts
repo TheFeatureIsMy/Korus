@@ -263,6 +263,11 @@ import {
   ToolSyncPreviewResult,
 } from "./toolSync.ts";
 import {
+  GroupHostApprovalDecideInput,
+  GroupInviteCreateInput,
+  GroupInviteCreateResult,
+  GroupInviteRevokeInput,
+  GroupMemberRemoveInput,
   GroupThread,
   GroupThreadCreateInput,
   GroupThreadDeleteInput,
@@ -271,6 +276,11 @@ import {
   GroupThreadSendInput,
   GroupThreadSendResult,
   GroupThreadSubscribeEvent,
+  GroupOutboundBridgeActionInput,
+  GroupOutboundBridgeAttachInput,
+  GroupOutboundBridgeAttachment,
+  GroupParticipantAddInput,
+  GroupUpdateSettingsInput,
 } from "./groupThread.ts";
 import {
   PrivacyError,
@@ -482,9 +492,18 @@ import {
   GatewayToggleSeatInput,
 } from "./gateway.ts";
 import {
+  AliyunListInstancesInput,
+  AliyunListInstancesResult,
   QuickTunnelError,
   QuickTunnelStartInput,
   QuickTunnelStatus,
+  SshRelayOneClickInput,
+  SshRelayOneClickResult,
+  SshRelayProbeInput,
+  SshRelayProbeResult,
+  SshRelayProvisionInput,
+  SshRelayProvisionResult,
+  SshRelaySaveConfigInput,
 } from "./quickTunnel.ts";
 import {
   PluginError,
@@ -898,6 +917,17 @@ export const WS_METHODS = {
   groupThreadsSend: "groupThreads.send",
   groupThreadsDelete: "groupThreads.delete",
   groupThreadsSubscribe: "groupThreads.subscribe",
+  groupThreadsInviteCreate: "groupThreads.inviteCreate",
+  groupThreadsInviteRevoke: "groupThreads.inviteRevoke",
+  groupThreadsMemberRemove: "groupThreads.memberRemove",
+  groupThreadsParticipantAdd: "groupThreads.participantAdd",
+  groupThreadsApprovalDecide: "groupThreads.approvalDecide",
+  groupThreadsUpdateSettings: "groupThreads.updateSettings",
+  groupBridgesList: "groupBridges.list",
+  groupBridgesAttach: "groupBridges.attach",
+  groupBridgesPause: "groupBridges.pause",
+  groupBridgesResume: "groupBridges.resume",
+  groupBridgesDetach: "groupBridges.detach",
   privacyGetStatus: "privacy.getStatus",
   privacySetRelayE2ee: "privacy.setRelayE2ee",
   privacyRotateKey: "privacy.rotateKey",
@@ -906,6 +936,11 @@ export const WS_METHODS = {
   quickTunnelGetStatus: "quickTunnel.getStatus",
   quickTunnelStart: "quickTunnel.start",
   quickTunnelStop: "quickTunnel.stop",
+  quickTunnelSshRelaySaveConfig: "quickTunnel.sshRelaySaveConfig",
+  quickTunnelSshRelayProbe: "quickTunnel.sshRelayProbe",
+  quickTunnelSshRelayProvision: "quickTunnel.sshRelayProvision",
+  quickTunnelSshRelayOneClickEnable: "quickTunnel.sshRelayOneClickEnable",
+  quickTunnelAliyunListInstances: "quickTunnel.aliyunListInstances",
   pluginList: "plugin.list",
   pluginSetEnabled: "plugin.setEnabled",
   sshBootstrapInspect: "sshBootstrap.inspect",
@@ -1372,6 +1407,39 @@ const WsQuickTunnelStopRpc = Rpc.make(WS_METHODS.quickTunnelStop, {
   error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
 });
 
+const WsQuickTunnelSshRelaySaveConfigRpc = Rpc.make(WS_METHODS.quickTunnelSshRelaySaveConfig, {
+  payload: SshRelaySaveConfigInput,
+  success: QuickTunnelStatus,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelSshRelayProbeRpc = Rpc.make(WS_METHODS.quickTunnelSshRelayProbe, {
+  payload: SshRelayProbeInput,
+  success: SshRelayProbeResult,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelSshRelayProvisionRpc = Rpc.make(WS_METHODS.quickTunnelSshRelayProvision, {
+  payload: SshRelayProvisionInput,
+  success: SshRelayProvisionResult,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelSshRelayOneClickEnableRpc = Rpc.make(
+  WS_METHODS.quickTunnelSshRelayOneClickEnable,
+  {
+    payload: SshRelayOneClickInput,
+    success: SshRelayOneClickResult,
+    error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsQuickTunnelAliyunListInstancesRpc = Rpc.make(WS_METHODS.quickTunnelAliyunListInstances, {
+  payload: AliyunListInstancesInput,
+  success: AliyunListInstancesResult,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
 const WsPluginListRpc = Rpc.make(WS_METHODS.pluginList, {
   payload: PluginListInput,
   success: PluginListResult,
@@ -1521,6 +1589,72 @@ const WsGroupThreadsSubscribeRpc = Rpc.make(WS_METHODS.groupThreadsSubscribe, {
   success: GroupThreadSubscribeEvent,
   error: EnvironmentAuthorizationError,
   stream: true,
+});
+
+const WsGroupThreadsInviteCreateRpc = Rpc.make(WS_METHODS.groupThreadsInviteCreate, {
+  payload: GroupInviteCreateInput,
+  success: GroupInviteCreateResult,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsInviteRevokeRpc = Rpc.make(WS_METHODS.groupThreadsInviteRevoke, {
+  payload: GroupInviteRevokeInput,
+  success: GroupThread,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsMemberRemoveRpc = Rpc.make(WS_METHODS.groupThreadsMemberRemove, {
+  payload: GroupMemberRemoveInput,
+  success: GroupThread,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsParticipantAddRpc = Rpc.make(WS_METHODS.groupThreadsParticipantAdd, {
+  payload: GroupParticipantAddInput,
+  success: GroupThread,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsApprovalDecideRpc = Rpc.make(WS_METHODS.groupThreadsApprovalDecide, {
+  payload: GroupHostApprovalDecideInput,
+  success: Schema.Struct({ decided: Schema.Boolean, approvalId: Schema.String }),
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupThreadsUpdateSettingsRpc = Rpc.make(WS_METHODS.groupThreadsUpdateSettings, {
+  payload: GroupUpdateSettingsInput,
+  success: GroupThread,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupBridgesListRpc = Rpc.make(WS_METHODS.groupBridgesList, {
+  payload: Schema.Struct({}),
+  success: Schema.Struct({ bridges: Schema.Array(GroupOutboundBridgeAttachment) }),
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupBridgesAttachRpc = Rpc.make(WS_METHODS.groupBridgesAttach, {
+  payload: GroupOutboundBridgeAttachInput,
+  success: GroupOutboundBridgeAttachment,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupBridgesPauseRpc = Rpc.make(WS_METHODS.groupBridgesPause, {
+  payload: GroupOutboundBridgeActionInput,
+  success: GroupOutboundBridgeAttachment,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupBridgesResumeRpc = Rpc.make(WS_METHODS.groupBridgesResume, {
+  payload: GroupOutboundBridgeActionInput,
+  success: GroupOutboundBridgeAttachment,
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
+});
+
+const WsGroupBridgesDetachRpc = Rpc.make(WS_METHODS.groupBridgesDetach, {
+  payload: GroupOutboundBridgeActionInput,
+  success: Schema.Struct({ detached: Schema.Boolean }),
+  error: Schema.Union([GroupThreadError, EnvironmentAuthorizationError]),
 });
 
 const WsPrivacyGetStatusRpc = Rpc.make(WS_METHODS.privacyGetStatus, {
@@ -3372,6 +3506,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsQuickTunnelGetStatusRpc,
   WsQuickTunnelStartRpc,
   WsQuickTunnelStopRpc,
+  WsQuickTunnelSshRelaySaveConfigRpc,
+  WsQuickTunnelSshRelayProbeRpc,
+  WsQuickTunnelSshRelayProvisionRpc,
+  WsQuickTunnelSshRelayOneClickEnableRpc,
+  WsQuickTunnelAliyunListInstancesRpc,
   WsPluginListRpc,
   WsPluginSetEnabledRpc,
   WsSshBootstrapInspectRpc,
@@ -3397,6 +3536,17 @@ export const WsRpcGroup = RpcGroup.make(
   WsGroupThreadsSendRpc,
   WsGroupThreadsDeleteRpc,
   WsGroupThreadsSubscribeRpc,
+  WsGroupThreadsInviteCreateRpc,
+  WsGroupThreadsInviteRevokeRpc,
+  WsGroupThreadsMemberRemoveRpc,
+  WsGroupThreadsParticipantAddRpc,
+  WsGroupThreadsApprovalDecideRpc,
+  WsGroupThreadsUpdateSettingsRpc,
+  WsGroupBridgesListRpc,
+  WsGroupBridgesAttachRpc,
+  WsGroupBridgesPauseRpc,
+  WsGroupBridgesResumeRpc,
+  WsGroupBridgesDetachRpc,
   WsPrivacyGetStatusRpc,
   WsPrivacySetRelayE2eeRpc,
   WsPrivacyRotateKeyRpc,

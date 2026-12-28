@@ -72,7 +72,18 @@ describe("QoderDriver", () => {
           stderr: "",
         },
       }),
-      { status: "authenticated", label: "dev@qoder.example" },
+      { status: "authenticated", email: "dev@qoder.example" },
+    );
+
+    assert.deepEqual(
+      resolveQoderAuth({
+        environment: {},
+        hasLocalSessionFile: false,
+        loggedIn: true,
+        email: "dev@qoder.example",
+        planLabel: "Teams",
+      }),
+      { status: "authenticated", label: "Teams", email: "dev@qoder.example" },
     );
 
     assert.deepEqual(

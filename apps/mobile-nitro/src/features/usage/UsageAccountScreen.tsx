@@ -15,8 +15,9 @@ import {
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
+  usageWindowAmount,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { quotaAmountText, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
@@ -187,6 +188,7 @@ export function UsageAccountScreen() {
     ?.windows.find((candidate) => candidate.id === windowId && candidate.kind === windowKind);
   const window = pool?.members.find((member) => member.account.key === accountKey)?.window;
   const evenPace = window ? paceRemainingPercent(window, now) : null;
+  const quotaAmount = window ? usageWindowAmount(window) : null;
   const reset = pool?.resets.find((candidate) => candidate.member.account.key === accountKey);
 
   return (
@@ -228,7 +230,9 @@ export function UsageAccountScreen() {
               {window.label}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {m(msg`${{ remaining: remainingPercent(window) }}% left`)}
+              {quotaAmount
+                ? quotaAmountText(quotaAmount, m)
+                : m(msg`${{ remaining: remainingPercent(window) }}% left`)}
             </Text>
             {window.resetsAt ? (
               <Text fontSize={14} color={theme.secondary}>

@@ -24,6 +24,13 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+function usesStackedCreditPools(provider: ServerProvider | undefined): boolean {
+  if (provider?.driver === "qoder") return true;
+  return (provider?.usageLimits?.windows ?? []).some(
+    (window) => window.id === "credits" || window.id === "quota-exceeded",
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -41,6 +48,31 @@ export function exhaustedUsageWindow(
         !Number.isFinite(Date.parse(window.resetsAt)) ||
         Date.parse(window.resetsAt) > now),
   );
+  // Qoder credits stack, including when the CLI is an ACP Registry agent.
+  // A full plan pool still leaves add-on or org credits usable.
+  if (usesStackedCreditPools(provider)) {
+    const active = windows.filter(
+      (window) =>
+        (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
+        (model === undefined ||
+          window.providerIds === undefined ||
+          window.providerIds.includes(model.split("/")[0] ?? "")) &&
+        (!window.resetsAt ||
+          !Number.isFinite(Date.parse(window.resetsAt)) ||
+          Date.parse(window.resetsAt) > now),
+    );
+    const signaled = active.find(
+      (window) => window.id === "quota-exceeded" && (window.usedPercent ?? 0) >= 100,
+    );
+    if (signaled) return signaled;
+    const pools = active.filter(
+      (window) => window.id !== "credits" && window.id !== "quota-exceeded",
+    );
+    const exhaustedPools = pools.filter((window) => (window.usedPercent ?? 0) >= 100);
+    return pools.length > 0 && exhaustedPools.length === pools.length
+      ? exhaustedPools[0]
+      : undefined;
+  }
   if (model === undefined) return exhausted[0];
   switch (provider?.driver) {
     case "cursor": {
@@ -125,12 +157,95 @@ export function providerRemainingQuotaPercent(
         Date.parse(window.resetsAt) > now),
   );
   if (active.length === 0) return null;
+  if (usesStackedCreditPools(provider)) {
+    const rollup = active.find((window) => window.id === "credits");
+    if (rollup) return remainingPercent(rollup);
+    const pools = active.filter((window) => window.id !== "quota-exceeded");
+    if (pools.length === 0) return null;
+    let loosest = 0;
+    for (const window of pools) {
+      const remaining = remainingPercent(window);
+      if (remaining > loosest) loosest = remaining;
+    }
+    return loosest;
+  }
   let minRemaining = 100;
   for (const window of active) {
     const remaining = remainingPercent(window);
     if (remaining < minRemaining) minRemaining = remaining;
   }
   return minRemaining;
+}
+
+export interface UsageAmount {
+  readonly used: number;
+  readonly allowance: number;
+  readonly unit: "tokens" | "credits";
+}
+
+/** A token or credit balance. Clock windows that only report a percent stay null. */
+export function usageWindowAmount(window: ServerProviderUsageWindow): UsageAmount | null {
+  const { usedAmount, allowance, amountUnit } = window;
+  if (
+    usedAmount === undefined ||
+    allowance === undefined ||
+    amountUnit === undefined ||
+    !Number.isFinite(usedAmount) ||
+    !Number.isFinite(allowance) ||
+    usedAmount < 0 ||
+    allowance <= 0
+  ) {
+    return null;
+  }
+  return { used: usedAmount, allowance, unit: amountUnit };
+}
+
+export function formatQuotaCount(value: number): string {
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value);
+}
+
+function summedUsageAmount(windows: readonly ServerProviderUsageWindow[]): UsageAmount | null {
+  const amounts = windows.flatMap((window) => {
+    const amount = usageWindowAmount(window);
+    return amount ? [amount] : [];
+  });
+  const first = amounts[0];
+  if (!first || amounts.length !== windows.length) return null;
+  if (amounts.some((amount) => amount.unit !== first.unit)) return null;
+  return {
+    used: amounts.reduce((sum, amount) => sum + amount.used, 0),
+    allowance: amounts.reduce((sum, amount) => sum + amount.allowance, 0),
+    unit: first.unit,
+  };
+}
+
+/** The balance behind the account card. Stacked credit pools use their combined window. */
+export function providerQuotaAmount(
+  provider: ServerProvider | undefined,
+  now: number,
+  model?: string,
+): UsageAmount | null {
+  const windows = provider?.usageLimits?.windows ?? [];
+  const active = windows.filter(
+    (window) =>
+      (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
+      (model === undefined ||
+        window.providerIds === undefined ||
+        window.providerIds.includes(model.split("/")[0] ?? "")) &&
+      (!window.resetsAt ||
+        !Number.isFinite(Date.parse(window.resetsAt)) ||
+        Date.parse(window.resetsAt) > now),
+  );
+  const rollup = active.find((window) => window.id === "credits");
+  const rolled = rollup ? usageWindowAmount(rollup) : null;
+  if (rolled) return rolled;
+  return summedUsageAmount(accountSeatWindows(active));
+}
+
+export function poolQuotaAmount(pool: {
+  readonly members: readonly { readonly window: ServerProviderUsageWindow }[];
+}): UsageAmount | null {
+  return summedUsageAmount(pool.members.map((member) => member.window));
 }
 
 export function resolveNewThreadModelSelection(input: {
@@ -772,11 +887,14 @@ function hasDuplicateCursorTotal(pool: LimitPool): boolean {
 }
 
 export function displayLimitWindows(pool: LimitPool) {
-  if (pool.driver !== "cursor") return pool.windows;
-  const hasAuto = pool.windows.some((window) => window.id === "autoPercentUsed");
-  const hasApi = pool.windows.some((window) => window.id === "apiPercentUsed");
+  const reported = pool.windows.filter(
+    (window) => window.id !== "credits" && window.id !== "quota-exceeded",
+  );
+  if (pool.driver !== "cursor") return reported;
+  const hasAuto = reported.some((window) => window.id === "autoPercentUsed");
+  const hasApi = reported.some((window) => window.id === "apiPercentUsed");
   const hideTotal = (hasAuto && hasApi) || hasDuplicateCursorTotal(pool);
-  return pool.windows
+  return reported
     .filter((window) => !hideTotal || window.id !== "totalPercentUsed")
     .sort((left, right) => cursorUsageWindowRank(left.id) - cursorUsageWindowRank(right.id));
 }
@@ -995,6 +1113,47 @@ function limitsNotice(limits: ServerProviderUsageLimits): string | null {
 
 export function remainingPercent(window: ServerProviderUsageWindow): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
+}
+
+const GENERIC_PLAN_LABEL =
+  /\b(?:api[\s-]?key|account|session expired|sign[\s-]?in|personal access token|pat)\b/i;
+
+/** Provider probes put the official plan in `auth.label`. Generic sign-in text is not a plan. */
+export function accountPlanLabel(label: string | null | undefined): string | null {
+  const text = label?.trim();
+  if (!text || text.includes("@") || GENERIC_PLAN_LABEL.test(text)) return null;
+  return text;
+}
+
+const CURSOR_SEAT_IDS = new Set(["totalPercentUsed", "autoPercentUsed", "apiPercentUsed"]);
+
+/**
+ * Every reported quota window, in period order. The card shows the probe's own label.
+ * Cursor's combined total is omitted when both billing pools are already listed.
+ */
+export function accountSeatWindows(
+  windows: readonly ServerProviderUsageWindow[],
+): readonly ServerProviderUsageWindow[] {
+  const reported = windows.filter(
+    (window) =>
+      Number.isFinite(window.usedPercent) &&
+      window.id !== "credits" &&
+      window.id !== "quota-exceeded",
+  );
+  const cursorPools =
+    reported.length > 0 && reported.every((window) => CURSOR_SEAT_IDS.has(window.id));
+  const hasAuto = reported.some((window) => window.id === "autoPercentUsed");
+  const hasApi = reported.some((window) => window.id === "apiPercentUsed");
+  const visible = cursorPools
+    ? reported.filter((window) => !(hasAuto && hasApi && window.id === "totalPercentUsed"))
+    : reported;
+  return [...visible].sort((left, right) => {
+    const byKind = WINDOW_KIND_ORDER[left.kind] - WINDOW_KIND_ORDER[right.kind];
+    if (byKind !== 0) return byKind;
+    return cursorPools
+      ? cursorUsageWindowRank(left.id) - cursorUsageWindowRank(right.id)
+      : remainingPercent(left) - remainingPercent(right);
+  });
 }
 
 function resetMillis(window: ServerProviderUsageWindow): number | null {

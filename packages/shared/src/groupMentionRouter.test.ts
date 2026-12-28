@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { resolveGroupMentionTargets } from "./groupMentionRouter.ts";
+import { extractHumanMentions, resolveGroupMentionTargets } from "./groupMentionRouter.ts";
 
 const PARTICIPANTS = [{ handle: "claude" }, { handle: "codex" }, { handle: "qoder" }] as const;
 
@@ -40,6 +40,29 @@ describe("groupMentionRouter", () => {
         participants: PARTICIPANTS,
       }),
     ).toEqual(["claude"]);
+
+    expect(
+      resolveGroupMentionTargets({
+        text: "Hey @alice did you push the staging config yet?",
+        senderKind: "user",
+        senderHandle: "bob",
+        hopDepth: 0,
+        maxAutoTurns: 3,
+        allowPeerMentions: true,
+        requireExplicitMention: true,
+        participants: PARTICIPANTS,
+      }),
+    ).toEqual([]);
+  });
+
+  it("extracts human member mentions cleanly", () => {
+    expect(
+      extractHumanMentions({
+        text: "Hey @alice and @Bob, let's ping @codex after lunch",
+        senderHandle: "owner",
+        members: [{ handle: "owner" }, { handle: "alice" }, { handle: "bob" }],
+      }),
+    ).toEqual(["alice", "bob"]);
   });
 
   it("enforces agent self-loop prevention, peer toggle, and turn hop budget", () => {

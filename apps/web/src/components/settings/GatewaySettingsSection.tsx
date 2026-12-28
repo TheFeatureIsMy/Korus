@@ -1,9 +1,4 @@
-import {
-  type EnvironmentId,
-  type GatewayAccountSeat,
-  type GatewayRoutingStrategy,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ProviderInstanceId } from "@t3tools/contracts";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
@@ -98,7 +93,9 @@ export function GatewaySettingsSection({
   const nativeIds = new Set(nativeSeats.map((seat) => seat.id));
   const listedAccounts = [
     ...nativeSeats,
-    ...accounts.filter((account) => !nativeIds.has(account.id) && !account.id.startsWith("native:")),
+    ...accounts.filter(
+      (account) => !nativeIds.has(account.id) && !account.id.startsWith("native:"),
+    ),
   ];
   const sharedReadyCount = listedAccounts.filter(
     (account) =>
@@ -117,7 +114,11 @@ export function GatewaySettingsSection({
       input: { seatId, disabled },
     }).finally(() => setBusyAction(null));
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Failed to update seat`, description: String(result.cause) });
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to update seat`,
+        description: String(result.cause),
+      });
     }
   };
 
@@ -170,7 +171,11 @@ export function GatewaySettingsSection({
       input: { seatId },
     }).finally(() => setBusyAction(null));
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Failed to remove account`, description: String(result.cause) });
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to remove account`,
+        description: String(result.cause),
+      });
       return;
     }
     toastManager.add({ type: "success", title: gt`Account removed from pool` });
@@ -264,13 +269,13 @@ export function GatewaySettingsSection({
 
   return (
     <div {...searchableSetting("gateway-sidecar")} className="space-y-6">
-          {/* 1. Auto-Managed Header + 3 Odometer KPI Cards */}
-          <SettingsSection
-            id="gateway-local-proxy"
-            title={gt`External shared gateway`}
-            description={gt`Share the healthy seats you already signed in under Agents & accounts with Claude Code, Codex CLI, Cursor, or Zed through the local HTTP proxy. No second sign-in.`}
-            variant="plain"
-            headerAction={
+      {/* 1. Auto-Managed Header + 3 Odometer KPI Cards */}
+      <SettingsSection
+        id="gateway-local-proxy"
+        title={gt`External shared gateway`}
+        description={gt`Share the healthy seats you already signed in under Agents & accounts with Claude Code, Codex CLI, Cursor, or Zed through the local HTTP proxy. No second sign-in.`}
+        variant="plain"
+        headerAction={
           status ? (
             <div className="flex flex-wrap items-center justify-end gap-2">
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
@@ -307,10 +312,7 @@ export function GatewaySettingsSection({
         {status && (status.state === "missing_binary" || status.lastError) ? (
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/6 px-4 py-3 text-xs text-foreground">
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
-              <AlertTriangleIcon
-                className="mt-0.5 size-4 shrink-0 text-destructive"
-                aria-hidden
-              />
+              <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
               <div className="min-w-0 space-y-0.5">
                 <p className="font-medium">
                   {status.state === "missing_binary" ? (
@@ -337,7 +339,6 @@ export function GatewaySettingsSection({
             ) : null}
           </div>
         ) : null}
-
       </SettingsSection>
 
       {status ? (
@@ -372,8 +373,8 @@ export function GatewaySettingsSection({
                   </div>
                   <p className="text-xs text-muted-foreground">
                     <T>
-                      Sign in on Agents &amp; accounts. Each signed-in seat is listed here until
-                      you turn sharing off.
+                      Sign in on Agents &amp; accounts. Each signed-in seat is listed here until you
+                      turn sharing off.
                     </T>
                   </p>
                 </div>
@@ -436,7 +437,9 @@ export function GatewaySettingsSection({
                               aria-label={gt`Toggle account seat`}
                               checked={account.status !== "disabled"}
                               disabled={busyAction !== null}
-                              onCheckedChange={(checked) => void handleToggleSeat(account.id, !checked)}
+                              onCheckedChange={(checked) =>
+                                void handleToggleSeat(account.id, !checked)
+                              }
                             />
                             <Button
                               size="xs"
@@ -549,13 +552,17 @@ export function GatewaySettingsSection({
               <SettingsRow
                 title={gt`Local OpenAI / Anthropic endpoint`}
                 description={
-                  <code className="font-mono text-2xs text-foreground/80">{status.openaiBaseUrl}</code>
+                  <code className="font-mono text-2xs text-foreground/80">
+                    {status.openaiBaseUrl}
+                  </code>
                 }
                 control={
                   <Button
                     size="xs"
                     variant="outline"
-                    onClick={() => copyText("endpoint-openai", status.openaiBaseUrl, gt`OpenAI URL`)}
+                    onClick={() =>
+                      copyText("endpoint-openai", status.openaiBaseUrl, gt`OpenAI URL`)
+                    }
                   >
                     {copiedId === "endpoint-openai" ? (
                       <CheckIcon className="size-3" aria-hidden />

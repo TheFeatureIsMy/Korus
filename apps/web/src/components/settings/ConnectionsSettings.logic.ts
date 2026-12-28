@@ -461,7 +461,9 @@ export function quickTunnelToAdvertisedEndpoint(
   const label =
     status.activeProvider === "cloudflared"
       ? resolve(msg("Cloudflare Quick Tunnel"))
-      : resolve(msg("Tailscale Funnel"));
+      : status.activeProvider === "tailscale-funnel"
+        ? resolve(msg("Tailscale Funnel"))
+        : resolve(msg("Cloud SSH Relay"));
   return {
     id: `quick-tunnel:${status.activeProvider}:${parsed.origin}`,
     label,

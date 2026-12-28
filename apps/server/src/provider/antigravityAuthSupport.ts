@@ -647,6 +647,18 @@ export const parseAntigravityAuthorizationUrl = Effect.fn("parseAntigravityAutho
   },
 );
 
+const GOOGLE_TOKEN_EXCHANGE_UNREACHABLE =
+  /(?:token exchange failed|couldn't log in).*(?:i\/o timeout|dial tcp|connection refused|network is unreachable)|oauth2\.googleapis\.com.*(?:i\/o timeout|dial tcp)/iu;
+
+/** Maps `agy --login` network failures into an action the user can take. */
+export function antigravityGoogleSignInFailureDetail(raw: string): string {
+  const text = raw.trim();
+  if (GOOGLE_TOKEN_EXCHANGE_UNREACHABLE.test(text)) {
+    return "Could not reach Google to finish sign-in (oauth2.googleapis.com timed out). Connect a VPN or HTTPS proxy that can reach Google, then retry; or switch this instance to a Gemini API key or Vertex AI.";
+  }
+  return text;
+}
+
 /**
  * What `agy acp --login` reads after its link: the code the Antigravity page shows, or that page's
  * URL, which must answer this sign-in. Undefined for anything else, including any line break.

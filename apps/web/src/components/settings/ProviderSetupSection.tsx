@@ -306,11 +306,14 @@ function ProviderSetupActions({
                         installation.version !== installation.installedVersion
                         ? gt`Update ${{ name }}`
                         : gt`Reinstall ${{ name }}`
-                      : installation?.phase === "failed" || installation?.phase === "cancelled"
-                        ? gt`Retry installation`
-                        : installed
-                          ? gt`Install managed runtime`
-                          : gt`Install ${{ name }}`}
+                      : provider.versionAdvisory?.status === "behind_latest" &&
+                          provider.versionAdvisory.canUpdate
+                        ? gt`Update ${{ name }}`
+                        : installation?.phase === "failed" || installation?.phase === "cancelled"
+                          ? gt`Retry installation`
+                          : installed
+                            ? gt`Install managed runtime`
+                            : gt`Install ${{ name }}`}
                   </Button>
                 ) : null}
               </div>

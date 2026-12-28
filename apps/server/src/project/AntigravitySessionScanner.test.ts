@@ -1,13 +1,14 @@
+// @effect-diagnostics nodeBuiltinImport:off -- test builds a temporary SQLite fixture on disk.
 import { expect, it } from "@effect/vitest";
-import * as NodeFs from "node:fs";
-import * as NodeOs from "node:os";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import { readAntigravityConversations } from "./AntigravitySessionScanner.ts";
 
 it("excludes child subagent conversations and propagates archive flags from conversations_fts", () => {
-  const dir = NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "korus-ag-scan-"));
+  const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "korus-ag-scan-"));
   const dbPath = NodePath.join(dir, "conversation_summaries.db");
   try {
     const db = new NodeSqlite.DatabaseSync(dbPath);
@@ -78,6 +79,6 @@ it("excludes child subagent conversations and propagates archive flags from conv
     ]);
     expect(rows[1]?.archivedAt).toBe("2026-12-20T08:00:00.000Z");
   } finally {
-    NodeFs.rmSync(dir, { recursive: true, force: true });
+    NodeFS.rmSync(dir, { recursive: true, force: true });
   }
 });

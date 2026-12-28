@@ -18,6 +18,10 @@ export const ServerProviderUsageWindow = Schema.Struct({
   modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   providerIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  /** Present when the provider meters a balance, such as tokens or credits, instead of a clock window. */
+  usedAmount: Schema.optional(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  allowance: Schema.optional(Schema.Finite.check(Schema.isGreaterThan(0))),
+  amountUnit: Schema.optional(Schema.Literals(["tokens", "credits"])),
   resetsAt: Schema.optional(IsoDateTime),
   windowDurationMins: Schema.optional(NonNegativeInt),
 });

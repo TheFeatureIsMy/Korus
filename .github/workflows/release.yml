@@ -1,0 +1,144 @@
+name: Release Korus Desktop
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional explicit semver (e.g. 0.1.15). Leave empty to auto-bump patch."
+        required: false
+        type: string
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-mac-arm64:
+    name: Build & Publish macOS arm64
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve release version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          node - <<'NODE'
+          const { execSync } = require("node:child_process");
+          const fs = require("node:fs");
+
+          const parseSemver = (raw) => {
+            const match = raw.trim().replace(/^v/, "").match(/^(\d+)\.(\d+)\.(\d+)$/);
+            if (!match) return null;
+            return [Number(match[1]), Number(match[2]), Number(match[3])];
+          };
+          const compare = (a, b) =>
+            a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+          const format = (v) => `${v[0]}.${v[1]}.${v[2]}`;
+          const bumpPatch = (v) => [v[0], v[1], v[2] + 1];
+
+          let resolved;
+          if (process.env.GITHUB_REF_TYPE === "tag") {
+            const tag = process.env.GITHUB_REF_NAME || "";
+            resolved = tag.replace(/^v/, "");
+          } else if ((process.env.INPUT_VERSION || "").trim()) {
+            resolved = process.env.INPUT_VERSION.trim().replace(/^v/, "");
+          } else {
+            const pkg = JSON.parse(fs.readFileSync("apps/server/package.json", "utf8"));
+            const base = parseSemver(pkg.version);
+            if (!base) {
+              throw new Error(`Invalid base version in apps/server/package.json: ${pkg.version}`);
+            }
+            const tags = execSync("git tag -l 'v*'", { encoding: "utf8" })
+              .split(/\r?\n/)
+              .map(parseSemver)
+              .filter(Boolean)
+              .sort(compare);
+            const highestTag = tags.length > 0 ? tags[tags.length - 1] : null;
+            if (!highestTag) {
+              resolved = format(bumpPatch(base));
+            } else if (compare(base, highestTag) > 0) {
+              resolved = format(base);
+            } else {
+              resolved = format(bumpPatch(highestTag));
+            }
+          }
+
+          const tag = `v${resolved}`;
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${resolved}\ntag=${tag}\n`);
+          console.log(`Resolved release version=${resolved} tag=${tag}`);
+          NODE
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/resource-monitor
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --config.engine-strict=false
+
+      - name: Build macOS arm64 DMG & update metadata
+        env:
+          T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+        run: |
+          PATH="$PWD/node_modules/.bin:$PATH" node scripts/build-desktop-artifact.ts \
+            --platform mac \
+            --target dmg \
+            --arch arm64 \
+            --build-version "${{ steps.version.outputs.version }}" \
+            --verbose
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ASSETS=(
+            "release/Korus-${VERSION}-arm64.dmg"
+            "release/Korus-${VERSION}-arm64.dmg.blockmap"
+            "release/Korus-${VERSION}-arm64.zip"
+            "release/Korus-${VERSION}-arm64.zip.blockmap"
+            "release/latest-mac.yml"
+          )
+          for asset in "${ASSETS[@]}"; do
+            if [ ! -f "$asset" ]; then
+              echo "Missing expected release asset: $asset" >&2
+              exit 1
+            fi
+          done
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "Korus ${TAG}" \
+              --generate-notes \
+              --latest
+          fi

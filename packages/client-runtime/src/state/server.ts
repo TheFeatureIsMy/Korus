@@ -1920,6 +1920,17 @@ export function createServerEnvironmentAtoms<R, E>(
       const atom = groupThreadsRevision(environmentId);
       registry.set(atom, registry.get(atom) + 1);
     });
+  const groupBridgesRevision = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:group-bridges:revision:${environmentId}`),
+    ),
+  );
+  const bumpGroupBridges = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
+    Effect.sync(() => {
+      const atom = groupBridgesRevision(environmentId);
+      registry.set(atom, registry.get(atom) + 1);
+    });
   const privacyRevision = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(0).pipe(
       Atom.keepAlive,
@@ -2841,6 +2852,30 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.quickTunnelStop,
       onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
     }),
+    quickTunnelSshRelaySaveConfig: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:ssh-relay-save-config",
+      tag: WS_METHODS.quickTunnelSshRelaySaveConfig,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    quickTunnelSshRelayProbe: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:ssh-relay-probe",
+      tag: WS_METHODS.quickTunnelSshRelayProbe,
+    }),
+    quickTunnelSshRelayProvision: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:ssh-relay-provision",
+      tag: WS_METHODS.quickTunnelSshRelayProvision,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    quickTunnelSshRelayOneClickEnable: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:ssh-relay-one-click-enable",
+      tag: WS_METHODS.quickTunnelSshRelayOneClickEnable,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    quickTunnelAliyunListInstances: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:aliyun-list-instances",
+      tag: WS_METHODS.quickTunnelAliyunListInstances,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
     plugins: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:plugins:list",
       tag: WS_METHODS.pluginList,
@@ -2971,6 +3006,60 @@ export function createServerEnvironmentAtoms<R, E>(
     groupThreadsSubscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:group-threads:subscribe",
       tag: WS_METHODS.groupThreadsSubscribe,
+    }),
+    groupThreadsInviteCreate: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:invite-create",
+      tag: WS_METHODS.groupThreadsInviteCreate,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsInviteRevoke: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:invite-revoke",
+      tag: WS_METHODS.groupThreadsInviteRevoke,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsMemberRemove: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:member-remove",
+      tag: WS_METHODS.groupThreadsMemberRemove,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsParticipantAdd: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:participant-add",
+      tag: WS_METHODS.groupThreadsParticipantAdd,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupThreadsApprovalDecide: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:approval-decide",
+      tag: WS_METHODS.groupThreadsApprovalDecide,
+    }),
+    groupThreadsUpdateSettings: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-threads:update-settings",
+      tag: WS_METHODS.groupThreadsUpdateSettings,
+      onSuccess: ({ environmentId }, registry) => bumpGroupThreads(registry, environmentId),
+    }),
+    groupBridges: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:group-bridges:list",
+      tag: WS_METHODS.groupBridgesList,
+      refreshTrigger: ({ environmentId }) => groupBridgesRevision(environmentId),
+    }),
+    groupBridgesAttach: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-bridges:attach",
+      tag: WS_METHODS.groupBridgesAttach,
+      onSuccess: ({ environmentId }, registry) => bumpGroupBridges(registry, environmentId),
+    }),
+    groupBridgesPause: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-bridges:pause",
+      tag: WS_METHODS.groupBridgesPause,
+      onSuccess: ({ environmentId }, registry) => bumpGroupBridges(registry, environmentId),
+    }),
+    groupBridgesResume: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-bridges:resume",
+      tag: WS_METHODS.groupBridgesResume,
+      onSuccess: ({ environmentId }, registry) => bumpGroupBridges(registry, environmentId),
+    }),
+    groupBridgesDetach: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:group-bridges:detach",
+      tag: WS_METHODS.groupBridgesDetach,
+      onSuccess: ({ environmentId }, registry) => bumpGroupBridges(registry, environmentId),
     }),
     privacyStatus: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:privacy:status",

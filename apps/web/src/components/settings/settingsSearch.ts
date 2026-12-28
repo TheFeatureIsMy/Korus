@@ -118,13 +118,13 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/threads": msg("Threads"),
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
-  "/settings/scheduled-tasks": msg("Scheduled tasks"),
-  "/settings/tools": msg("Tools"),
+  "/settings/scheduled-tasks": msg("Automations"),
+  "/settings/tools": msg("Extensions & MCP"),
   "/settings/memory": msg("Memory & knowledge"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
-  "/settings/access": msg("Sharing & access"),
+  "/settings/access": msg("Remote access"),
   "/settings/secrets": msg("Secrets"),
   "/settings/maintenance": msg("Maintenance"),
   "/settings/labs": msg("Labs"),
@@ -136,8 +136,9 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
 export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
-  "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
-  "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
+  "/settings/providers": msg({ context: "settings navigation item" })`Models & gateway`,
+  "/settings/source-control": msg({ context: "settings navigation item" })`Source control & diffs`,
+  "/settings/access": msg({ context: "settings navigation item" })`Remote access`,
 };
 
 type SettingsNavGroup = {
@@ -159,48 +160,43 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     ],
   },
   {
-    heading: msg("AI & capabilities"),
-    paths: ["/settings/providers", "/settings/memory", "/settings/tools", "/settings/threads"],
-  },
-  {
-    heading: msg("Code & automation"),
+    heading: msg("AI & agents"),
     paths: [
-      "/settings/projects",
-      "/settings/source-control",
-      "/settings/worktrees",
-      "/settings/diffs",
+      "/settings/providers",
+      "/settings/tools",
+      "/settings/memory",
+      "/settings/threads",
       "/settings/scheduled-tasks",
     ],
   },
   {
-    heading: msg("Remote & security"),
-    paths: ["/settings/access", "/settings/connections", "/settings/secrets"],
+    heading: msg("Code & projects"),
+    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
   },
   {
-    heading: msg("Tools & system"),
-    paths: [
-      "/settings/browser",
-      "/settings/devices",
-      "/settings/snap-shot",
-      "/settings/maintenance",
-      "/settings/archived",
-      "/settings/labs",
-      "/settings/about",
-    ],
+    heading: msg("Environments & access"),
+    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
+  },
+  {
+    heading: msg("Workspace tools"),
+    paths: ["/settings/browser", "/settings/devices", "/settings/snap-shot"],
+  },
+  {
+    heading: msg("System"),
+    paths: ["/settings/maintenance", "/settings/archived", "/settings/labs", "/settings/about"],
   },
 ];
 
 /**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers, and
- * Tools only when some environment has the Labs MCP gateway on.
+ * Sidebar groups. Secrets shows only when some environment's server enables secret providers.
+ * Extensions & MCP (/settings/tools) always shows because profiles, skills, config sync, and
+ * plugins work independently of the MCP gateway switch.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
-  hasMcpGatewayEnvironment: boolean,
+  _hasMcpGatewayEnvironment?: boolean,
 ) {
-  return NAV_GROUPS_BY_AVAILABILITY[
-    `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
-  ]!;
+  return NAV_GROUPS_BY_AVAILABILITY[hasSecretProvidersEnvironment ? "1" : "0"]!;
 }
 
 const navGroupsWithout = (hidden: ReadonlySet<string>) =>
@@ -211,10 +207,8 @@ const navGroupsWithout = (hidden: ReadonlySet<string>) =>
 
 /** Built once per combination, so the sidebar gets a stable list. */
 const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "11": navGroupsWithout(new Set()),
-  "10": navGroupsWithout(new Set(["/settings/tools"])),
-  "01": navGroupsWithout(new Set(["/settings/secrets"])),
-  "00": navGroupsWithout(new Set(["/settings/secrets", "/settings/tools"])),
+  "1": navGroupsWithout(new Set()),
+  "0": navGroupsWithout(new Set(["/settings/secrets"])),
 };
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
@@ -520,19 +514,19 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "project-grouping",
     title: msg("Project grouping"),
-    to: "/settings/general",
+    to: "/settings/appearance",
     searchTerms: [msg("combine matching repositories environments sidebar")],
   },
   {
     id: "navigation-entries",
     title: msg("Navigation entries"),
-    to: "/settings/general",
+    to: "/settings/appearance",
     searchTerms: [msg("hide show sidebar tabs pull requests issues usage")],
   },
   {
     id: "project-order",
     title: msg("Project order"),
-    to: "/settings/general",
+    to: "/settings/appearance",
     searchTerms: [msg("sort projects sidebar manual created recent")],
   },
   {
@@ -546,43 +540,43 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "snooze-limited-threads",
     title: msg("Snooze until limits reset"),
-    to: "/settings/threads",
+    to: "/settings/account-pool",
     searchTerms: [msg("usage quota rate limit reset wake recover continue")],
   },
   {
     id: "auto-resume-limited-threads",
     title: msg("Resume after usage limits"),
-    to: "/settings/threads",
+    to: "/settings/account-pool",
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
     id: "auto-failover-limited-threads",
     title: msg("Failover to another account on usage limits"),
-    to: "/settings/threads",
+    to: "/settings/account-pool",
     searchTerms: [msg("usage quota rate limit failover switch account fallback recover continue")],
   },
   {
     id: "working-shelf",
     title: msg("Working section"),
-    to: "/settings/general",
+    to: "/settings/appearance",
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
     id: "inbox-triage",
     title: msg("Inbox triage mode"),
-    to: "/settings/general",
+    to: "/settings/appearance",
     searchTerms: [msg("settle snooze triage inbox sidebar thread actions")],
   },
   {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
-    to: "/settings/labs",
+    to: "/settings/appearance",
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
     id: "boring-sidebar-multiline",
     title: msg("Two-line folder rows"),
-    to: "/settings/labs",
+    to: "/settings/appearance",
     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
@@ -621,15 +615,13 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "guest-links",
     title: msg("Guest links"),
-    to: "/settings/labs",
-    scope: "environment",
+    to: "/settings/access",
     searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
   },
   {
     id: "relay-e2ee",
     title: msg("Zero-knowledge Relay E2EE"),
-    to: "/settings/labs",
-    scope: "environment",
+    to: "/settings/access",
     searchTerms: [msg("privacy encryption xchacha20 poly1305 e2ee relay key fingerprint rotate")],
   },
   {
@@ -642,14 +634,14 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "workflows-beta",
     title: msg("Workflows"),
-    to: "/settings/labs",
+    to: "/settings/scheduled-tasks",
     scope: "environment",
     searchTerms: [msg("beta workflow durable runs automation steps schedule webhook folder")],
   },
   {
     id: "workflow-skipped-runs",
     title: msg("Skipped runs kept"),
-    to: "/settings/labs",
+    to: "/settings/scheduled-tasks",
     // Shown only while workflows are on, so search lands on the switch that turns them on.
     targetId: "workflows-beta",
     scope: "environment",
@@ -1020,14 +1012,14 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "add-project-starts-in",
     title: msg("Add project starts in"),
-    to: "/settings/threads",
+    to: "/settings/projects",
     scope: "environment-defaults",
     searchTerms: [msg("base directory folder browser path home")],
   },
   {
     id: "ghq-clone-layout",
     title: msg("Clone into host folders"),
-    to: "/settings/threads",
+    to: "/settings/projects",
     scope: "environment-defaults",
     searchTerms: [msg("ghq clone destination host owner repository root layout")],
   },
@@ -1283,7 +1275,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("MCP servers"),
     to: "/settings/tools",
     scope: "environment",
-    mcpGatewayOnly: true,
     // One entry: Found in your agents is hidden from connections that can't add servers.
     searchTerms: [
       msg("tools mcp server add edit remove sign in sign out oauth gateway connector token revoke"),
@@ -1306,7 +1297,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Central Skills Hub"),
     to: "/settings/tools",
     scope: "environment",
-    mcpGatewayOnly: true,
     searchTerms: [
       msg(
         "skills hub skill.md central claude codex qoder cursor kiro antigravity handoff committee advisor collaboration pack",
@@ -1318,7 +1308,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Sync MCP & Skills to CLI Configs"),
     to: "/settings/tools",
     scope: "environment",
-    mcpGatewayOnly: true,
     searchTerms: [
       msg("sync push claude.json codex config.toml qoder mcp.json backup merge skills"),
     ],
@@ -1614,7 +1603,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "wsl-backend",
     title: msg("WSL backend"),
-    to: "/settings/access",
+    to: "/settings/connections",
     searchTerms: [
       msg(
         "windows subsystem linux distro second server projects stop windows backend restart wsl only",
@@ -1737,7 +1726,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "pull-request-routing",
     title: msg("Pull request sharing"),
-    to: "/settings/connections",
+    to: "/settings/source-control",
     searchTerms: [
       `pull request routing trusted environments shared credentials permissions read actions source control ${SOURCE_CONTROL_HOST_LABELS}`,
     ],
@@ -1807,8 +1796,11 @@ const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([
 const SPLIT_SETTINGS_PATHS: ReadonlySet<string> = new Set([
   "/settings/general",
   "/settings/appearance",
+  "/settings/threads",
   "/settings/source-control",
   "/settings/connections",
+  "/settings/access",
+  "/settings/labs",
   ...RENAMED_SETTINGS_PATHS.keys(),
 ]);
 // Section anchors that moved but are not search results themselves.
@@ -1816,6 +1808,10 @@ const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
   ["authorized-clients", "/settings/access"],
   ["text-generation", "/settings/threads"],
   ["about", "/settings/about"],
+  ["sidebar", "/settings/appearance"],
+  ["new-projects", "/settings/projects"],
+  ["usage-limits", "/settings/account-pool"],
+  ["workflows", "/settings/scheduled-tasks"],
 ]);
 
 /** Where an old settings link now lives. Its anchor finds the page its row moved to. */

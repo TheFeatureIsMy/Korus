@@ -1,8 +1,10 @@
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -10,9 +12,12 @@ import { HttpClient, HttpClientRequest } from "effect/http";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const USER_INFO_URL = "https://aicode.googleapis.com/v1alpha:fetchUserInfo";
 const LOAD_CODE_ASSIST_URL = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist";
-const CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
-const CLIENT_SECRET = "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";
 const WRAPPER = "go-keyring-base64:";
+
+const AntigravityOAuthClientConfig = Config.all({
+  clientId: Config.String("ANTIGRAVITY_OAUTH_CLIENT_ID").pipe(Config.option),
+  clientSecret: Config.String("ANTIGRAVITY_OAUTH_CLIENT_SECRET").pipe(Config.option),
+});
 
 const RefreshResponse = Schema.Struct({
   access_token: Schema.String,
@@ -65,8 +70,8 @@ function updatedTokenDocument(
   wrapped: boolean,
   response: {
     readonly access_token: string;
-    readonly refresh_token?: string;
-    readonly expires_in?: number;
+    readonly refresh_token?: string | undefined;
+    readonly expires_in?: number | undefined;
   },
   expiresAt: number,
 ) {
@@ -104,14 +109,24 @@ export const readAntigravityAccessToken = Effect.fn("Antigravity.readAccessToken
   if (stored.token.expiresAt > now + 60_000) return stored.token;
   if (!stored.token.refreshToken) return null;
 
+  const oauthClient = yield* AntigravityOAuthClientConfig.pipe(
+    Effect.orElseSucceed(() => ({
+      clientId: Option.none<string>(),
+      clientSecret: Option.none<string>(),
+    })),
+  );
+  const clientId = Option.getOrUndefined(oauthClient.clientId)?.trim();
+  const clientSecret = Option.getOrUndefined(oauthClient.clientSecret)?.trim();
+  if (!clientId || !clientSecret) return null;
+
   const response = yield* http
     .execute(
       HttpClientRequest.post(TOKEN_URL).pipe(
         HttpClientRequest.setHeader("accept", "application/json"),
         HttpClientRequest.bodyText(
           new URLSearchParams({
-            client_id: CLIENT_ID,
-            client_secret: CLIENT_SECRET,
+            client_id: clientId,
+            client_secret: clientSecret,
             refresh_token: stored.token.refreshToken,
             grant_type: "refresh_token",
           }).toString(),

@@ -153,7 +153,10 @@ function windowTitleThreadStatus(
  * Screen readers read it on Alt+Tab, so it can lead with the thread and what it's doing.
  */
 function startDocumentTitle(router: AppRouter): void {
-  const readOnGuestPage = () => router.state.matches.some((match) => match.routeId === "/guest");
+  const readOnGuestPage = () =>
+    router.state.matches.some(
+      (match) => match.routeId === "/guest" || match.routeId === "/group-guest",
+    );
   let openThreadRef = readOpenThreadRef(router);
   let onGuestPage = readOnGuestPage();
   const write = () => {

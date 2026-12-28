@@ -220,7 +220,9 @@ describe("provider enabled defaults", () => {
       resolveProjectProviderInstanceEnabled(
         {
           ...DEFAULT_SERVER_SETTINGS,
-          providerInstances: { grok: { driver: grok, enabled: true, config: {} } },
+          providerInstances: {
+            [ProviderInstanceId.make("grok")]: { driver: grok, enabled: true, config: {} },
+          },
         },
         null,
         ProviderInstanceId.make("grok"),

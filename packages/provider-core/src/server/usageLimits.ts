@@ -97,6 +97,9 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
     a.kind === b.kind &&
     a.label === b.label &&
     a.usedPercent === b.usedPercent &&
+    a.usedAmount === b.usedAmount &&
+    a.allowance === b.allowance &&
+    a.amountUnit === b.amountUnit &&
     (a.modelIds === b.modelIds ||
       (a.modelIds !== undefined &&
         b.modelIds !== undefined &&

@@ -8,6 +8,7 @@ import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
 import { AiSettingsTabs, isAiSettingsPathname } from "../components/settings/AiSettingsTabs";
+import { CodeSettingsTabs, isCodeSettingsPathname } from "../components/settings/CodeSettingsTabs";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
@@ -175,6 +176,7 @@ function SettingsContentLayout() {
             </div>
           </header>
           {isAiSettingsPathname(pathname) ? <AiSettingsTabs pathname={pathname} /> : null}
+          {isCodeSettingsPathname(pathname) ? <CodeSettingsTabs pathname={pathname} /> : null}
           <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
             <SettingsScopeBoundary pathname={pathname}>
               <Outlet />

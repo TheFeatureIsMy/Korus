@@ -17,7 +17,9 @@ import {
   paceRemainingPercent,
   remainingPercent,
   resetCountdown,
+  usageWindowAmount,
 } from "@t3tools/shared/usageLimits";
+import { quotaAmountText } from "@t3tools/shared/usageLimitsCopy";
 import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, use, useContext, useRef, useState } from "react";
@@ -63,6 +65,7 @@ function WindowRow(props: {
 }) {
   const { window, now } = props;
   const remaining = remainingPercent(window);
+  const amount = usageWindowAmount(window);
   const timeLeft = paceRemainingPercent(window, now);
   const pace = paceOf(window, now);
   const m = useMessages();
@@ -98,9 +101,13 @@ function WindowRow(props: {
       <View className="flex-row items-baseline justify-between gap-3">
         <Text className="text-sm text-foreground">{window.label}</Text>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-          <T>
-            <Var>{remaining}</Var>% left
-          </T>
+          {amount ? (
+            quotaAmountText(amount, m)
+          ) : (
+            <T>
+              <Var>{remaining}</Var>% left
+            </T>
+          )}
         </Text>
       </View>
       <View

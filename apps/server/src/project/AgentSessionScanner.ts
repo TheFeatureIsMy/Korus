@@ -228,7 +228,7 @@ function readQoderSessionMetadata(
         const title =
           typeof row.title === "string" && row.title.trim().length > 0 ? row.title.trim() : null;
         const deleted = row.deleted_at !== null && row.deleted_at !== undefined;
-        const archived = row.archived === 1 || row.archived === true;
+        const archived = row.archived === 1 || row.archived === 1n;
         let archivedAt: string | null = null;
         if (archived) {
           const rawMs = typeof row.archived_at === "number" ? row.archived_at : null;
@@ -883,10 +883,7 @@ function parseAgentSessionRecords(
   };
 }
 
-function extractQoderWorkspaceDirectory(
-  type: unknown,
-  directories: unknown,
-): string | null {
+function extractQoderWorkspaceDirectory(type: unknown, directories: unknown): string | null {
   if (type !== "workspace-directories" || !Array.isArray(directories)) return null;
   for (const directory of directories) {
     if (typeof directory === "string" && directory.trim().length > 0) {
@@ -903,9 +900,7 @@ function extractDecodedCwd(
   const cwd =
     record.cwd?.trim() ||
     record.payload?.cwd?.trim() ||
-    (source === "qoder"
-      ? extractQoderWorkspaceDirectory(record.type, record.directories)
-      : null);
+    (source === "qoder" ? extractQoderWorkspaceDirectory(record.type, record.directories) : null);
   return cwd && cwd.length > 0 ? cwd : null;
 }
 
@@ -2059,7 +2054,7 @@ export const make = Effect.gen(function* () {
       if (source === "qoder" && instances.length === 0) {
         // Keep local Qoder history discoverable even when the built-in instance is disabled
         // (for example, when using an ACP Registry Qoder CLI instead).
-        const configured = settings.providerInstances.qoder;
+        const configured = settings.providerInstances[ProviderInstanceId.make("qoder")];
         instances.push({
           instanceId: ProviderInstanceId.make("qoder"),
           config:
@@ -2200,11 +2195,12 @@ export const make = Effect.gen(function* () {
       metadataTruncated ||= metadataBudget.truncated;
     }
 
-    const antigravityEnabled = Object.entries(settings.providerInstances).some(
-      ([, instance]) =>
-        instance.driver === ProviderDriverKind.make("antigravity") &&
-        resolveProviderInstanceEnabled(instance),
-    ) ||
+    const antigravityEnabled =
+      Object.entries(settings.providerInstances).some(
+        ([, instance]) =>
+          instance.driver === ProviderDriverKind.make("antigravity") &&
+          resolveProviderInstanceEnabled(instance),
+      ) ||
       (!Object.hasOwn(settings.providerInstances, "antigravity") &&
         resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("antigravity") }));
     if (antigravityEnabled) {
@@ -2652,7 +2648,8 @@ export const make = Effect.gen(function* () {
               ...identity,
               provider: "antigravity",
               providerInstanceId: candidate.providerInstanceId,
-              providerSessionId: conv.conversationId as typeof AgentSessionImportSource.Type.providerSessionId,
+              providerSessionId:
+                conv.conversationId as typeof AgentSessionImportSource.Type.providerSessionId,
             };
             const sessionKey = `${candidate.providerInstanceId}\0${conv.conversationId}`;
             if (importedSessions.has(sessionKey)) {

@@ -428,12 +428,13 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         if (auth === state.draft.auth && usageLimits === state.draft.usageLimits) {
           return [false, state] as const;
         }
+        const nextDesktopQuota = desktop.quota ?? state.desktopQuota;
         return [
           true,
           {
             ...state,
             accountEmail: desktop.email,
-            desktopQuota: desktop.quota ?? state.desktopQuota,
+            ...(nextDesktopQuota !== undefined ? { desktopQuota: nextDesktopQuota } : {}),
             draft: { ...state.draft, auth, usageLimits, checkedAt },
           },
         ] as const;
@@ -462,7 +463,9 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
         !/google account|google oauth/i.test(existingLabel) &&
         /pro|ultra|\bai\b|team|enterprise|business|studio|max/i.test(existingLabel);
       const label = keepsPlan ? existingLabel : identity.label;
-      const status = identity.authenticated ? "authenticated" : "unauthenticated";
+      const status: "authenticated" | "unauthenticated" = identity.authenticated
+        ? "authenticated"
+        : "unauthenticated";
       const clearsUncheckedWarning =
         identity.authenticated &&
         state.draft.installed &&

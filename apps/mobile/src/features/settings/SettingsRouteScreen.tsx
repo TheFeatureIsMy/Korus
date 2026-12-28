@@ -124,6 +124,7 @@ function ConfiguredSettingsRouteScreen() {
 
   return (
     <SettingsList
+      showNotifications
       connections={[
         {
           id: "account",
@@ -134,12 +135,6 @@ function ConfiguredSettingsRouteScreen() {
           onPress: () => navigation.navigate("SettingsAuth"),
         },
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
       ]}
     />
   );
@@ -150,6 +145,7 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
+      showNotifications={false}
       connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
     />
   );
@@ -166,7 +162,10 @@ function environmentsRow(label: string, count: number): SettingsListRow {
   };
 }
 
-function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+function SettingsList(props: {
+  readonly connections: readonly SettingsListRow[];
+  readonly showNotifications: boolean;
+}) {
   const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
@@ -179,9 +178,13 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const indexSections = useSettingsIndexSections();
+  const indexSections = useSettingsIndexSections(props.showNotifications);
   const sections = filterSettingsSections(
-    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
+    [
+      { rows: overflowRows },
+      { title: gt`Environments & access`, rows: props.connections },
+      ...indexSections,
+    ],
     query,
     m,
   );
@@ -223,7 +226,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(): SettingsListSection[] {
+function useSettingsIndexSections(showNotifications: boolean): SettingsListSection[] {
   const gt = useGT();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
   const noServerTargets = selectedTargets.length === 0;
@@ -250,33 +253,37 @@ function useSettingsIndexSections(): SettingsListSection[] {
   ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
-  // The same pages and groups as Settings on web, minus what mobile has no setting for.
+  // Matches the grouped IA of Settings on web, omitting desktop-only pages.
   return [
     {
+      title: gt`Preferences`,
       rows: [
         page("SettingsOrganization", "gearshape", gt`General`),
+        ...(showNotifications
+          ? [page("SettingsNotifications", "bell.badge", gt`Notifications`)]
+          : []),
         page("SettingsAppearance", "paintbrush", gt`Appearance`),
         page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
         page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
         page("SettingsKeyboard", "keyboard", gt`Keyboard`),
         page("SettingsVoice", "mic", gt`Voice`),
       ],
     },
     {
-      title: gt`Agents`,
+      title: gt`AI & agents`,
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
         serverPage("SettingsGateway", "server.rack", gt`Gateway`),
+        serverPage("SettingsTools", "wrench.and.screwdriver", gt`Extensions & sync`),
         serverPage("SettingsMemory", "brain", gt`Memory`),
-        serverPage("SettingsTools", "wrench.and.screwdriver", gt`Tools & sync`),
-        serverPage("SettingsGroups", "person.2", gt`Agent groups`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
-        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+        page("SettingsScheduledTasks", "clock", gt`Automations`),
+        serverPage("SettingsGroups", "person.2", gt`Agent groups`),
       ],
     },
     {
-      title: gt`Code`,
+      title: gt`Code & projects`,
       rows: [
         page(
           "SettingsProjectOverview",
@@ -293,11 +300,12 @@ function useSettingsIndexSections(): SettingsListSection[] {
       ],
     },
     {
+      title: gt`System`,
       rows: [
         serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+        page("SettingsArchive", "archivebox", gt`Archive`),
         page("SettingsLabs", "flask", gt`Labs`),
         page("SettingsAbout", "info.circle", gt`About`),
-        page("SettingsArchive", "archivebox", gt`Archive`),
       ],
     },
   ];

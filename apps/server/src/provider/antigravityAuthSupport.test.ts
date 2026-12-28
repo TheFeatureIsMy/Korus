@@ -20,6 +20,7 @@ import {
   isAntigravitySignInRequiredError,
   makeAntigravityStderrHandler,
   makeAntigravityStdoutTransform,
+  antigravityGoogleSignInFailureDetail,
   antigravityLoginResponse,
   parseAntigravityAuthorizationUrl,
   prepareAntigravityProfile,
@@ -186,6 +187,15 @@ describe("Antigravity authorization URL", () => {
 });
 
 describe("Antigravity code sign-in", () => {
+  it("rewrites Google token-exchange timeouts into a reachable-network instruction", () => {
+    expect(
+      antigravityGoogleSignInFailureDetail(
+        `couldn't log in: token exchange failed: Post "https://oauth2.googleapis.com/token": dial tcp 64.233.188.95:443: i/o timeout`,
+      ),
+    ).toContain("oauth2.googleapis.com timed out");
+    expect(antigravityGoogleSignInFailureDetail("invalid_grant")).toBe("invalid_grant");
+  });
+
   const loginUrl =
     "https://accounts.google.com/o/oauth2/auth?access_type=offline&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&response_type=code&state=login-state";
 

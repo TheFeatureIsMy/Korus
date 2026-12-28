@@ -787,9 +787,7 @@ export function EnvironmentProviderSettings({
     if (
       hasDefaultSlot &&
       !(explicitInstance?.hidden === true && defaultInstanceId !== targetInstanceId) &&
-      (isDirty ||
-        liveDefaultProvider?.installed === true ||
-        defaultInstanceId === targetInstanceId)
+      (isDirty || liveDefaultProvider?.installed === true || defaultInstanceId === targetInstanceId)
     ) {
       rows.push({
         instanceId: defaultInstanceId,
@@ -1415,6 +1413,11 @@ function ProviderInstanceRow({
       getProviderReinstallCommand(liveProvider) !== null)
       ? liveProvider
       : undefined;
+  // The runtime section already starts and cancels this managed install.
+  const antigravityManagedUpdate =
+    driver === "antigravity" &&
+    liveProvider?.setup?.canInstall === true &&
+    configuredBinaryPath(instance.config).length === 0;
   const isInstanceUpdateRunning =
     isUpdateDispatching || (liveProvider !== undefined && isProviderUpdateActive(liveProvider));
   const hiddenModels = modelPreferences?.hiddenModels ?? NO_MODELS;
@@ -1585,7 +1588,7 @@ function ProviderInstanceRow({
           : undefined
       }
       onRunUpdate={
-        !readOnly && updateCandidate
+        !readOnly && updateCandidate && !antigravityManagedUpdate
           ? () => {
               if (!isInstanceUpdateRunning) void actions.runProviderUpdate(updateCandidate);
             }

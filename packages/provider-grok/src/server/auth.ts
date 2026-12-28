@@ -134,6 +134,7 @@ export interface GrokStoredCredential {
   readonly expiresAtMs: number | null;
   readonly tokenEndpoint: string | null;
   readonly clientId: string | null;
+  readonly email: string | null;
   readonly document: Record<string, unknown>;
 }
 
@@ -183,6 +184,8 @@ function extractCredential(
     typeof record.oidc_client_id === "string" && record.oidc_client_id.trim()
       ? record.oidc_client_id
       : null;
+  const email =
+    typeof record.email === "string" && record.email.includes("@") ? record.email : null;
   return {
     fileKey,
     accessToken,
@@ -190,6 +193,7 @@ function extractCredential(
     expiresAtMs,
     tokenEndpoint,
     clientId,
+    email,
     document,
   };
 }

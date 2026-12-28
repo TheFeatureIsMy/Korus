@@ -747,6 +747,10 @@
       "types": "./src/groupMentionRouter.ts",
       "import": "./src/groupMentionRouter.ts"
     },
+    "./groupInviteUrl": {
+      "types": "./src/groupInviteUrl.ts",
+      "import": "./src/groupInviteUrl.ts"
+    },
     "./builtInCollaborationSkills": {
       "types": "./src/builtInCollaborationSkills.ts",
       "import": "./src/builtInCollaborationSkills.ts"

@@ -54,6 +54,9 @@ import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-l
 import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { sourceControlIcon } from "~/sourceControlPresentation";
+import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const EMPTY_DISCOVERY_RESULT: SourceControlDiscoveryResult = {
@@ -653,6 +656,21 @@ export function SourceControlSettingsPanel() {
       )}
 
       <SourceControlWritingSettingsSection />
+      <SourceControlPullRequestRoutingSection />
     </SettingsPageContainer>
   );
+}
+
+function SourceControlPullRequestRoutingSection() {
+  const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const routingEnvironments = orderPinnedEnvironmentsFirst(
+    environments.filter(
+      (environment) =>
+        (environment.environmentId === primaryEnvironmentId || environment.entry.enabled) &&
+        environment.connection.phase !== "unsupported",
+    ),
+    (environment) => environment.pinned,
+  );
+  return <PullRequestRoutingSettings environments={routingEnvironments} />;
 }

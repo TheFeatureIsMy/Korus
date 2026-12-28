@@ -12,6 +12,7 @@ import type {
 import { T, useGT } from "gt-react";
 import {
   CheckIcon,
+  CloudIcon,
   CopyIcon,
   ExternalLinkIcon,
   GlobeIcon,
@@ -28,6 +29,7 @@ import { AnimatedContent } from "../reactbits/AnimatedContent";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { SshCloudRelayDialog } from "./SshCloudRelayDialog";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -77,6 +79,7 @@ export function QuickTunnelSection({
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [relayDialogOpen, setRelayDialogOpen] = useState(false);
 
   const isBusy = busyAction !== null;
   const installStageText = formatQuickTunnelInstallStage(status?.installStage, gt);
@@ -115,14 +118,25 @@ export function QuickTunnelSection({
     setBusyAction(null);
     if (res._tag === "Success") {
       onRefresh();
-      toastManager.add({
-        type: "success",
-        title:
-          provider === "cloudflared"
-            ? gt`Cloudflare Quick Tunnel started`
-            : gt`Tailscale Funnel started`,
-      });
+      if (res.value.state === "running" && res.value.publicUrl) {
+        toastManager.add({
+          type: "success",
+          title:
+            provider === "cloudflared"
+              ? gt`Cloudflare Quick Tunnel started`
+              : provider === "tailscale-funnel"
+                ? gt`Tailscale Funnel started`
+                : gt`Cloud SSH relay started`,
+        });
+      } else {
+        toastManager.add({
+          type: "error",
+          title: gt`Could not start tunnel`,
+          description: res.value.lastError ?? gt`Failed to start tunnel.`,
+        });
+      }
     } else if (!isAtomCommandInterrupted(res)) {
+      onRefresh();
       const error = squashAtomCommandFailure(res);
       toastManager.add({
         type: "error",
@@ -170,6 +184,8 @@ export function QuickTunnelSection({
 
   const cloudflareProvider = status?.providers.find((item) => item.provider === "cloudflared");
   const tailscaleProvider = status?.providers.find((item) => item.provider === "tailscale-funnel");
+  const sshRelayProvider = status?.providers.find((item) => item.provider === "ssh-relay");
+  const savedRelayConfig = status?.sshRelayConfig ?? null;
 
   return (
     <SettingsSection
@@ -264,6 +280,45 @@ export function QuickTunnelSection({
           }
         />
 
+        <SettingsRow
+          title={gt`Cloud Server Relay (Aliyun / VPS)`}
+          description={
+            savedRelayConfig
+              ? gt`SSH reverse tunnel via ${{ host: savedRelayConfig.publicDomain ?? savedRelayConfig.host }} (~5 MB RAM on server, auto-reconnect).`
+              : gt`Use your own Aliyun or Linux VPS as an HTTPS proxy entry with one-click Nginx/Caddy/Cloudflare auto-detection (~5 MB RAM).`
+          }
+          control={
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canManage || isBusy || !sshRelayProvider?.installed}
+                onClick={() => setRelayDialogOpen(true)}
+              >
+                <CloudIcon aria-hidden />
+                {savedRelayConfig ? <T>Configure</T> : <T>One-click deploy</T>}
+              </Button>
+              {savedRelayConfig ? (
+                <Button
+                  size="sm"
+                  variant={status?.activeProvider === "ssh-relay" ? "secondary" : "default"}
+                  disabled={!canManage || isBusy || !sshRelayProvider?.installed}
+                  onClick={() => void handleStart("ssh-relay")}
+                >
+                  <PlayIcon aria-hidden />
+                  {busyAction === "ssh-relay" ? (
+                    <T>Starting...</T>
+                  ) : status?.activeProvider === "ssh-relay" ? (
+                    <T>Restart</T>
+                  ) : (
+                    <T>Start relay</T>
+                  )}
+                </Button>
+              ) : null}
+            </div>
+          }
+        />
+
         {status?.publicUrl ? (
           <SettingsRow
             title={gt`Public endpoint`}
@@ -316,6 +371,14 @@ export function QuickTunnelSection({
           </div>
         ) : null}
       </AnimatedContent>
+      <SshCloudRelayDialog
+        open={relayDialogOpen}
+        onOpenChange={setRelayDialogOpen}
+        environmentId={environmentId}
+        status={status}
+        canManage={canManage}
+        onUpdated={onRefresh}
+      />
     </SettingsSection>
   );
 }

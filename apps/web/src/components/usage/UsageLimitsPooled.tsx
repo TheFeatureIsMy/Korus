@@ -8,7 +8,9 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  formatQuotaCount,
   paceRemainingPercent,
+  poolQuotaAmount,
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
@@ -615,26 +617,27 @@ function cleanBucketTitle(raw: string): string {
     .trim();
 }
 
-function windowKindLabel(kind: LimitPoolWindow["kind"], gt: ReturnType<typeof useGT>): string {
-  switch (kind) {
-    case "session":
-      return gt`5h window`;
+function windowKindLabel(pool: LimitPoolWindow, gt: ReturnType<typeof useGT>): string {
+  if (pool.kind === "session") {
+    const durations = pool.members.map((member) => member.window.windowDurationMins);
+    const fiveHour = durations.length > 0 && durations.every((mins) => mins === 5 * 60);
+    return fiveHour ? gt`5h window` : gt({ context: "usage limit window" })`Session`;
+  }
+  switch (pool.kind) {
     case "weekly":
       return gt`Weekly`;
     case "monthly":
       return gt`Monthly`;
-    default:
+    default: {
+      const amount = poolQuotaAmount(pool);
+      if (amount?.unit === "credits") return gt({ context: "quota unit" })`Credits`;
+      if (amount?.unit === "tokens") return gt({ context: "quota unit" })`Tokens`;
       return gt`Quota`;
+    }
   }
 }
 
-function QuotaRingGauge({
-  percent,
-  color,
-}: {
-  readonly percent: number;
-  readonly color: string;
-}) {
+function QuotaRingGauge({ percent, color }: { readonly percent: number; readonly color: string }) {
   const clamped = Math.max(0, Math.min(100, percent));
   const radius = 19;
   const circumference = 2 * Math.PI * radius;
@@ -691,7 +694,8 @@ function PoolWindowCard({
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   const rawTitle = label === null ? null : (label ?? pool.label);
   const displayTitle = rawTitle ? cleanBucketTitle(rawTitle) || rawTitle : null;
-  const kindTag = windowKindLabel(pool.kind, gt);
+  const kindTag = windowKindLabel(pool, gt);
+  const amount = poolQuotaAmount(pool);
 
   return (
     <SpotlightCard
@@ -710,12 +714,29 @@ function PoolWindowCard({
             {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
           </div>
           <div className="flex flex-wrap items-baseline gap-2">
-            <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
-              <Counter value={pool.remainingPercent} format={formatIntPercent} />
-            </span>
-            <span className="text-xs text-muted-foreground">
-              <T context="remaining usage percentage">left</T>
-            </span>
+            {amount ? (
+              <>
+                <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+                  {formatQuotaCount(amount.used)} / {formatQuotaCount(amount.allowance)}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {amount.unit === "credits" ? (
+                    <T context="quota unit">credits</T>
+                  ) : (
+                    <T context="quota unit">tokens</T>
+                  )}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+                  <Counter value={pool.remainingPercent} format={formatIntPercent} />
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  <T context="remaining usage percentage">left</T>
+                </span>
+              </>
+            )}
             {nextRefill && pool.columns.length > 1 ? (
               <span className="text-xs text-muted-foreground tabular-nums">
                 <T context="usage limit refill">
@@ -927,10 +948,7 @@ export function UsageLimitsPooled({
                         {reset ? ` · ${reset}` : ""}
                       </span>
                     </div>
-                    <div
-                      aria-hidden
-                      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-                    >
+                    <div aria-hidden className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-foreground/40"
                         style={{ width: `${remaining}%` }}

@@ -6,6 +6,7 @@ import {
   ProviderSetupError,
   RuntimeMode,
   type ServerProvider,
+  type ServerProviderUsageLimits,
   settingsSecretLiteral,
 } from "@t3tools/contracts";
 import {
@@ -39,6 +40,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import { HttpClient } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as AcpErrors from "effect-acp/errors";
@@ -57,6 +59,7 @@ import {
   antigravityAuthConfigIssue,
   antigravityAuthLabel,
   antigravityAuthUsesBrowser,
+  antigravityGoogleSignInFailureDetail,
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
@@ -137,6 +140,24 @@ const manualAntigravityMaintenance = makeManualOnlyProviderMaintenanceCapabiliti
   provider: DRIVER,
   packageName: null,
 });
+
+// A fallback copy under another baseDir is still the runtime this app installed.
+function isKorusManagedAntigravityExecutable(executablePath: string): boolean {
+  return /\/tools\/antigravity-acp\/[^/]+\/versions\/[^/]+\/(?:antigravity|agy)(?:\.exe)?$/iu.test(
+    executablePath.replaceAll("\\", "/"),
+  );
+}
+
+function korusManagedRuntimeMaintenance(
+  latestVersion: string | null,
+  run: ProviderMaintenanceManagedAction["run"],
+): ProviderMaintenanceCapabilities {
+  return {
+    ...manualAntigravityMaintenance,
+    ...(latestVersion === null ? {} : { latestVersion }),
+    managedUpdate: { lockKey: `${DRIVER}-managed`, run },
+  };
+}
 
 // The runner extends the host env, so the key must be present as undefined to be removed.
 function antigravityPathUpdateEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -329,6 +350,23 @@ function withVersionAdvisory(input: {
   if (state === undefined) return snapshot;
   if (activeObservation?.executable.source === "path") {
     const currentVersion = activeObservation.executable.version ?? snapshot.version;
+    if (isKorusManagedAntigravityExecutable(activeObservation.executable.executablePath)) {
+      const latestVersion = manifestLatestVersion ?? state.version;
+      if (!currentVersion || latestVersion === null) return snapshot;
+      return {
+        ...snapshot,
+        versionAdvisory: createProviderVersionAdvisory({
+          driver: DRIVER,
+          currentVersion,
+          latestVersion,
+          checkedAt: snapshot.checkedAt,
+          maintenanceCapabilities: korusManagedRuntimeMaintenance(
+            latestVersion,
+            input.runManagedUpdate,
+          ),
+        }),
+      };
+    }
     if (!currentVersion || manifestLatestVersion === null) return snapshot;
     return {
       ...snapshot,
@@ -374,6 +412,7 @@ export type AntigravityDriverEnv =
   | Digest.Digest
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
+  | HttpClient.HttpClient
   | IdAllocator.IdAllocatorV2
   | McpProviderSessions.McpProviderSessions
   | ModelCatalog.ModelCatalog
@@ -548,6 +587,10 @@ export const AntigravityDriver: ProviderDriver<
         .pipe(Effect.option);
       if (Option.isSome(resolved)) {
         if (resolved.value.source === "path") {
+          if (isKorusManagedAntigravityExecutable(resolved.value.executablePath)) {
+            const offered = state.version ?? (yield* installation.latestVersion);
+            return korusManagedRuntimeMaintenance(offered, updateManagedRuntime);
+          }
           return yield* resolveAntigravityPathMaintenance({
             executablePath: resolved.value.executablePath,
             // Defer to the live channel lookup so a withdrawn or unreachable manifest cannot
@@ -926,9 +969,10 @@ export const AntigravityDriver: ProviderDriver<
               exitCode: Number(exitCode),
               detail: detailSummary,
             });
+            const detail = antigravityGoogleSignInFailureDetail(detailSummary);
             return yield* failed(
-              detailSummary.length > 0
-                ? `Antigravity could not finish Google sign-in: ${detailSummary}`
+              detail.length > 0
+                ? `Antigravity could not finish Google sign-in: ${detail}`
                 : "Antigravity could not finish Google sign-in. Start sign-in again.",
             );
           }
@@ -1016,8 +1060,12 @@ export const AntigravityDriver: ProviderDriver<
             }),
         ),
       );
-      const pathMaintenance =
-        executable.source === "path"
+      const korusManagedRuntime =
+        executable.source === "path" &&
+        isKorusManagedAntigravityExecutable(executable.executablePath);
+      const pathMaintenance = korusManagedRuntime
+        ? undefined
+        : executable.source === "path"
           ? yield* resolveAntigravityPathMaintenance({
               executablePath: executable.executablePath,
               latestVersion: null,
@@ -1063,7 +1111,8 @@ export const AntigravityDriver: ProviderDriver<
       }
       activeObservation = {
         executable,
-        pathCompatible: executable.source === "path" && executable.version !== null,
+        pathCompatible:
+          executable.source === "path" && executable.version !== null && !korusManagedRuntime,
         pathMaintenance,
       };
       return {
@@ -1108,7 +1157,10 @@ export const AntigravityDriver: ProviderDriver<
     );
     const desktopProbe = yield* makeAntigravityDesktopProbe();
     const probeUsage = quotaApi.probe.pipe(
-      Effect.flatMap((limits) => (limits === null ? usage.probe : Effect.succeed(limits))),
+      Effect.filterOrElse(
+        (limits): limits is ServerProviderUsageLimits => limits !== null,
+        () => usage.probe,
+      ),
     );
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,

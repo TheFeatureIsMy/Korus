@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { msg, useGT, useMessages, type Msg } from "gt-react";
+import { useRef, useState } from "react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
+import * as Schema from "effect/Schema";
+import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
 import {
   DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
   DEFAULT_SIDEBAR_WEATHER_BACKDROP_MODE,
@@ -15,6 +17,7 @@ import {
   MIN_APPEARANCE_CONTRAST,
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
+  SidebarProjectSortOrder,
 } from "@t3tools/contracts/settings";
 import {
   resolveSidebarStageBackdropVariant,
@@ -42,6 +45,20 @@ import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { SidebarRowLayoutRow } from "./SidebarRowLayoutRow";
+import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+import {
+  isProjectGroupingEnabled,
+  projectGroupingModeFromToggle,
+  readLastEnabledProjectGroupingMode,
+  rememberEnabledProjectGroupingMode,
+} from "./SettingsPanels.logic";
+
+const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string> = {
+  updated_at: msg("Last user message"),
+  created_at: msg("Created at"),
+  manual: msg("Manual"),
+};
+const isSidebarProjectSortOrder = Schema.is(SidebarProjectSortOrder);
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
@@ -123,6 +140,9 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
+  const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
+    readLastEnabledProjectGroupingMode(),
+  );
   const environmentStageLabel = useEnvironmentStageLabel();
   const environmentStageVariant = resolveSidebarStageBackdropVariant(environmentStageLabel);
   const environmentIdentificationOptionList =
@@ -541,6 +561,182 @@ export function AppearanceSettingsPanel() {
             }
           />
         </AdvancedSettings>
+      </SettingsSection>
+
+      <SettingsSection id="sidebar" title={gt`Sidebar`}>
+        <SidebarNavigationSettings />
+        <SettingsRow
+          {...searchableSetting("project-grouping")}
+          description={<T>Combine matching repositories across environments.</T>}
+          resetAction={
+            settings.sidebarProjectGroupingMode !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset project grouping to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={isProjectGroupingEnabled(settings.sidebarProjectGroupingMode)}
+              onCheckedChange={(checked) => {
+                if (!checked && settings.sidebarProjectGroupingMode !== "separate") {
+                  lastEnabledProjectGroupingMode.current = settings.sidebarProjectGroupingMode;
+                  rememberEnabledProjectGroupingMode(settings.sidebarProjectGroupingMode);
+                }
+                updateSettings({
+                  sidebarProjectGroupingMode: projectGroupingModeFromToggle(
+                    checked,
+                    lastEnabledProjectGroupingMode.current,
+                  ),
+                });
+              }}
+              aria-label={gt`Project grouping`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("project-order")}
+          description={<T>Order of projects in the sidebar project picker and command palette.</T>}
+          resetAction={
+            settings.sidebarProjectSortOrder !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset project order to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Select
+              value={settings.sidebarProjectSortOrder}
+              onValueChange={(value) => {
+                if (isSidebarProjectSortOrder(value)) {
+                  updateSettings({ sidebarProjectSortOrder: value });
+                }
+              }}
+            >
+              <SelectTrigger size="sm" className="w-full sm:w-44" aria-label={gt`Project order`}>
+                <SelectValue>
+                  {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[settings.sidebarProjectSortOrder])}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {SidebarProjectSortOrder.literals.map((sortOrder) => (
+                  <SelectItem hideIndicator key={sortOrder} value={sortOrder}>
+                    {m(SIDEBAR_PROJECT_SORT_ORDER_LABELS[sortOrder])}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("working-shelf")}
+          description={
+            <T>
+              Fold working and monitoring threads into a Working section. They return to the top of
+              the inbox when they need you. Grouped project folders have no Working section.
+            </T>
+          }
+          resetAction={
+            settings.sidebarWorkingShelfEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset working section to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+                    sidebarInboxTriageEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarWorkingShelfEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("inbox-triage")}
+          description={
+            <T>
+              Show Settle and Snooze actions on sidebar thread rows instead of keeping only Archive
+              and the More menu.
+            </T>
+          }
+          resetAction={
+            settings.sidebarInboxTriageEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset inbox triage mode to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarInboxTriageEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarInboxTriageEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarInboxTriageEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarInboxTriageEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Inbox triage mode`}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("boring-sidebar")}
+          devicePreference
+          description={gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
+          control={
+            <Switch
+              checked={settings.boringSidebarEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ boringSidebarEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Boring sidebar (group by project)`}
+            />
+          }
+        >
+          {settings.boringSidebarEnabled ? (
+            <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
+              <SettingsRow
+                {...searchableSetting("boring-sidebar-multiline")}
+                devicePreference
+                className="px-0 py-2 sm:px-0"
+                description={gt`Show folder threads on two lines: the title, then the items you place on the sidebar thread card above.`}
+                control={
+                  <Switch
+                    checked={settings.boringSidebarMultilineRows}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
+                    }
+                    aria-label={gt`Two-line folder rows`}
+                  />
+                }
+              />
+            </div>
+          ) : null}
+        </SettingsRow>
       </SettingsSection>
 
       <TypographySection />

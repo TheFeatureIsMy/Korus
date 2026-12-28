@@ -129,6 +129,11 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.quickTunnelGetStatus]: AuthAccessReadScope,
   [WS_METHODS.quickTunnelStart]: AuthAccessWriteScope,
   [WS_METHODS.quickTunnelStop]: AuthAccessWriteScope,
+  [WS_METHODS.quickTunnelSshRelaySaveConfig]: AuthAccessWriteScope,
+  [WS_METHODS.quickTunnelSshRelayProbe]: AuthAccessWriteScope,
+  [WS_METHODS.quickTunnelSshRelayProvision]: AuthAccessWriteScope,
+  [WS_METHODS.quickTunnelSshRelayOneClickEnable]: AuthAccessWriteScope,
+  [WS_METHODS.quickTunnelAliyunListInstances]: AuthAccessWriteScope,
   [WS_METHODS.pluginList]: AuthOrchestrationReadScope,
   [WS_METHODS.pluginSetEnabled]: AuthSettingsWriteScope,
   [WS_METHODS.sshBootstrapInspect]: AuthAccessWriteScope,
@@ -154,6 +159,17 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.groupThreadsSend]: AuthOrchestrationOperateScope,
   [WS_METHODS.groupThreadsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.groupThreadsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.groupThreadsInviteCreate]: AuthAccessWriteScope,
+  [WS_METHODS.groupThreadsInviteRevoke]: AuthAccessWriteScope,
+  [WS_METHODS.groupThreadsMemberRemove]: AuthAccessWriteScope,
+  [WS_METHODS.groupThreadsParticipantAdd]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupThreadsApprovalDecide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupThreadsUpdateSettings]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupBridgesList]: AuthOrchestrationReadScope,
+  [WS_METHODS.groupBridgesAttach]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupBridgesPause]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupBridgesResume]: AuthOrchestrationOperateScope,
+  [WS_METHODS.groupBridgesDetach]: AuthOrchestrationOperateScope,
   [WS_METHODS.privacyGetStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.privacySetRelayE2ee]: AuthSettingsWriteScope,
   [WS_METHODS.privacyRotateKey]: AuthSettingsWriteScope,
@@ -190,6 +206,9 @@ export function clientRpcRequiredScopes(
   }
   if (method === WS_METHODS.guestShareCreate) {
     return [AuthAccessWriteScope, AuthOrchestrationReadScope];
+  }
+  if (method === WS_METHODS.groupThreadsInviteCreate) {
+    return [AuthAccessWriteScope, AuthOrchestrationOperateScope];
   }
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {

@@ -31,6 +31,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import type { QoderSettings } from "../settings.ts";
 import { resolveQoderBinary } from "./acpSupport.ts";
+import { readQoderAccountProbe } from "./quota.ts";
 
 export const QODER_DRIVER_KIND = ProviderDriverKind.make("qoder");
 
@@ -51,12 +52,25 @@ export function resolveQoderAuth(input: {
   readonly environment: NodeJS.ProcessEnv;
   readonly hasLocalSessionFile: boolean;
   readonly statusCommand?: CommandResult | undefined;
+  readonly loggedIn?: boolean | undefined;
+  readonly email?: string | undefined;
+  readonly planLabel?: string | undefined;
 }): ServerProviderAuth {
+  const email = nonEmptyTrimmed(input.email);
+  const plan = nonEmptyTrimmed(input.planLabel);
   if (nonEmptyTrimmed(input.environment.QODER_PERSONAL_ACCESS_TOKEN) !== undefined) {
     return {
       status: "authenticated",
       type: "api_key",
-      label: "Qoder PAT",
+      label: plan ?? "Qoder PAT",
+      ...(email ? { email } : {}),
+    };
+  }
+  if (input.loggedIn === true) {
+    return {
+      status: "authenticated",
+      ...(plan ? { label: plan } : {}),
+      ...(email ? { email } : {}),
     };
   }
   const combined =
@@ -73,7 +87,11 @@ export function resolveQoderAuth(input: {
     const hasIdentityLine =
       emailMatch !== null || /^\s*username:\s*\S+/im.test(input.statusCommand.stdout);
     if (combined.includes("logged in") || combined.includes("authenticated") || hasIdentityLine) {
-      return { status: "authenticated", label: emailMatch?.[1] ?? "Qoder account" };
+      return {
+        status: "authenticated",
+        ...(plan ? { label: plan } : emailMatch ? {} : { label: "Qoder account" }),
+        ...(emailMatch?.[1] ? { email: emailMatch[1] } : email ? { email } : {}),
+      };
     }
   }
   if (input.hasLocalSessionFile) {
@@ -188,25 +206,36 @@ export const checkQoderProviderStatus = Effect.fn("Qoder.checkStatus")(function*
   const version = parseCliVersionResult(versionResult, parseQoderVersion);
   const hasLocalSessionFile = yield* hasLocalQoderAuthFile(input.homeDirectory);
   const authTimeoutMs = resolveProviderProbeTimeoutMs("qoder", AUTH_PROBE_TIMEOUT_MS, probeEnv);
+  const account = yield* readQoderAccountProbe({
+    binaryPath,
+    environment: probeEnv,
+    homeDirectory: input.homeDirectory,
+    checkedAt,
+  });
   const statusCommand =
-    nonEmptyTrimmed(probeEnv.QODER_PERSONAL_ACCESS_TOKEN) !== undefined
+    account?.loggedIn !== undefined || account?.statusChecked === true
       ? undefined
-      : yield* spawnAndCollect(
-          binaryPath,
-          ChildProcess.make(binaryPath, ["status"], {
-            env: probeEnv,
-            extendEnv: false,
-          }),
-        ).pipe(
-          Effect.timeoutOption(authTimeoutMs),
-          Effect.map((opt) => (opt._tag === "Some" ? opt.value : undefined)),
-          Effect.orElseSucceed(() => undefined),
-        );
+      : nonEmptyTrimmed(probeEnv.QODER_PERSONAL_ACCESS_TOKEN) !== undefined
+        ? undefined
+        : yield* spawnAndCollect(
+            binaryPath,
+            ChildProcess.make(binaryPath, ["status"], {
+              env: probeEnv,
+              extendEnv: false,
+            }),
+          ).pipe(
+            Effect.timeoutOption(authTimeoutMs),
+            Effect.map((opt) => (opt._tag === "Some" ? opt.value : undefined)),
+            Effect.orElseSucceed(() => undefined),
+          );
 
   const auth = resolveQoderAuth({
     environment: probeEnv,
     hasLocalSessionFile,
     statusCommand,
+    ...(account?.loggedIn !== undefined ? { loggedIn: account.loggedIn } : {}),
+    ...(account?.email ? { email: account.email } : {}),
+    ...(account?.planLabel ? { planLabel: account.planLabel } : {}),
   });
 
   const probe: ProviderProbeResult =
@@ -223,6 +252,7 @@ export const checkQoderProviderStatus = Effect.fn("Qoder.checkStatus")(function*
           version,
           status: "ready",
           auth,
+          ...(account?.usageLimits ? { usageLimits: account.usageLimits } : {}),
         };
 
   return buildServerProvider({

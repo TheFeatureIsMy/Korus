@@ -116,3 +116,33 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     );
   },
 );
+
+describe("ElectronUpdater unsigned macOS helpers", () => {
+  it("extracts the running .app bundle path from macOS executable paths", () => {
+    assert.equal(
+      ElectronUpdater.resolveMacAppBundlePath("/Applications/Korus.app/Contents/MacOS/Korus"),
+      "/Applications/Korus.app",
+    );
+    assert.equal(
+      ElectronUpdater.resolveMacAppBundlePath(
+        "/Users/alice/Apps/Korus (Beta).app/Contents/MacOS/Korus (Beta)",
+      ),
+      "/Users/alice/Apps/Korus (Beta).app",
+    );
+    assert.isNull(ElectronUpdater.resolveMacAppBundlePath("/usr/local/bin/node"));
+  });
+
+  it("treats ad-hoc or non-Developer-ID codesign output as unsigned", () => {
+    assert.isTrue(
+      ElectronUpdater.isUnsignedMacCodesignOutput(
+        "Executable=/Applications/Korus.app/Contents/MacOS/Korus\nSignature=adhoc\n",
+      ),
+    );
+    assert.isTrue(ElectronUpdater.isUnsignedMacCodesignOutput("code object is not signed at all"));
+    assert.isFalse(
+      ElectronUpdater.isUnsignedMacCodesignOutput(
+        "Identifier=com.t3tools.t3code\nAuthority=Developer ID Application: Example Inc (TEAMID1234)\n",
+      ),
+    );
+  });
+});

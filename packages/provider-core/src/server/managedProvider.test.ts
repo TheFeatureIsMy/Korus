@@ -530,6 +530,118 @@ describe("makeManagedServerProvider", () => {
     ).pipe(Effect.provide(layerAlwaysRunTest)),
   );
 
+  it.effect(
+    "keeps quota an enrichment probe discovered when the readiness check reported none",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const credits = {
+            checkedAt: "2026-04-10T00:00:02.000Z",
+            windows: [
+              {
+                id: "org-resource-package",
+                kind: "other" as const,
+                label: "Org resource package",
+                usedPercent: 0,
+                usedAmount: 0,
+                allowance: 125000,
+                amountUnit: "credits" as const,
+              },
+            ],
+          };
+          const releaseCheck = yield* Deferred.make<void>();
+          const releaseEnrichment = yield* Deferred.make<void>();
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+            getSettings: Effect.succeed({ enabled: true }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: (previous, next) => previous.enabled !== next.enabled,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Deferred.await(releaseCheck).pipe(Effect.as(refreshedSnapshot)),
+            enrichSnapshot: ({ publishSnapshot }) =>
+              Deferred.await(releaseEnrichment).pipe(
+                Effect.flatMap(() =>
+                  publishSnapshot({
+                    ...refreshedSnapshot,
+                    checkedAt: credits.checkedAt,
+                    usageLimits: credits,
+                  }),
+                ),
+              ),
+            refreshInterval: "1 hour",
+          });
+
+          const updatesFiber = yield* Stream.take(provider.streamChanges, 2).pipe(
+            Stream.runCollect,
+            Effect.forkChild,
+          );
+          yield* Effect.yieldNow;
+          yield* Deferred.succeed(releaseCheck, undefined);
+          yield* Deferred.succeed(releaseEnrichment, undefined);
+
+          const updates = Array.from(yield* Fiber.join(updatesFiber));
+          assert.strictEqual(updates[0]?.usageLimits, undefined);
+          assert.deepStrictEqual(updates[1]?.usageLimits, credits);
+          assert.deepStrictEqual((yield* provider.getSnapshot).usageLimits, credits);
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
+  it.effect(
+    "keeps signed-in quota when a later check omits it and drops it once sign-in is lost",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const credits = {
+            checkedAt: "2026-04-10T00:00:01.000Z",
+            windows: [
+              {
+                id: "org-resource-package",
+                kind: "other" as const,
+                label: "Org resource package",
+                usedPercent: 0,
+                usedAmount: 0,
+                allowance: 125000,
+                amountUnit: "credits" as const,
+              },
+            ],
+          };
+          const checks = yield* Ref.make(0);
+          const provider = yield* makeManagedServerProvider<TestSettings>({
+            resolveMaintenance: () => Effect.succeed(maintenanceCapabilities),
+            getSettings: Effect.succeed({ enabled: true }),
+            streamSettings: Stream.empty,
+            haveSettingsChanged: () => false,
+            initialSnapshot: () => Effect.succeed(initialSnapshot),
+            checkProvider: Ref.updateAndGet(checks, (count) => count + 1).pipe(
+              Effect.map((count) =>
+                count === 1
+                  ? { ...refreshedSnapshot, usageLimits: credits }
+                  : count === 2
+                    ? { ...refreshedSnapshot, checkedAt: "2026-04-10T00:00:04.000Z" }
+                    : {
+                        ...refreshedSnapshot,
+                        checkedAt: "2026-04-10T00:00:05.000Z",
+                        status: "warning" as const,
+                        auth: { status: "unknown" as const },
+                      },
+              ),
+            ),
+            refreshInterval: "1 hour",
+          });
+          yield* Stream.take(provider.streamChanges, 1).pipe(Stream.runDrain);
+
+          const kept = yield* provider.refresh;
+          assert.strictEqual(kept.checkedAt, "2026-04-10T00:00:04.000Z");
+          assert.deepStrictEqual(kept.usageLimits, credits);
+
+          const cleared = yield* provider.refresh;
+          assert.strictEqual(cleared.auth.status, "unknown");
+          assert.strictEqual(cleared.usageLimits, undefined);
+        }),
+      ).pipe(Effect.provide(layerAlwaysRunTest)),
+  );
+
   it.effect("keeps a known update through a recheck of the same installed version", () =>
     Effect.scoped(
       Effect.gen(function* () {

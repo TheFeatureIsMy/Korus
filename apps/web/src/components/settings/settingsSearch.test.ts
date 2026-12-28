@@ -45,7 +45,7 @@ describe("searchSettings", () => {
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
-    expect(searchSettings("sharing", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
+    expect(searchSettings("remote", ITEMS).map((item) => item.id)).toEqual(["network-access"]);
     expect(searchSettings("claude", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     expect(searchSettings("long lines", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     const spanish = (message: string | Msg) =>
@@ -80,7 +80,7 @@ describe("searchSettings", () => {
     }
   });
 
-  it("shows the Tools page in nav and search only when an environment has the Labs MCP gateway on", () => {
+  it("always shows Extensions & MCP in nav and search even when the Labs MCP gateway is off", () => {
     for (const enabled of [false, true]) {
       const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
       const searchPaths = searchSettings(
@@ -95,8 +95,8 @@ describe("searchSettings", () => {
           hasMcpGatewayEnvironment: enabled,
         }),
       ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(enabled);
-      expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+      expect(navPaths.includes("/settings/tools")).toBe(true);
+      expect(searchPaths.includes("/settings/tools")).toBe(true);
     }
   });
 
@@ -104,11 +104,12 @@ describe("searchSettings", () => {
     expect(searchSettings("pairing remote", ITEMS).map((item) => item.id)).toEqual([
       "network-access",
     ]);
+    expect(searchSettings("remote pairing")[0]?.id).toBe("network-access");
     expect(
       searchSettings("remote pairing")
-        .slice(0, 2)
+        .slice(0, 4)
         .map((item) => item.id),
-    ).toEqual(["network-access", "connections-environment"]);
+    ).toContain("connections-environment");
   });
 
   it("hides settings whose controls are unavailable", () => {

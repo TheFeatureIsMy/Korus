@@ -1946,6 +1946,9 @@ importers:
       '@t3tools/provider-core':
         specifier: workspace:*
         version: link:../provider-core
+      '@t3tools/provider-qoder':
+        specifier: workspace:*
+        version: link:../provider-qoder
       '@t3tools/shared':
         specifier: workspace:*
         version: link:../shared

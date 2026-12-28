@@ -217,7 +217,9 @@ export function ConnectMobileDialog({
   const activeTunnelForTab =
     endpoint !== null &&
     quickTunnelStatus?.state === "running" &&
-    ((activeTab === "cloudflared" && quickTunnelStatus.activeProvider === "cloudflared") ||
+    ((activeTab === "cloudflared" &&
+      (quickTunnelStatus.activeProvider === "cloudflared" ||
+        quickTunnelStatus.activeProvider === "ssh-relay")) ||
       (activeTab === "tailscale" && quickTunnelStatus.activeProvider === "tailscale-funnel"));
 
   const pairingUrl =
@@ -267,17 +269,28 @@ export function ConnectMobileDialog({
     setBusyTunnel(null);
     if (res._tag === "Success") {
       onQuickTunnelRefresh();
-      setSelectedTab(provider === "tailscale-funnel" ? "tailscale" : "cloudflared");
-      toastManager.add(
-        stackedThreadToast({
-          type: "success",
-          title:
-            provider === "cloudflared"
-              ? gt`Cloudflare Quick Tunnel started`
-              : gt`Tailscale Funnel started`,
-        }),
-      );
+      if (res.value.state === "running" && res.value.publicUrl) {
+        setSelectedTab(provider === "tailscale-funnel" ? "tailscale" : "cloudflared");
+        toastManager.add(
+          stackedThreadToast({
+            type: "success",
+            title:
+              provider === "cloudflared"
+                ? gt`Cloudflare Quick Tunnel started`
+                : gt`Tailscale Funnel started`,
+          }),
+        );
+      } else {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Could not start tunnel`,
+            description: res.value.lastError ?? gt`Failed to start tunnel.`,
+          }),
+        );
+      }
     } else if (!isAtomCommandInterrupted(res)) {
+      onQuickTunnelRefresh();
       const error = squashAtomCommandFailure(res);
       toastManager.add(
         stackedThreadToast({
@@ -481,6 +494,9 @@ export function ConnectMobileDialog({
                         </Button>
                       </div>
                     )}
+                    {quickTunnelStatus?.lastError ? (
+                      <p className="text-xs text-destructive">{quickTunnelStatus.lastError}</p>
+                    ) : null}
                   </>
                 )}
               </div>

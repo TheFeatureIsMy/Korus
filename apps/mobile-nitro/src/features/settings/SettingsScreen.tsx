@@ -183,7 +183,7 @@ function settingsSections(input: {
   return [
     ...overflowSection,
     {
-      title: m(msg("Connections")),
+      title: m(msg("Environments & access")),
       rows: [
         {
           id: "account",
@@ -215,21 +215,10 @@ function settingsSections(input: {
           ],
           open: openPage("Environments"),
         },
-        {
-          id: "notifications",
-          icon: "bell.badge",
-          title: m(msg("Notifications")),
-          terms: [
-            msg({ context: "settings search keyword" })`push`,
-            msg({ context: "settings search keyword" })`alerts`,
-            msg({ context: "settings search keyword" })`live activity`,
-            msg({ context: "settings search keyword" })`agent activity`,
-          ],
-          open: openPage("Notifications"),
-        },
       ],
     },
     {
+      title: m(msg("Preferences")),
       rows: [
         {
           id: "general",
@@ -246,6 +235,18 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`new threads`,
           ],
           open: openPage("General"),
+        },
+        {
+          id: "notifications",
+          icon: "bell.badge",
+          title: m(msg("Notifications")),
+          terms: [
+            msg({ context: "settings search keyword" })`push`,
+            msg({ context: "settings search keyword" })`alerts`,
+            msg({ context: "settings search keyword" })`live activity`,
+            msg({ context: "settings search keyword" })`agent activity`,
+          ],
+          open: openPage("Notifications"),
         },
         {
           id: "appearance",
@@ -348,7 +349,7 @@ function settingsSections(input: {
       ],
     },
     {
-      title: m(msg("Agents")),
+      title: m(msg("AI & agents")),
       rows: [
         {
           id: "providers",
@@ -365,6 +366,34 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`auth`,
           ],
           open: openPage("Providers"),
+        },
+        {
+          id: "gateway",
+          icon: "network",
+          title: m(msg("Local API Gateway")),
+          disabled: noServer,
+          terms: ["gateway", "api", "proxy", msg({ context: "settings search keyword" })`pool`],
+          open: openPage("Gateway"),
+        },
+        {
+          id: "tool-sync",
+          icon: "arrow.triangle.2.circlepath",
+          title: m(msg("Extensions & sync")),
+          disabled: noServer,
+          terms: ["sync", "mcp", "skills", "tools"],
+          open: openPage("ToolConfigSync"),
+        },
+        {
+          id: "memory",
+          icon: "brain",
+          title: m(msg("Memory")),
+          disabled: noServer,
+          terms: [
+            "memory",
+            msg({ context: "settings search keyword" })`context`,
+            msg({ context: "settings search keyword" })`notes`,
+          ],
+          open: openPage("Memory"),
         },
         {
           id: "threads",
@@ -384,7 +413,7 @@ function settingsSections(input: {
         {
           id: "scheduled-tasks",
           icon: "clock",
-          title: m(msg("Scheduled tasks")),
+          title: m(msg("Automations")),
           terms: [
             msg({ context: "settings search keyword" })`automations`,
             msg({ context: "settings search keyword" })`schedule`,
@@ -394,10 +423,18 @@ function settingsSections(input: {
           ],
           open: openPage("ScheduledTasks"),
         },
+        {
+          id: "group-chat",
+          icon: "person.3",
+          title: m(msg("Agent groups")),
+          disabled: noServer,
+          terms: ["group", "multi-agent", "chat", "mention"],
+          open: openPage("GroupChat"),
+        },
       ],
     },
     {
-      title: m(msg("Code")),
+      title: m(msg("Code & projects")),
       rows: [
         {
           id: "projects",
@@ -444,6 +481,7 @@ function settingsSections(input: {
       ],
     },
     {
+      title: m(msg("System")),
       rows: [
         {
           id: "maintenance",
@@ -460,45 +498,15 @@ function settingsSections(input: {
           open: serverPage("maintenance"),
         },
         {
-          id: "gateway",
-          icon: "network",
-          title: m(msg("Local API Gateway")),
-          disabled: noServer,
+          id: "archive",
+          icon: "archivebox",
+          title: m(msg("Archive")),
           terms: [
-            "gateway",
-            "api",
-            "proxy",
-            msg({ context: "settings search keyword" })`pool`,
+            msg({ context: "settings search keyword" })`archived`,
+            msg({ context: "settings search keyword" })`restore`,
+            msg({ context: "settings search keyword" })`unarchive`,
           ],
-          open: openPage("Gateway"),
-        },
-        {
-          id: "memory",
-          icon: "brain",
-          title: m(msg("Memory")),
-          disabled: noServer,
-          terms: [
-            "memory",
-            msg({ context: "settings search keyword" })`context`,
-            msg({ context: "settings search keyword" })`notes`,
-          ],
-          open: openPage("Memory"),
-        },
-        {
-          id: "group-chat",
-          icon: "person.3",
-          title: m(msg("Agent groups")),
-          disabled: noServer,
-          terms: ["group", "multi-agent", "chat", "mention"],
-          open: openPage("GroupChat"),
-        },
-        {
-          id: "tool-sync",
-          icon: "arrow.triangle.2.circlepath",
-          title: m(msg("Tool & MCP sync")),
-          disabled: noServer,
-          terms: ["sync", "mcp", "skills", "tools"],
-          open: openPage("ToolConfigSync"),
+          open: openPage("Archive"),
         },
         {
           id: "labs",
@@ -532,17 +540,6 @@ function settingsSections(input: {
             msg({ context: "settings search keyword" })`open source licenses`,
           ],
           open: openPage("About"),
-        },
-        {
-          id: "archive",
-          icon: "archivebox",
-          title: m(msg("Archive")),
-          terms: [
-            msg({ context: "settings search keyword" })`archived`,
-            msg({ context: "settings search keyword" })`restore`,
-            msg({ context: "settings search keyword" })`unarchive`,
-          ],
-          open: openPage("Archive"),
         },
       ],
     },

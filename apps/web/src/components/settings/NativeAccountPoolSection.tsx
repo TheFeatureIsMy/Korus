@@ -7,6 +7,7 @@ import {
   type EnvironmentId,
   type ProviderInstanceId,
   type ServerProvider,
+  type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -15,14 +16,20 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { pickModelSelection } from "@t3tools/shared/model";
 import {
+  accountPlanLabel,
+  accountSeatWindows,
   exhaustedUsageWindow,
+  formatQuotaCount,
   paceRemainingPercent,
+  providerQuotaAmount,
   providerRemainingQuotaPercent,
   remainingPercent,
   resetCountdown,
+  usageWindowAmount,
 } from "@t3tools/shared/usageLimits";
+import { quotaAmountText } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { LayersIcon, Loader2Icon, LogOutIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { type CSSProperties, type MouseEvent, useEffect, useRef, useState } from "react";
 
@@ -111,16 +118,12 @@ function formatResetDuration(ms: number): string {
   return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 }
 
-function extractPlanLabel(provider: ServerProvider): string | null {
-  const accountType = provider.auth.label?.trim() || null;
-  if (
-    accountType &&
-    /(subscription|plus|pro|team|enterprise|business|studio|max|ultra)/i.test(accountType) &&
-    !/google account/i.test(accountType)
-  ) {
-    return accountType;
+function seatQuotaCaption(window: ServerProviderUsageWindow): string {
+  const amount = usageWindowAmount(window);
+  if (amount) {
+    return `${window.label} ${formatQuotaCount(amount.used)} / ${formatQuotaCount(amount.allowance)}`;
   }
-  return null;
+  return `${window.label} ${remainingPercent(window)}%`;
 }
 
 export function NativeAccountPoolSection({
@@ -128,6 +131,7 @@ export function NativeAccountPoolSection({
   readOnly,
 }: NativeAccountPoolSectionProps) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const searchableSetting = useSearchableSetting();
   const settings = useEnvironmentSettings(environmentId);
@@ -726,15 +730,23 @@ export function NativeAccountPoolSection({
               <div className={cn("group/stack flex flex-col gap-3", stackedCards && "gap-0")}>
                 {rankedActiveProviders.map((provider, idx) => {
                   const remaining = providerRemainingQuotaPercent(provider, now);
+                  const quotaAmount =
+                    provider.enabled && provider.auth.status === "authenticated"
+                      ? providerQuotaAmount(provider, now)
+                      : null;
                   const exhaustedWindow = exhaustedUsageWindow(provider, now);
                   const countdown = exhaustedWindow ? resetCountdown(exhaustedWindow, now) : null;
                   const resetLabel =
                     countdown?.kind === "in" ? formatResetDuration(countdown.ms) : null;
                   const displayLabel = resolveProviderInstanceDisplayName(provider);
                   const accountEmail = provider.auth.email?.trim() || null;
-                  const planLabel = extractPlanLabel(provider);
+                  const planLabel = accountPlanLabel(provider.auth.label);
                   const needsSignIn = provider.auth.status !== "authenticated";
                   const isDisabled = !provider.enabled;
+                  const seatWindows =
+                    isDisabled || needsSignIn
+                      ? []
+                      : accountSeatWindows(provider.usageLimits?.windows ?? []);
                   const isUnavailable = !provider.installed || !isProviderAvailable(provider);
                   const isDuplicate = isDuplicateAccount(provider);
                   const isPrimaryReady =
@@ -822,10 +834,32 @@ export function NativeAccountPoolSection({
                             {accountEmail ?? provider.instanceId}
                           </div>
                         </div>
-                        <div className="shrink-0 text-2xl font-bold tracking-tight text-white tabular-nums">
-                          {remaining !== null && !isDisabled && !needsSignIn
-                            ? `${remaining}%`
-                            : "-"}
+                        <div className="shrink-0 text-right">
+                          <div className="text-lg font-bold tracking-tight text-white tabular-nums">
+                            {quotaAmount
+                              ? `${formatQuotaCount(quotaAmount.used)} / ${formatQuotaCount(quotaAmount.allowance)}`
+                              : remaining !== null && !isDisabled && !needsSignIn
+                                ? `${remaining}%`
+                                : "-"}
+                          </div>
+                          {quotaAmount ? (
+                            <div className="text-2xs text-white/70">
+                              {quotaAmount.unit === "credits" ? (
+                                <T context="quota unit">credits</T>
+                              ) : (
+                                <T context="quota unit">tokens</T>
+                              )}
+                            </div>
+                          ) : null}
+                          {seatWindows.length > 0 ? (
+                            <div className="max-w-40 truncate text-2xs text-white/70 tabular-nums">
+                              {seatWindows.length === 1 &&
+                              seatWindows[0] &&
+                              usageWindowAmount(seatWindows[0])
+                                ? seatWindows[0].label
+                                : seatWindows.map((window) => seatQuotaCaption(window)).join(" · ")}
+                            </div>
+                          ) : null}
                         </div>
                       </div>
 
@@ -882,10 +916,10 @@ export function NativeAccountPoolSection({
                 ? (() => {
                     const displayLabel = resolveProviderInstanceDisplayName(selectedProvider);
                     const accountEmail = selectedProvider.auth.email?.trim() || null;
-                    const planLabel = extractPlanLabel(selectedProvider);
+                    const planLabel = accountPlanLabel(selectedProvider.auth.label);
                     const needsSignIn = selectedProvider.auth.status !== "authenticated";
                     const isDisabled = !selectedProvider.enabled;
-                    const windows = selectedProvider.usageLimits?.windows ?? [];
+                    const windows = accountSeatWindows(selectedProvider.usageLimits?.windows ?? []);
                     const hasConfig = Object.hasOwn(
                       settings.providerInstances,
                       selectedProvider.instanceId,
@@ -1102,6 +1136,7 @@ export function NativeAccountPoolSection({
                             {windows.length > 0 && !isDisabled && !needsSignIn ? (
                               windows.map((window) => {
                                 const rem = remainingPercent(window);
+                                const amount = usageWindowAmount(window);
                                 const pace = paceRemainingPercent(window, now);
                                 const cd = resetCountdown(window, now);
                                 const resetStr =
@@ -1113,7 +1148,8 @@ export function NativeAccountPoolSection({
                                         {window.label}
                                       </span>
                                       <span className="shrink-0 font-medium text-foreground tabular-nums">
-                                        {rem}%{resetStr ? ` (${resetStr})` : ""}
+                                        {amount ? quotaAmountText(amount, m) : `${rem}%`}
+                                        {resetStr ? ` (${resetStr})` : ""}
                                       </span>
                                     </div>
                                     <div className="relative h-1.5 w-full rounded-full bg-muted">

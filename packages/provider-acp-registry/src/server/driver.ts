@@ -41,6 +41,7 @@ import {
   providerModelsFromSettings,
   providerProbeEnvironment,
 } from "@t3tools/provider-core/server/snapshotProbe";
+import { readQoderAccountProbe } from "@t3tools/provider-qoder/server/quota";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import {
   haveProviderSnapshotSettingsChanged,
@@ -83,6 +84,21 @@ const REGISTRY_REFRESH_FAILURE_BACKOFF_MS = 60 * 1_000;
 function acpRegistryProbeTtlMs(provider: ServerProvider): number {
   const discoveredModels = provider.models.filter((model) => !model.isCustom);
   return discoveredModels.length <= 1 ? PROBE_PROVISIONAL_TTL_MS : PROBE_SUCCESS_TTL_MS;
+}
+
+/**
+ * Qoder status can prove sign-in before the credit snapshot is written.
+ * Holding that identity-only result for the full catalog TTL leaves the card empty.
+ */
+export function acpRegistryEnrichmentTtlMs(provider: ServerProvider, agentId: string): number {
+  if (
+    agentId.trim().toLowerCase() === "qoder" &&
+    provider.auth.status === "authenticated" &&
+    provider.usageLimits === undefined
+  ) {
+    return PROBE_PROVISIONAL_TTL_MS;
+  }
+  return acpRegistryProbeTtlMs(provider);
 }
 
 interface AcpRegistryEnrichmentCache {
@@ -504,6 +520,45 @@ export function buildCheckedAcpRegistrySnapshot(
   });
 }
 
+const attachQoderCredits = Effect.fn("AcpRegistryDriver.attachQoderCredits")(function* (
+  provider: ServerProvider,
+  input: {
+    readonly settings: AcpRegistrySettings;
+    readonly cwd: string;
+    readonly environment: NodeJS.ProcessEnv;
+  },
+) {
+  if (
+    input.settings.source === "local" ||
+    input.settings.agentId.trim().toLowerCase() !== "qoder" ||
+    !provider.installed
+  ) {
+    return provider;
+  }
+  const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
+  const resolved = yield* catalog
+    .resolve(input.settings, input.cwd, input.environment)
+    .pipe(Effect.scoped, Effect.option);
+  if (Option.isNone(resolved)) return provider;
+  const account = yield* readQoderAccountProbe({
+    binaryPath: resolved.value.spawn.command,
+    environment: resolved.value.spawn.env ?? input.environment,
+    homeDirectory: input.environment.HOME ?? input.environment.USERPROFILE ?? "",
+    checkedAt: provider.checkedAt,
+  });
+  if (!account) return provider;
+  const keepIdentity = provider.auth.status !== "unauthenticated";
+  return {
+    ...provider,
+    auth: {
+      ...provider.auth,
+      ...(keepIdentity && account.planLabel ? { label: account.planLabel } : {}),
+      ...(keepIdentity && account.email ? { email: account.email } : {}),
+    },
+    ...(account.usageLimits ? { usageLimits: account.usageLimits } : {}),
+  };
+});
+
 const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProviderStatus")(
   function* <Requirements>(
     input: SnapshotIdentity & {
@@ -515,7 +570,15 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
       };
     },
     probeConfiguration: AcpRegistryConfigurationProbe<Requirements>,
-  ): Effect.fn.Return<ServerProvider, never, AcpRegistrySupport.AcpRegistryCatalog | Requirements> {
+  ): Effect.fn.Return<
+    ServerProvider,
+    never,
+    | AcpRegistrySupport.AcpRegistryCatalog
+    | ChildProcessSpawner.ChildProcessSpawner
+    | FileSystem.FileSystem
+    | Path.Path
+    | Requirements
+  > {
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     if (!input.settings.enabled) {
       return yield* buildInitialAcpRegistrySnapshot(input);
@@ -560,19 +623,22 @@ const checkAcpRegistryProviderStatus = Effect.fn("AcpRegistryDriver.checkProvide
             }),
       }),
     );
-    return Result.isFailure(probed)
-      ? buildCheckedAcpRegistrySnapshot({
-          ...input,
-          checkedAt,
-          inspection: inspected.success,
-          probeError: probed.failure,
-        })
-      : buildCheckedAcpRegistrySnapshot({
-          ...input,
-          checkedAt,
-          inspection: inspected.success,
-          probe: probed.success,
-        });
+    return yield* attachQoderCredits(
+      Result.isFailure(probed)
+        ? buildCheckedAcpRegistrySnapshot({
+            ...input,
+            checkedAt,
+            inspection: inspected.success,
+            probeError: probed.failure,
+          })
+        : buildCheckedAcpRegistrySnapshot({
+            ...input,
+            checkedAt,
+            inspection: inspected.success,
+            probe: probed.success,
+          }),
+      input,
+    );
   },
 );
 
@@ -953,7 +1019,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                     ...(inspectedLaunchIdentity === undefined
                       ? {}
                       : { launchIdentity: inspectedLaunchIdentity }),
-                    expiresAt: completedAt + acpRegistryProbeTtlMs(enriched),
+                    expiresAt:
+                      completedAt + acpRegistryEnrichmentTtlMs(enriched, effectiveConfig.agentId),
                   },
                 }
               : current,

@@ -49,6 +49,27 @@ function withUsageLimits(
   return usageLimits ? { ...rest, usageLimits } : rest;
 }
 
+/**
+ * Readiness checks omit quota. Enrichment is often the first real report, so an empty
+ * published snapshot must not discard it. A usage tick newer than that probe still wins,
+ * and a probe that says nothing leaves the published report alone.
+ */
+function mergeEnrichmentUsageLimits(
+  published: ServerProvider["usageLimits"],
+  probed: ServerProvider["usageLimits"],
+): ServerProvider["usageLimits"] {
+  if (probed === undefined) return published;
+  if (published === undefined) return probed;
+  if (
+    !published.unavailable &&
+    !probed.unavailable &&
+    Date.parse(published.checkedAt) >= Date.parse(probed.checkedAt)
+  ) {
+    return published;
+  }
+  return resolveUsageLimitsAfterProbe({ published, probed });
+}
+
 // A probe cannot know the latest version, so until enrichment looks it up again, keep the last
 // answer for the same installed version. Otherwise known updates blink out on every recheck.
 function keepKnownLatestVersion(previous: ServerProvider, probed: ServerProvider): ServerProvider {
@@ -181,7 +202,6 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       if (state.enrichmentGeneration !== generation) {
         return [null, state] as const;
       }
-      // Enrichment must not revert usage updates newer than its input snapshot.
       const merged = withUsageLimits(
         state.usageAuthLabel === undefined
           ? nextSnapshot
@@ -189,7 +209,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
               ...nextSnapshot,
               auth: { ...nextSnapshot.auth, label: state.usageAuthLabel ?? undefined },
             },
-        state.snapshot.usageLimits,
+        mergeEnrichmentUsageLimits(state.snapshot.usageLimits, nextSnapshot.usageLimits),
       );
       if (state.published && Equal.equals(state.snapshot, merged)) {
         return [null, state] as const;
@@ -353,10 +373,14 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             differs(probedSnapshot.auth.email?.toLowerCase(), previous.email?.toLowerCase()) ||
             (probedSnapshot.auth.workspaceId !== undefined &&
               probedSnapshot.auth.workspaceId !== previous.workspaceId);
+          // Omitting quota is not a report. A signed-in check that never read it must
+          // leave the last report up; an unknown or signed-out check still clears it.
+          // A report that arrived while this probe was in flight is kept either way.
           const usageLimits = switchedAccount
             ? probedSnapshot.usageLimits
             : probedSnapshot.usageLimits === undefined &&
-                state.snapshot.usageLimits !== usageBeforeProbe
+                (probedSnapshot.auth.status === "authenticated" ||
+                  state.snapshot.usageLimits !== usageBeforeProbe)
               ? state.snapshot.usageLimits
               : resolveUsageLimitsAfterProbe({
                   published: state.snapshot.usageLimits,

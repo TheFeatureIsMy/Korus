@@ -11,6 +11,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   type LimitAccount,
+  accountPlanLabel,
+  accountSeatWindows,
   collectProviderUsageLimits,
   sameUsageLimitCommandCoverage,
   withUsageLimitsCommands,
@@ -19,6 +21,8 @@ import {
   collectLimitPools,
   elapsedShare,
   exhaustedUsageWindow,
+  providerQuotaAmount,
+  providerRemainingQuotaPercent,
   hasFreshUsageLimitRecovery,
   selectionQuotaExhausted,
   paceOf,
@@ -1392,5 +1396,151 @@ describe("resolveUsageLimitFailoverSelection", () => {
     });
 
     expect(target).toBeNull();
+  });
+});
+
+describe("account seat quota", () => {
+  it("shows a provider plan and hides generic sign-in text", () => {
+    expect(accountPlanLabel("SuperGrok")).toBe("SuperGrok");
+    expect(accountPlanLabel("Claude Max Subscription")).toBe("Claude Max Subscription");
+    expect(accountPlanLabel("ChatGPT Go Subscription")).toBe("ChatGPT Go Subscription");
+    expect(accountPlanLabel("Google AI Pro")).toBe("Google AI Pro");
+    expect(accountPlanLabel("tier-2")).toBe("tier-2");
+    expect(accountPlanLabel("chatgpt subscription")).toBe("chatgpt subscription");
+    expect(accountPlanLabel("Grok account")).toBeNull();
+    expect(accountPlanLabel("xAI API key")).toBeNull();
+    expect(accountPlanLabel("Qoder PAT")).toBeNull();
+    expect(accountPlanLabel("Session expired")).toBeNull();
+    expect(accountPlanLabel("user@example.com")).toBeNull();
+  });
+
+  it("lists each reported window under its own label, and Cursor's separate pools", () => {
+    const session = {
+      id: "five_hour",
+      kind: "session" as const,
+      label: "Session",
+      usedPercent: 40,
+      windowDurationMins: 300,
+    };
+    const weekly = {
+      id: "seven_day",
+      kind: "weekly" as const,
+      label: "Weekly",
+      usedPercent: 10,
+    };
+    const fable = {
+      id: "seven_day_fable",
+      kind: "weekly" as const,
+      label: "Weekly · Fable",
+      usedPercent: 80,
+    };
+    expect(accountSeatWindows([session, weekly, fable]).map((window) => window.id)).toEqual([
+      "five_hour",
+      "seven_day_fable",
+      "seven_day",
+    ]);
+
+    expect(
+      accountSeatWindows([
+        { id: "totalPercentUsed", kind: "monthly", label: "Overall", usedPercent: 10 },
+        { id: "autoPercentUsed", kind: "monthly", label: "Cursor Models", usedPercent: 30 },
+        { id: "apiPercentUsed", kind: "monthly", label: "Other Models", usedPercent: 50 },
+      ]).map((window) => window.label),
+    ).toEqual(["Cursor Models", "Other Models"]);
+
+    expect(
+      accountSeatWindows([
+        session,
+        {
+          id: "3p-weekly",
+          kind: "weekly",
+          label: "Claude and GPT models · Weekly",
+          usedPercent: 2,
+        },
+        {
+          id: "gemini",
+          kind: "other",
+          label: "Gemini · Individual quota",
+          usedPercent: 7,
+        },
+      ]).map((window) => window.label),
+    ).toEqual(["Session", "Claude and GPT models · Weekly", "Gemini · Individual quota"]);
+    expect(accountSeatWindows([])).toEqual([]);
+  });
+
+  it("keeps a remaining Qoder credit pool usable and shows the combined balance", () => {
+    const qoder = provider({
+      driver: ProviderDriverKind.make("acpRegistry"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          { id: "plan-credits", kind: "other", label: "Plan Credits", usedPercent: 100 },
+          {
+            id: "org-resource-package",
+            kind: "other",
+            label: "Org Resource Package",
+            usedPercent: 20,
+          },
+          { id: "credits", kind: "other", label: "Credits", usedPercent: 30 },
+        ],
+      },
+    });
+    expect(exhaustedUsageWindow(qoder, now, "default")).toBeUndefined();
+    expect(providerRemainingQuotaPercent(qoder, now)).toBe(70);
+    expect(
+      accountSeatWindows(qoder.usageLimits?.windows ?? []).map((window) => window.label),
+    ).toEqual(["Plan Credits", "Org Resource Package"]);
+
+    const exhausted = provider({
+      ...qoder,
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          { id: "plan-credits", kind: "other", label: "Plan Credits", usedPercent: 100 },
+          {
+            id: "org-resource-package",
+            kind: "other",
+            label: "Org Resource Package",
+            usedPercent: 100,
+          },
+          { id: "credits", kind: "other", label: "Credits", usedPercent: 100 },
+        ],
+      },
+    });
+    expect(exhaustedUsageWindow(exhausted, now, "default")).toBeDefined();
+    expect(providerRemainingQuotaPercent(exhausted, now)).toBe(0);
+
+    const metered = provider({
+      driver: ProviderDriverKind.make("acpRegistry"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "org-resource-package",
+            kind: "other",
+            label: "Org Resource Package",
+            usedPercent: 0,
+            usedAmount: 0,
+            allowance: 125000,
+            amountUnit: "credits",
+          },
+          {
+            id: "credits",
+            kind: "other",
+            label: "Credits",
+            usedPercent: 0,
+            usedAmount: 0,
+            allowance: 125000,
+            amountUnit: "credits",
+          },
+        ],
+      },
+    });
+    expect(providerQuotaAmount(metered, now)).toEqual({
+      used: 0,
+      allowance: 125000,
+      unit: "credits",
+    });
+    expect(providerQuotaAmount(qoder, now)).toBeNull();
   });
 });

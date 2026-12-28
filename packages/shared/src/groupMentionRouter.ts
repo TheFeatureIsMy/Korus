@@ -7,7 +7,7 @@ const MAX_MENTION_TARGETS = 12;
 
 /**
  * Extracts explicit `@handle` mentions from a group message and resolves which participant handles
- * should execute next, respecting peer-mention policy and the `maxAutoTurns` hop budget.
+ * should execute next, respecting peer-mention policy, explicit-mention mode, and hop budget.
  */
 export function resolveGroupMentionTargets(input: {
   readonly text: string;
@@ -16,6 +16,7 @@ export function resolveGroupMentionTargets(input: {
   readonly hopDepth: number;
   readonly maxAutoTurns: number;
   readonly allowPeerMentions: boolean;
+  readonly requireExplicitMention?: boolean;
   readonly participants: ReadonlyArray<GroupMentionTarget>;
 }): ReadonlyArray<string> {
   if (input.participants.length === 0) return [];
@@ -60,10 +61,39 @@ export function resolveGroupMentionTargets(input: {
     }
   }
 
-  // User messages with no explicit @mention route to the lead (first) participant cleanly.
-  if (resolved.length === 0 && input.senderKind === "user") {
+  // In pure-agent rooms without explicit-mention mode, unmentioned user prompts go to the lead agent.
+  if (resolved.length === 0 && input.senderKind === "user" && !input.requireExplicitMention) {
     const first = input.participants[0];
     if (first) resolved.push(first.handle);
+  }
+
+  return resolved;
+}
+
+/** Extracts `@handle` mentions targeting human members (excluding agent handles). */
+export function extractHumanMentions(input: {
+  readonly text: string;
+  readonly senderHandle?: string;
+  readonly members: ReadonlyArray<GroupMentionTarget>;
+}): ReadonlyArray<string> {
+  if (input.members.length === 0) return [];
+  const validHandles = new Map(
+    input.members.map((m) => [m.handle.toLowerCase(), m.handle] as const),
+  );
+  const resolved: Array<string> = [];
+  const seen = new Set<string>();
+  const senderLower = input.senderHandle?.toLowerCase() ?? "";
+
+  let match: RegExpExecArray | null;
+  MENTION_REGEX.lastIndex = 0;
+  while ((match = MENTION_REGEX.exec(input.text)) !== null) {
+    if (resolved.length >= MAX_MENTION_TARGETS) break;
+    const token = (match[1] ?? "").toLowerCase();
+    if (!token || token === senderLower) continue;
+    const canonical = validHandles.get(token);
+    if (!canonical || seen.has(canonical)) continue;
+    seen.add(canonical);
+    resolved.push(canonical);
   }
 
   return resolved;

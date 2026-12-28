@@ -27,6 +27,7 @@ import {
   AcpRegistryDriver,
   applyAcpRegistryLiveConfiguration,
   buildCheckedAcpRegistrySnapshot,
+  acpRegistryEnrichmentTtlMs,
   isAcpRegistryCacheValid,
   updateAcpRegistryEnrichmentCache,
 } from "./driver.ts";
@@ -492,6 +493,43 @@ describe("acpRegistrySnapshotReadiness", () => {
 });
 
 describe("acpRegistryEnrichmentCache", () => {
+  it("retries a signed-in Qoder probe that has no credit snapshot", () => {
+    const provider = {
+      ...providerWithModels(
+        [
+          { id: "auto", name: "Auto", description: null },
+          { id: "qmodel", name: "Qwen", description: null },
+        ],
+        "auto",
+      ),
+      auth: { status: "authenticated" as const },
+    };
+    expect(acpRegistryEnrichmentTtlMs(provider, "qoder")).toBe(30_000);
+    expect(
+      acpRegistryEnrichmentTtlMs(
+        {
+          ...provider,
+          usageLimits: {
+            checkedAt: provider.checkedAt,
+            windows: [
+              {
+                id: "org-resource-package",
+                kind: "other",
+                label: "Org Resource Package",
+                usedPercent: 0,
+                usedAmount: 0,
+                allowance: 125000,
+                amountUnit: "credits",
+              },
+            ],
+          },
+        },
+        "qoder",
+      ),
+    ).toBe(15 * 60 * 1000);
+    expect(acpRegistryEnrichmentTtlMs(provider, "codex")).toBe(15 * 60 * 1000);
+  });
+
   it("reuses a local probe until expiry even when inspection has no version", () => {
     const entry = { provider: providerWithModels([], null), expiresAt: 1_000 };
     expect(isAcpRegistryCacheValid(entry, null, true, 999)).toBe(true);

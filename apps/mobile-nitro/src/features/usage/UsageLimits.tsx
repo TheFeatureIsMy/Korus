@@ -9,6 +9,7 @@ import {
   collectLimitPools,
   displayLimitWindows,
   paceRemainingPercent,
+  poolQuotaAmount,
   remainingPercent,
   type LimitAccount,
   type LimitPoolWindow,
@@ -17,6 +18,7 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  quotaAmountText,
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -167,6 +169,7 @@ function PoolWindowCard(props: {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<UsageRoutes>>();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const amount = poolQuotaAmount(pool);
   const refill = nextRefill
     ? refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)
     : null;
@@ -191,12 +194,20 @@ function PoolWindowCard(props: {
             </Text>
           )}
           <View layout={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-            <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {`${pool.remainingPercent}%`}
-            </Text>
-            <Text fontSize={14} color={theme.secondary}>
-              {m(msg({ context: "follows a bold percentage, as in 40% left" })`left`)}
-            </Text>
+            {amount ? (
+              <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
+                {quotaAmountText(amount, m)}
+              </Text>
+            ) : (
+              <>
+                <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
+                  {`${pool.remainingPercent}%`}
+                </Text>
+                <Text fontSize={14} color={theme.secondary}>
+                  {m(msg({ context: "follows a bold percentage, as in 40% left" })`left`)}
+                </Text>
+              </>
+            )}
           </View>
         </View>
         {pool.pace ? (

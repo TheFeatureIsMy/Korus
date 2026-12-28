@@ -5,7 +5,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import { GrokSettings } from "../settings.ts";
 import { grokHomeBinaryCandidates, grokLaunchArgs, resolveGrokBinary } from "./acpSupport.ts";
-import { grokBillingUsageLimits, parseGrokVersion, resolveGrokAuth } from "./status.ts";
+import {
+  grokBillingUsageLimits,
+  grokDisplayedAuth,
+  parseGrokVersion,
+  resolveGrokAuth,
+} from "./status.ts";
 
 const decodeGrokSettings = Schema.decodeSync(GrokSettings);
 
@@ -76,6 +81,40 @@ describe("GrokDriver", () => {
         hasLocalSessionFile: false,
       }),
       { status: "unknown" },
+    );
+  });
+
+  it("shows SuperGrok from the access token when billing omits the plan", () => {
+    const accessToken = `header.${Buffer.from(JSON.stringify({ tier: 1 })).toString("base64url")}.signature`;
+    assert.deepEqual(
+      grokDisplayedAuth({
+        auth: { status: "authenticated", label: "Grok account" },
+        sessionExpired: false,
+        billingTier: undefined,
+        accessToken,
+        email: "user@example.com",
+      }),
+      { status: "authenticated", label: "SuperGrok", email: "user@example.com" },
+    );
+    assert.equal(
+      grokDisplayedAuth({
+        auth: { status: "authenticated", label: "Grok account" },
+        sessionExpired: false,
+        billingTier: "SuperGrok Lite",
+        accessToken,
+        email: null,
+      }).label,
+      "SuperGrok Lite",
+    );
+    assert.deepEqual(
+      grokDisplayedAuth({
+        auth: { status: "authenticated", label: "Grok account" },
+        sessionExpired: true,
+        billingTier: "SuperGrok",
+        accessToken,
+        email: "user@example.com",
+      }),
+      { status: "unauthenticated", label: "Session expired" },
     );
   });
 

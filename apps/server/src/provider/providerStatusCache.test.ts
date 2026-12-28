@@ -51,6 +51,20 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
           displayName: "CI Debug",
         },
       ],
+      usageLimits: {
+        checkedAt: "2026-04-10T12:00:00.000Z",
+        windows: [
+          {
+            id: "org-resource-package",
+            kind: "other",
+            label: "Org Resource Package",
+            usedPercent: 0,
+            usedAmount: 0,
+            allowance: 125000,
+            amountUnit: "credits",
+          },
+        ],
+      },
     });
     const fallbackCodex = makeProvider(CODEX_DRIVER, {
       models: [
@@ -87,6 +101,7 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
         checkedAt: cachedCodex.checkedAt,
         slashCommands: cachedCodex.slashCommands,
         skills: cachedCodex.skills,
+        usageLimits: cachedCodex.usageLimits,
         message: cachedCodex.message,
       },
     );

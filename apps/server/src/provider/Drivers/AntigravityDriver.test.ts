@@ -28,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import { FetchHttpClient } from "effect/http";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -373,6 +374,7 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
       ProviderEventLoggers.NoOpProviderEventLoggers,
     ),
   ),
+  Layer.provideMerge(FetchHttpClient.layer),
   Layer.provideMerge(ModelManifest.layerTest),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
@@ -860,6 +862,42 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         });
         expect((yield* h.instance.snapshot.resolveMaintenance()).update).toBeNull();
         yield* fs.chmod(wrapperPath, 0o755);
+      }),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "offers a one-click update for a Korus-managed runtime resolved as a path",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          installState: {
+            ...outdatedManagedRuntime,
+            version: "1.6.4",
+            installedVersion: null,
+          },
+          manifestVersion: "1.6.4",
+        });
+        h.controls.selected = {
+          executablePath:
+            "/Users/example/.t3/tools/antigravity-acp/darwin-arm64/versions/abc/antigravity",
+          source: "path",
+          version: "1.6.0",
+          managedVersionDirectory: null,
+        };
+        yield* h.instance.snapshot.refresh;
+        yield* Deferred.await(h.updateChecked);
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        expect(snapshot.setup?.canInstall).toBe(true);
+        expect(snapshot.versionAdvisory).toMatchObject({
+          status: "behind_latest",
+          currentVersion: "1.6.0",
+          latestVersion: "1.6.4",
+          canUpdate: true,
+          updateCommand: null,
+        });
+        const maintenance = yield* h.instance.snapshot.resolveMaintenance();
+        expect(maintenance.update).toBeNull();
+        expect(maintenance.managedUpdate).toBeDefined();
       }),
   );
 

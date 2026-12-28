@@ -778,6 +778,14 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./groups/joined-rooms": {
+      "types": "./src/groups/joinedRooms.ts",
+      "default": "./src/groups/joinedRooms.ts"
+    },
+    "./groups/guest-room-client": {
+      "types": "./src/groups/guestRoomClient.ts",
+      "default": "./src/groups/guestRoomClient.ts"
     }
   },
   "scripts": {

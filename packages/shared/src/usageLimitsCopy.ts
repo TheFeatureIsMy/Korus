@@ -10,13 +10,24 @@ import type { M } from "gt-i18n";
 import {
   collectExternalUsageLinks as collectExternalUsageLinksWith,
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
+  formatQuotaCount,
   type LimitPool,
   type LimitPresentations,
   providersWithLimits,
   type ResetCreditChoice,
   resetCountdown,
+  type UsageAmount,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+
+/** Used and remaining allowance for a token or credit balance. */
+export function quotaAmountText(amount: UsageAmount, resolve: M = mFallback): string {
+  const used = formatQuotaCount(amount.used);
+  const allowance = formatQuotaCount(amount.allowance);
+  return amount.unit === "credits"
+    ? resolve(msg`${{ used }} / ${{ allowance }} credits`)
+    : resolve(msg`${{ used }} / ${{ allowance }} tokens`);
+}
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

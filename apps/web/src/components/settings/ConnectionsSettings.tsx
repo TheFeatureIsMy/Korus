@@ -14,12 +14,14 @@ import {
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { useAuth } from "@clerk/react";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
+  AuthSettingsWriteScope,
   AuthStandardClientScopes,
   allowsPreviewTunnel,
   isManagedSettingPath,
@@ -70,7 +72,7 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
-import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
+import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
 import { Input } from "../ui/input";
 import {
   Dialog,
@@ -499,7 +501,7 @@ function ConnectionsSettingsContent({
     m,
   );
   const desktopWsl = useEnvironmentQuery(
-    showsAccess && canManageLocalBackend && desktopBridge ? desktopWslAccessStateAtom : null,
+    !showsAccess && canManageLocalBackend && desktopBridge ? desktopWslAccessStateAtom : null,
     m,
   );
   const desktopWslState = desktopWsl.data;
@@ -1560,7 +1562,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 {renderNetworkAccessRow()}
                 {renderEndpointRows()}
                 {renderTailscaleRow()}
-                {renderWslRow()}
               </>
             ) : canManageLocalBackend ? (
               renderDisabledNetworkAccessRow()
@@ -1624,6 +1625,15 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             isPending={quickTunnelQuery.isPending && quickTunnelQuery.data === null}
             error={quickTunnelQuery.error}
             onRefresh={() => quickTunnelQuery.refresh()}
+          />
+          <RemotePrivacyAccessSection
+            environmentId={accessEnvironmentId}
+            guestSharingEnabled={accessServerConfig?.settings.guestSharingEnabled === true}
+            connectDenial={managedCapabilityDenial(accessServerConfig?.managedPolicy, "connect", m)}
+            canWrite={canWriteAccess}
+            onToggleGuestSharing={(enabled) =>
+              void updateAccessSettings({ guestSharingEnabled: enabled })
+            }
           />
           <ConnectMobileDialog
             open={connectMobileOpen}
@@ -1768,114 +1778,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             </AlertDialogPopup>
           </AlertDialog>
           <AlertDialog
-            open={isWslConfirmDialogOpen && canManageLocalBackend}
-            onOpenChange={(open) => {
-              if (isUpdatingWslBackend) return;
-              if (!open) setPendingWslChange(null);
-            }}
-          >
-            <AlertDialogPopup>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  {pendingWslChange?.kind === "disable"
-                    ? pendingWslChange.wasWslOnly
-                      ? gt`Turn off WSL and switch back to Windows?`
-                      : gt`Disable WSL backend?`
-                    : pendingWslChange?.kind === "distro"
-                      ? gt`Switch WSL distro?`
-                      : pendingWslChange?.kind === "enable"
-                        ? gt`Start the WSL backend`
-                        : pendingWslChange?.nextValue
-                          ? gt`Run only the WSL backend?`
-                          : gt`Re-enable the Windows backend?`}
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {pendingWslChange?.kind === "disable"
-                    ? pendingWslChange.wasWslOnly
-                      ? gt`Korus will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
-                      : gt`The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Korus until you re-enable WSL.`
-                    : pendingWslChange?.kind === "distro"
-                      ? gt`Korus will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.`
-                      : pendingWslChange?.kind === "enable"
-                        ? gt`Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.`
-                        : pendingWslChange?.nextValue
-                          ? gt`Korus will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.`
-                          : gt`Korus will restart and bring the Windows backend back up alongside WSL.`}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogClose
-                  disabled={isUpdatingWslBackend}
-                  render={<Button variant="outline" disabled={isUpdatingWslBackend} />}
-                >
-                  <T>Cancel</T>
-                </AlertDialogClose>
-                {pendingWslChange?.kind === "enable" ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      onClick={() => handleConfirmEnableWsl("wsl-only")}
-                      disabled={isUpdatingWslBackend || !canManageLocalBackend}
-                    >
-                      {isUpdatingWslBackend ? (
-                        <>
-                          <Spinner size="sm" />
-                          <T>Applying…</T>
-                        </>
-                      ) : (
-                        gt`Use only WSL`
-                      )}
-                    </Button>
-                    <Button
-                      variant="default"
-                      onClick={() => handleConfirmEnableWsl("both")}
-                      disabled={isUpdatingWslBackend || !canManageLocalBackend}
-                    >
-                      {isUpdatingWslBackend ? (
-                        <>
-                          <Spinner size="sm" />
-                          <T>Applying…</T>
-                        </>
-                      ) : (
-                        gt`Run both backends`
-                      )}
-                    </Button>
-                  </>
-                ) : (
-                  <Button
-                    variant={
-                      pendingWslChange?.kind === "disable" ||
-                      (pendingWslChange?.kind === "wsl-only" && pendingWslChange.nextValue)
-                        ? "destructive"
-                        : "default"
-                    }
-                    onClick={handleConfirmWslChange}
-                    disabled={isUpdatingWslBackend || !canManageLocalBackend}
-                  >
-                    {isUpdatingWslBackend ? (
-                      <>
-                        <Spinner size="sm" />
-                        <T>Applying…</T>
-                      </>
-                    ) : pendingWslChange?.kind === "disable" ? (
-                      pendingWslChange.wasWslOnly ? (
-                        gt`Switch to Windows`
-                      ) : (
-                        gt`Disable WSL`
-                      )
-                    ) : pendingWslChange?.kind === "distro" ? (
-                      gt`Switch distro`
-                    ) : pendingWslChange?.nextValue ? (
-                      gt`Restart and enable`
-                    ) : (
-                      gt`Restart and disable`
-                    )}
-                  </Button>
-                )}
-              </AlertDialogFooter>
-            </AlertDialogPopup>
-          </AlertDialog>
-          <AlertDialog
             open={disableTailscaleServeDialogOpen && canManageLocalBackend}
             onOpenChange={(open) => {
               if (isUpdatingTailscaleServe) return;
@@ -2016,6 +1918,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {desktopBridge ? (
         <SettingsSection id="this-app" title={gt`This app`}>
           <LocalEnvironmentSetting />
+          {canManageLocalBackend ? renderWslRow() : null}
         </SettingsSection>
       ) : null}
       <SettingsSection
@@ -2147,10 +2050,248 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           ))
         : null}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
-      <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
       {primaryEnvironmentId !== null ? (
         <SshBootstrapSection environmentId={primaryEnvironmentId} />
       ) : null}
+      <AlertDialog
+        open={isWslConfirmDialogOpen && canManageLocalBackend}
+        onOpenChange={(open) => {
+          if (isUpdatingWslBackend) return;
+          if (!open) setPendingWslChange(null);
+        }}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingWslChange?.kind === "disable"
+                ? pendingWslChange.wasWslOnly
+                  ? gt`Turn off WSL and switch back to Windows?`
+                  : gt`Disable WSL backend?`
+                : pendingWslChange?.kind === "distro"
+                  ? gt`Switch WSL distro?`
+                  : pendingWslChange?.kind === "enable"
+                    ? gt`Start the WSL backend`
+                    : pendingWslChange?.nextValue
+                      ? gt`Run only the WSL backend?`
+                      : gt`Re-enable the Windows backend?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingWslChange?.kind === "disable"
+                ? pendingWslChange.wasWslOnly
+                  ? gt`Korus will restart on the Windows backend. Threads and projects opened against WSL stay safe inside the distro and become available again when you re-enable WSL.`
+                  : gt`The WSL backend will stop. Threads and projects opened against WSL stay safe inside the distro, but they'll be unavailable in Korus until you re-enable WSL.`
+                : pendingWslChange?.kind === "distro"
+                  ? gt`Korus will restart the WSL backend on the new distro. Sessions still running on the current distro will be interrupted.`
+                  : pendingWslChange?.kind === "enable"
+                    ? gt`Run the WSL backend alongside the Windows one, or stop the Windows backend and use only WSL? You can change this later from Settings.`
+                    : pendingWslChange?.nextValue
+                      ? gt`Korus will restart and start only the WSL backend. Your Windows-side projects won't be accessible until you turn this off again.`
+                      : gt`Korus will restart and bring the Windows backend back up alongside WSL.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose
+              disabled={isUpdatingWslBackend}
+              render={<Button variant="outline" disabled={isUpdatingWslBackend} />}
+            >
+              <T>Cancel</T>
+            </AlertDialogClose>
+            {pendingWslChange?.kind === "enable" ? (
+              <>
+                <Button
+                  variant="outline"
+                  onClick={() => handleConfirmEnableWsl("wsl-only")}
+                  disabled={isUpdatingWslBackend || !canManageLocalBackend}
+                >
+                  {isUpdatingWslBackend ? (
+                    <>
+                      <Spinner size="sm" />
+                      <T>Applying…</T>
+                    </>
+                  ) : (
+                    gt`Use only WSL`
+                  )}
+                </Button>
+                <Button
+                  variant="default"
+                  onClick={() => handleConfirmEnableWsl("both")}
+                  disabled={isUpdatingWslBackend || !canManageLocalBackend}
+                >
+                  {isUpdatingWslBackend ? (
+                    <>
+                      <Spinner size="sm" />
+                      <T>Applying…</T>
+                    </>
+                  ) : (
+                    gt`Run both backends`
+                  )}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant={
+                  pendingWslChange?.kind === "disable" ||
+                  (pendingWslChange?.kind === "wsl-only" && pendingWslChange.nextValue)
+                    ? "destructive"
+                    : "default"
+                }
+                onClick={handleConfirmWslChange}
+                disabled={isUpdatingWslBackend || !canManageLocalBackend}
+              >
+                {isUpdatingWslBackend ? (
+                  <>
+                    <Spinner size="sm" />
+                    <T>Applying…</T>
+                  </>
+                ) : pendingWslChange?.kind === "disable" ? (
+                  pendingWslChange.wasWslOnly ? (
+                    gt`Switch to Windows`
+                  ) : (
+                    gt`Disable WSL`
+                  )
+                ) : pendingWslChange?.kind === "distro" ? (
+                  gt`Switch distro`
+                ) : pendingWslChange?.nextValue ? (
+                  gt`Restart and enable`
+                ) : (
+                  gt`Restart and disable`
+                )}
+              </Button>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
     </SettingsPageContainer>
+  );
+}
+
+function AccessGuestLinksRowWithSignIn(props: {
+  readonly guestSharingEnabled: boolean;
+  readonly connectDenial: string | undefined;
+  readonly canWrite: boolean;
+  readonly onToggle: (enabled: boolean) => void;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const { isSignedIn } = useAuth();
+  const { openAuthPrompt } = useT3ConnectAuthPrompt();
+  if (isSignedIn !== false) return <AccessGuestLinksRow {...props} />;
+  return (
+    <SettingsRow
+      {...searchableSetting("guest-links")}
+      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.`}
+      control={
+        <Button size="sm" variant="outline" onClick={openAuthPrompt}>
+          <T>Sign in</T>
+        </Button>
+      }
+    />
+  );
+}
+
+function AccessGuestLinksRow({
+  guestSharingEnabled,
+  connectDenial,
+  canWrite,
+  onToggle,
+}: {
+  readonly guestSharingEnabled: boolean;
+  readonly connectDenial: string | undefined;
+  readonly canWrite: boolean;
+  readonly onToggle: (enabled: boolean) => void;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...searchableSetting("guest-links")}
+      managed={guestSharingEnabled ? undefined : connectDenial}
+      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect linked above. Turning it off stops every guest link.`}
+      control={
+        <Switch
+          disabled={!canWrite}
+          checked={guestSharingEnabled}
+          onCheckedChange={(checked) => onToggle(Boolean(checked))}
+          aria-label={gt`Guest links`}
+        />
+      }
+    />
+  );
+}
+
+function RemotePrivacyAccessSection({
+  environmentId,
+  guestSharingEnabled,
+  connectDenial,
+  canWrite,
+  onToggleGuestSharing,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly guestSharingEnabled: boolean;
+  readonly connectDenial: string | undefined;
+  readonly canWrite: boolean;
+  readonly onToggleGuestSharing: (enabled: boolean) => void;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const statusQuery = useEnvironmentQuery(
+    serverEnvironment.privacyStatus({ environmentId, input: {} }),
+  );
+  const setRelayE2ee = useAtomCommand(serverEnvironment.privacySetRelayE2ee);
+  const rotateKey = useAtomCommand(serverEnvironment.privacyRotateKey);
+  const status = statusQuery.data;
+
+  return (
+    <SettingsSection id="remote-privacy" title={gt`Guest sharing & encryption`}>
+      {hasCloudPublicConfig() ? (
+        <AccessGuestLinksRowWithSignIn
+          guestSharingEnabled={guestSharingEnabled}
+          connectDenial={connectDenial}
+          canWrite={canWrite && canWriteSettings}
+          onToggle={onToggleGuestSharing}
+        />
+      ) : (
+        <AccessGuestLinksRow
+          guestSharingEnabled={guestSharingEnabled}
+          connectDenial={connectDenial}
+          canWrite={canWrite && canWriteSettings}
+          onToggle={onToggleGuestSharing}
+        />
+      )}
+      <SettingsRow
+        {...searchableSetting("relay-e2ee")}
+        description={
+          status?.keyFingerprint
+            ? gt`Seal relay titles and alerts with XChaCha20-Poly1305 before leaving this host. Key fingerprint: ${status.keyFingerprint}`
+            : gt`Seal relay titles and alerts with XChaCha20-Poly1305 (HKDF-SHA256) before leaving this host.`
+        }
+        control={
+          <div className="flex items-center gap-2">
+            {status?.keyPresent ? (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={!canWriteSettings}
+                onClick={() => void rotateKey({ environmentId, input: {} })}
+              >
+                <T>Rotate key</T>
+              </Button>
+            ) : null}
+            <Switch
+              disabled={!canWriteSettings || status === undefined}
+              checked={status?.relayE2eeEnabled === true}
+              onCheckedChange={(checked) => {
+                void setRelayE2ee({
+                  environmentId,
+                  input: { enabled: Boolean(checked) },
+                });
+              }}
+              aria-label={gt`Zero-knowledge Relay E2EE`}
+            />
+          </div>
+        }
+      />
+    </SettingsSection>
   );
 }
