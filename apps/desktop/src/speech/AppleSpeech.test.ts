@@ -1,53 +1,38 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Sink from "effect/Sink";
-import * as Stream from "effect/Stream";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as AppleSpeech from "./AppleSpeech.ts";
-
-const encoder = new TextEncoder();
-const text = (value: string) => (value ? Stream.make(encoder.encode(value)) : Stream.empty);
 
 type HelperOutput = {
   stdout?: string;
   stderr?: string;
   exitCode: number;
-  exit?: Deferred.Deferred<void>;
 };
 
-function makeProcess(result: HelperOutput) {
-  const exitCode = (result.exit ? Deferred.await(result.exit) : Effect.void).pipe(
-    Effect.as(ChildProcessSpawner.ExitCode(result.exitCode)),
-  );
-  return ChildProcessSpawner.makeHandle({
-    pid: ChildProcessSpawner.ProcessId(1),
-    stdout: text(result.stdout ?? ""),
-    stderr: text(result.stderr ?? ""),
-    all: Stream.empty,
-    exitCode,
-    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
-    isRunning: Effect.succeed(false),
-    kill: () => Effect.void,
-    stdin: Sink.drain,
-    getInputFd: () => Sink.drain,
-    getOutputFd: () => Stream.empty,
-    unref: Effect.succeed(Effect.void),
-  });
-}
-
-function setup(result: HelperOutput, kernelRelease = "25.0.0") {
+function setup(result: HelperOutput, kernelRelease = "25.0.0", libraryExists = true) {
   const commands: Array<ReadonlyArray<string>> = [];
+  const checkedPaths: string[] = [];
   const written: Uint8Array[] = [];
   const layer = AppleSpeech.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(HostProcess.KernelRelease, kernelRelease),
+        Layer.succeed(
+          AppleSpeech.AppleSpeechRunnerFactory,
+          (_path) => (args) =>
+            Effect.sync(() => {
+              commands.push(args);
+              return {
+                code: result.exitCode,
+                stdout: result.stdout ?? "",
+                stderr: result.stderr ?? "",
+              };
+            }),
+        ),
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
           platform: "darwin",
           isPackaged: true,
@@ -55,25 +40,18 @@ function setup(result: HelperOutput, kernelRelease = "25.0.0") {
           path: { join: (...parts: string[]) => parts.join("/") },
         } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
         FileSystem.layerNoop({
-          exists: () => Effect.succeed(true),
+          exists: (path) =>
+            Effect.sync(() => {
+              checkedPaths.push(String(path));
+              return libraryExists;
+            }),
           makeTempFileScoped: () => Effect.succeed("/tmp/recording.wav"),
           writeFile: (_path, data) => Effect.sync(() => void written.push(data)),
         }),
-        Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make((command) => {
-            const { command: executable, args } = command as unknown as {
-              command: string;
-              args: ReadonlyArray<string>;
-            };
-            commands.push([executable, ...args]);
-            return Effect.succeed(makeProcess(result));
-          }),
-        ),
       ),
     ),
   );
-  return { commands, written, layer };
+  return { commands, checkedPaths, written, layer };
 }
 
 describe("AppleSpeech", () => {
@@ -86,14 +64,13 @@ describe("AppleSpeech", () => {
       { stderr: "Locale not supported: xx\n", exitCode: 2 },
       { ok: false, code: "unsupported-locale" },
     ],
-  ] as const)("maps helper output %j to %j", ([output, expected]) => {
-    const { layer, commands } = setup(output);
+  ] as const)("maps library output %j to %j", ([output, expected]) => {
+    const { layer, commands, checkedPaths } = setup(output);
     return Effect.gen(function* () {
       const speech = yield* AppleSpeech.AppleSpeech;
       assert.deepEqual(yield* speech.prepare("en-US"), expected);
-      assert.deepEqual(commands, [
-        ["/app/Resources/apple-speech/t3-apple-speech", "prepare", "en-US"],
-      ]);
+      assert.deepEqual(commands, [["prepare", "en-US"]]);
+      assert.deepInclude(checkedPaths, "/app/Resources/apple-speech/libkorus-apple-speech.dylib");
     }).pipe(Effect.provide(layer));
   });
 
@@ -101,7 +78,7 @@ describe("AppleSpeech", () => {
     ["25.0.0", 0, ["en-US", "fr-FR"], 1],
     ["24.6.0", 0, [], 0],
   ] as const)(
-    "on Darwin %s resolves locales on helper exit %i to %j with %i probe(s) across two calls",
+    "on Darwin %s resolves locales on library exit %i to %j with %i probe(s) across two calls",
     ([release, exitCode, expected, probes]) => {
       const { layer, commands } = setup({ stdout: '{"value":"en-US,fr-FR"}', exitCode }, release);
       return Effect.gen(function* () {
@@ -112,6 +89,33 @@ describe("AppleSpeech", () => {
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("never falls back to a standalone process when the library is missing", () => {
+    const { layer, commands } = setup(
+      { stdout: '{"value":"en-US"}', exitCode: 0 },
+      "25.0.0",
+      false,
+    );
+    return Effect.gen(function* () {
+      const speech = yield* AppleSpeech.AppleSpeech;
+      assert.deepEqual(yield* speech.supportedLocales, []);
+      assert.deepEqual(yield* speech.prepare("en-US"), { ok: false, code: "unavailable" });
+      assert.deepEqual(commands, []);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("caches empty locales on unavailability without re-probing on every call", () => {
+    const { layer, commands } = setup({
+      stderr: "Speech transcription is not available.\n",
+      exitCode: 3,
+    });
+    return Effect.gen(function* () {
+      const speech = yield* AppleSpeech.AppleSpeech;
+      assert.deepEqual(yield* speech.supportedLocales, []);
+      assert.deepEqual(yield* speech.supportedLocales, []);
+      assert.deepEqual(commands, [["available"]]);
+    }).pipe(Effect.provide(layer));
+  });
 
   it.effect("transcribes Float32 PCM through a 16-bit WAV file", () => {
     const { layer, commands, written } = setup({ stdout: '{"value":"hello"}', exitCode: 0 });
@@ -127,14 +131,7 @@ describe("AppleSpeech", () => {
         Buffer.from(pcm.buffer).subarray(1),
       );
       assert.deepEqual(result, { ok: true, value: "hello" });
-      assert.deepEqual(commands, [
-        [
-          "/app/Resources/apple-speech/t3-apple-speech",
-          "transcribe",
-          "en-US",
-          "/tmp/recording.wav",
-        ],
-      ]);
+      assert.deepEqual(commands, [["transcribe", "en-US", "/tmp/recording.wav"]]);
       const wav = new DataView(written[0]!.buffer);
       assert.equal(new TextDecoder().decode(written[0]!.subarray(0, 4)), "RIFF");
       assert.equal(wav.getUint16(20, true), 1);

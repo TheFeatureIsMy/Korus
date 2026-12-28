@@ -32,10 +32,11 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as Ndjson from "effect/encoding/Ndjson";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as NodeModule from "node:module";
 
 import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
+import * as ResourceMonitorLibrary from "./ResourceMonitorLibrary.ts";
 import * as ServerConfig from "../config.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
 
@@ -219,9 +220,25 @@ export class NativeTelemetryClient extends Context.Service<
   }
 >()("t3/resourceTelemetry/NativeTelemetryClient") {}
 
+class MonitorSessionError extends Schema.TaggedError<MonitorSessionError>()("MonitorSessionError", {
+  cause: Schema.Defect(),
+}) {
+  override get message(): string {
+    return "Resource monitor session I/O failed.";
+  }
+}
+
+interface MonitorSession {
+  readonly write: (line: string) => Effect.Effect<void, MonitorSessionError>;
+  readonly lines: Stream.Stream<string, MonitorSessionError>;
+  readonly closed: Effect.Effect<number, MonitorSessionError>;
+}
+
+const toSessionError = (cause: unknown): MonitorSessionError => new MonitorSessionError({ cause });
+
 interface ClientState {
   readonly status: ResourceTelemetrySourceStatus;
-  readonly handle: Option.Option<ChildProcessSpawner.ChildProcessHandle>;
+  readonly session: Option.Option<MonitorSession>;
   readonly hello: Option.Option<ResourceMonitorHelloEvent>;
   readonly lastSampleAt: Option.Option<DateTime.Utc>;
   readonly lastError: Option.Option<string>;
@@ -244,7 +261,7 @@ interface PendingHistoryRequest {
 
 const initialState: ClientState = {
   status: "starting",
-  handle: Option.none(),
+  session: Option.none(),
   hello: Option.none(),
   lastSampleAt: Option.none(),
   lastError: Option.none(),
@@ -326,6 +343,37 @@ const decodeMonitorEvent: (
 ) => Effect.Effect<ResourceMonitorEvent, Schema.SchemaError> = Schema.decodeUnknownEffect(
   ResourceMonitorEventSchema,
 );
+const decodeMonitorLineJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+const decodeMonitorLine = (
+  line: string,
+): Effect.Effect<
+  ResourceMonitorEvent,
+  NativeTelemetryProtocolMismatch | NativeTelemetryDecodeFailed
+> =>
+  decodeMonitorLineJson(line).pipe(
+    Effect.mapError((cause) => new NativeTelemetryDecodeFailed({ cause })),
+    Effect.flatMap(
+      (
+        value,
+      ): Effect.Effect<
+        ResourceMonitorEvent,
+        NativeTelemetryProtocolMismatch | NativeTelemetryDecodeFailed
+      > => {
+        const version = eventVersion(value);
+        if (version !== undefined && version !== RESOURCE_MONITOR_PROTOCOL_VERSION) {
+          return Effect.fail(
+            new NativeTelemetryProtocolMismatch({
+              expectedVersion: RESOURCE_MONITOR_PROTOCOL_VERSION,
+              receivedVersion: version,
+            }),
+          );
+        }
+        return decodeMonitorEvent(value).pipe(
+          Effect.mapError((cause) => new NativeTelemetryDecodeFailed({ cause })),
+        );
+      },
+    ),
+  );
 const encodeMonitorCommand = Schema.encodeEffect(
   Schema.fromJsonString(ResourceMonitorCommandSchema),
 );
@@ -387,6 +435,131 @@ function requestProcessTable<A, E>(
     }),
   );
 }
+
+const LIBRARY_KEY = "korus-resource-monitor";
+const LIBRARY_POLL_TIMEOUT_MS = 250;
+const LIBRARY_LINE_BUFFER_BYTES = 8 * 1024 * 1024;
+
+interface ResourceMonitorLibraryApi {
+  readonly start: () => number;
+  readonly send: (bytes: Buffer, length: number) => number;
+  readonly next: (timeoutMs: number, out: Buffer, length: number) => Promise<number>;
+  readonly stop: () => Promise<number>;
+}
+
+const requireForFfi = NodeModule.createRequire(import.meta.url);
+const libraryApis = new Map<string, ResourceMonitorLibraryApi>();
+
+const loadResourceMonitorLibrary = (libraryPath: string): ResourceMonitorLibraryApi => {
+  const cached = libraryApis.get(libraryPath);
+  if (cached) return cached;
+  const { DataType, load, open } = requireForFfi("ffi-rs") as typeof import("ffi-rs");
+  open({ library: LIBRARY_KEY, path: libraryPath });
+  const api: ResourceMonitorLibraryApi = {
+    start: () =>
+      Number(
+        load({
+          library: LIBRARY_KEY,
+          funcName: "korus_rm_start",
+          retType: DataType.I32,
+          paramsType: [],
+          paramsValue: [],
+        }),
+      ),
+    send: (bytes, length) =>
+      Number(
+        load({
+          library: LIBRARY_KEY,
+          funcName: "korus_rm_send",
+          retType: DataType.I32,
+          paramsType: [DataType.U8Array, DataType.U64],
+          paramsValue: [bytes, length],
+        }),
+      ),
+    next: (timeoutMs, out, length) =>
+      load({
+        library: LIBRARY_KEY,
+        funcName: "korus_rm_next",
+        retType: DataType.I32,
+        paramsType: [DataType.U64, DataType.U8Array, DataType.U64],
+        paramsValue: [timeoutMs, out, length],
+        runInNewThread: true,
+      }),
+    stop: () =>
+      load({
+        library: LIBRARY_KEY,
+        funcName: "korus_rm_stop",
+        retType: DataType.I32,
+        paramsType: [],
+        paramsValue: [],
+        runInNewThread: true,
+      }),
+  };
+  libraryApis.set(libraryPath, api);
+  return api;
+};
+
+const makeLibrarySession = Effect.fn("NativeTelemetryClient.makeLibrarySession")(function* (
+  libraryPath: string,
+): Effect.fn.Return<MonitorSession, NativeTelemetrySpawnFailed, Scope.Scope> {
+  const api = yield* Effect.try({
+    try: () => loadResourceMonitorLibrary(libraryPath),
+    catch: (cause) => new NativeTelemetrySpawnFailed({ path: libraryPath, cause }),
+  });
+  yield* Effect.try({
+    try: () => {
+      if (api.start() < 0) {
+        throw new Error("korus_rm_start failed");
+      }
+    },
+    catch: (cause) => new NativeTelemetrySpawnFailed({ path: libraryPath, cause }),
+  });
+
+  const queue = yield* Queue.unbounded<string, Cause.Done>();
+  const out = Buffer.alloc(LIBRARY_LINE_BUFFER_BYTES);
+  const pullFiber = yield* Effect.gen(function* () {
+    while (true) {
+      const count = yield* Effect.tryPromise({
+        try: () => api.next(LIBRARY_POLL_TIMEOUT_MS, out, out.byteLength),
+        catch: toSessionError,
+      }).pipe(Effect.orElseSucceed(() => -1));
+      if (count === 0) continue;
+      if (count === -2) {
+        yield* Effect.logWarning("Resource monitor library line exceeded buffer capacity.");
+        continue;
+      }
+      if (count < 0) break;
+      yield* Queue.offer(queue, out.subarray(0, count).toString("utf8"));
+    }
+  }).pipe(
+    Effect.ensuring(Effect.ignore(Queue.end(queue))),
+    Effect.forkScoped({ startImmediately: true }),
+  );
+
+  const session: MonitorSession = {
+    write: (line) =>
+      Effect.suspend(() => {
+        const bytes = Buffer.from(line, "utf8");
+        return api.send(bytes, bytes.byteLength) === 0
+          ? Effect.void
+          : Effect.fail(new MonitorSessionError({ cause: "korus_rm_send failed" }));
+      }),
+    lines: Stream.fromQueue(queue),
+    closed: Effect.never,
+  };
+
+  return yield* Effect.acquireRelease(Effect.succeed(session), () =>
+    Effect.gen(function* () {
+      yield* Effect.ignore(Fiber.interrupt(pullFiber));
+      yield* Effect.ignore(Queue.end(queue));
+      yield* Effect.ignore(Queue.shutdown(queue));
+      yield* Effect.tryPromise({
+        try: () => api.stop(),
+        catch: () => undefined,
+      }).pipe(Effect.ignore);
+    }),
+  );
+});
 
 /** @public */
 export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(function* () {
@@ -462,24 +635,13 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   });
 
   const writeCommand = (
-    handle: ChildProcessSpawner.ChildProcessHandle,
+    session: MonitorSession,
     command: ResourceMonitorCommand,
   ): Effect.Effect<void, NativeTelemetryClientError> =>
     commandMutex.withPermits(1)(
       encodeMonitorCommand(command).pipe(
         Effect.map((encoded) => `${encoded}\n`),
-        Effect.mapError(
-          (cause) =>
-            new NativeTelemetryCommandFailed({
-              operation: command.type,
-              cause,
-            }),
-        ),
-        // One complete NDJSON frame per Writable.write. Interrupting a drain wait
-        // leaves the accepted buffer in Node's ordered queue (stdin has endOnDone: false).
-        Effect.flatMap((encoded) =>
-          Stream.run(Stream.encodeText(Stream.make(encoded)), handle.stdin),
-        ),
+        Effect.flatMap((line) => session.write(line)),
         Effect.mapError(
           (cause) =>
             new NativeTelemetryCommandFailed({
@@ -489,6 +651,47 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         ),
       ),
     );
+
+  const makeProcessSession: Effect.Effect<MonitorSession, NativeTelemetryClientError, Scope.Scope> =
+    Effect.gen(function* () {
+      const executablePath = yield* binary.resolve;
+      const command = ChildProcess.make(executablePath, [], {
+        cwd: config.cwd,
+        stdin: {
+          stream: "pipe",
+          endOnDone: false,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+        killSignal: "SIGTERM",
+        forceKillAfter: Duration.seconds(2),
+      });
+      const handle = yield* Effect.acquireRelease(
+        spawner
+          .spawn(command)
+          .pipe(
+            Effect.mapError(
+              (cause) => new NativeTelemetrySpawnFailed({ path: executablePath, cause }),
+            ),
+          ),
+        (child) => child.kill().pipe(Effect.ignore),
+      );
+      yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+      return {
+        write: (line) =>
+          // One complete NDJSON frame per Writable.write. Interrupting a drain wait
+          // leaves the accepted buffer in Node's ordered queue (stdin has endOnDone: false).
+          Stream.run(Stream.encodeText(Stream.make(line)), handle.stdin).pipe(
+            Effect.mapError(toSessionError),
+          ),
+        lines: handle.stdout.pipe(
+          Stream.decodeText(),
+          Stream.splitLines,
+          Stream.mapError(toSessionError),
+        ),
+        closed: handle.exitCode.pipe(Effect.map(Number), Effect.mapError(toSessionError)),
+      } satisfies MonitorSession;
+    });
 
   const processEvent = (
     event: ResourceMonitorEvent,
@@ -616,63 +819,29 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     }
   };
 
+  const libraryPath = Option.getOrUndefined(
+    yield* ResourceMonitorLibrary.resolveResourceMonitorLibrary,
+  );
+
   const runAttempt: Effect.Effect<void, NativeTelemetryClientError> = Effect.scoped(
     Effect.gen(function* () {
-      const executablePath = yield* binary.resolve;
-      const command = ChildProcess.make(executablePath, [], {
-        cwd: config.cwd,
-        stdin: {
-          stream: "pipe",
-          endOnDone: false,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-        killSignal: "SIGTERM",
-        forceKillAfter: Duration.seconds(2),
-      });
-      const handle = yield* Effect.acquireRelease(
-        spawner
-          .spawn(command)
-          .pipe(
-            Effect.mapError(
-              (cause) => new NativeTelemetrySpawnFailed({ path: executablePath, cause }),
-            ),
-          ),
-        (child) => child.kill().pipe(Effect.ignore),
-      );
+      const session =
+        libraryPath !== undefined
+          ? yield* makeLibrarySession(libraryPath)
+          : yield* makeProcessSession;
       yield* Ref.update(state, (current) => ({
         ...current,
         status: "starting" as const,
-        handle: Option.some(handle),
+        session: Option.some(session),
         hello: Option.none(),
       }));
       yield* publishHealth;
       const generation = (yield* Ref.get(state)).restartCount;
 
       const helloDeferred = yield* Deferred.make<ResourceMonitorHelloEvent>();
-      const eventFiber = yield* handle.stdout.pipe(
-        Stream.pipeThroughChannel(Ndjson.decode({ ignoreEmptyLines: true })),
-        Stream.mapEffect(
-          (
-            value,
-          ): Effect.Effect<
-            ResourceMonitorEvent,
-            NativeTelemetryProtocolMismatch | NativeTelemetryDecodeFailed
-          > => {
-            const version = eventVersion(value);
-            if (version !== undefined && version !== RESOURCE_MONITOR_PROTOCOL_VERSION) {
-              return Effect.fail(
-                new NativeTelemetryProtocolMismatch({
-                  expectedVersion: RESOURCE_MONITOR_PROTOCOL_VERSION,
-                  receivedVersion: version,
-                }),
-              );
-            }
-            return decodeMonitorEvent(value).pipe(
-              Effect.mapError((cause) => new NativeTelemetryDecodeFailed({ cause })),
-            );
-          },
-        ),
+      const eventFiber = yield* session.lines.pipe(
+        Stream.filter((line) => line.trim().length > 0),
+        Stream.mapEffect(decodeMonitorLine),
         Stream.runForEach((event) => processEvent(event, helloDeferred, generation)),
         Effect.mapError((cause) =>
           isProtocolMismatch(cause) || isDecodeFailed(cause) || isCommandFailed(cause)
@@ -681,7 +850,6 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         ),
         Effect.forkScoped,
       );
-      yield* handle.stderr.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
 
       const hello = yield* Deferred.await(helloDeferred).pipe(
         Effect.timeoutOption(HANDSHAKE_TIMEOUT),
@@ -703,7 +871,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         appliedCollectionControl,
         (control) =>
           Effect.gen(function* () {
-            yield* writeCommand(handle, {
+            yield* writeCommand(session, {
               version: RESOURCE_MONITOR_PROTOCOL_VERSION,
               type: "configure",
               rootPid: process.pid,
@@ -711,7 +879,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
               externalProcesses: [...(yield* Ref.get(externalProcesses))],
             });
             if (control.liveSubscriberCount > 0) {
-              yield* writeCommand(handle, {
+              yield* writeCommand(session, {
                 version: RESOURCE_MONITOR_PROTOCOL_VERSION,
                 type: "setStreaming",
                 enabled: true,
@@ -725,13 +893,13 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         })).pipe(Effect.andThen(publishHealth)),
       );
 
-      yield* writeCommand(handle, {
+      yield* writeCommand(session, {
         version: RESOURCE_MONITOR_PROTOCOL_VERSION,
         type: "setExternalProcesses",
         processes: [...(yield* Ref.get(externalProcesses))],
       });
 
-      const exitEffect = handle.exitCode.pipe(
+      const exitEffect = session.closed.pipe(
         Effect.mapError(
           (cause) =>
             new NativeTelemetryCommandFailed({
@@ -752,7 +920,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     Effect.ensuring(
       Ref.update(state, (current) => ({
         ...current,
-        handle: Option.none(),
+        session: Option.none(),
       })),
     ),
   );
@@ -832,10 +1000,10 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     next: CollectionControl,
   ) {
     const current = yield* Ref.get(state);
-    if (canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
-      const handle = Option.getOrThrow(current.handle);
+    if (canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.session))) {
+      const session = Option.getOrThrow(current.session);
       if (previous.sampleIntervalMs !== next.sampleIntervalMs) {
-        yield* writeCommand(handle, {
+        yield* writeCommand(session, {
           version: RESOURCE_MONITOR_PROTOCOL_VERSION,
           type: "setSampleInterval",
           sampleIntervalMs: next.sampleIntervalMs,
@@ -844,7 +1012,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       const wasStreaming = previous.liveSubscriberCount > 0;
       const isStreaming = next.liveSubscriberCount > 0;
       if (wasStreaming !== isStreaming) {
-        yield* writeCommand(handle, {
+        yield* writeCommand(session, {
           version: RESOURCE_MONITOR_PROTOCOL_VERSION,
           type: "setStreaming",
           enabled: isStreaming,
@@ -898,8 +1066,8 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     Effect.fnUntraced(function* (processes) {
       yield* Ref.set(externalProcesses, [...processes]);
       const current = yield* Ref.get(state);
-      if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) return;
-      yield* writeCommand(Option.getOrThrow(current.handle), {
+      if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.session))) return;
+      yield* writeCommand(Option.getOrThrow(current.session), {
         version: RESOURCE_MONITOR_PROTOCOL_VERSION,
         type: "setExternalProcesses",
         processes: [...processes],
@@ -910,7 +1078,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     "NativeTelemetryClient.readHistory",
   )(function* (windowMs) {
     const current = yield* Ref.get(state);
-    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
+    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.session))) {
       return yield* new NativeTelemetryUnavailable({
         reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
       });
@@ -933,7 +1101,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       next.set(requestId, { deferred, snapshots: [] });
       return next;
     });
-    return yield* writeCommand(Option.getOrThrow(current.handle), {
+    return yield* writeCommand(Option.getOrThrow(current.session), {
       version: RESOURCE_MONITOR_PROTOCOL_VERSION,
       type: "readHistory",
       requestId,
@@ -968,7 +1136,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
 
   const sampleNow: NativeTelemetryClient["Service"]["sampleNow"] = Effect.gen(function* () {
     const current = yield* Ref.get(state);
-    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
+    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.session))) {
       return yield* new NativeTelemetryUnavailable({
         reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
       });
@@ -989,7 +1157,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       next.set(requestId, deferred);
       return next;
     });
-    return yield* writeCommand(Option.getOrThrow(current.handle), {
+    return yield* writeCommand(Option.getOrThrow(current.session), {
       version: RESOURCE_MONITOR_PROTOCOL_VERSION,
       type: "sampleNow",
       requestId,
@@ -1023,7 +1191,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
 
   const processTable = Effect.fnUntraced(function* (identities: boolean) {
     const current = yield* Ref.get(state);
-    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
+    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.session))) {
       return yield* new NativeTelemetryUnavailable({
         reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
       });
@@ -1051,7 +1219,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       next.set(requestId, deferred);
       return next;
     });
-    const write = writeCommand(Option.getOrThrow(current.handle), {
+    const write = writeCommand(Option.getOrThrow(current.session), {
       version: RESOURCE_MONITOR_PROTOCOL_VERSION,
       type: "processTable",
       ...(identities ? { identities } : {}),
@@ -1071,7 +1239,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
   const memoryPressureLevel: NativeTelemetryClient["Service"]["memoryPressureLevel"] = Effect.gen(
     function* () {
       const current = yield* Ref.get(state);
-      if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
+      if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.session))) {
         return yield* new NativeTelemetryUnavailable({
           reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
         });
@@ -1088,7 +1256,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         new Map(pending).set(requestId, deferred),
       );
       // The timeout covers the write too: another command can hold the pipe under backpressure.
-      return yield* writeCommand(Option.getOrThrow(current.handle), {
+      return yield* writeCommand(Option.getOrThrow(current.session), {
         version: RESOURCE_MONITOR_PROTOCOL_VERSION,
         type: "memoryPressure",
         requestId,
@@ -1141,7 +1309,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     memoryPressureLevel,
     retry: Ref.get(state).pipe(
       Effect.flatMap((current) =>
-        !canRequestNativeTelemetryRetry(current.status, Option.isSome(current.handle))
+        !canRequestNativeTelemetryRetry(current.status, Option.isSome(current.session))
           ? Effect.succeed(false)
           : Queue.offer(retryQueue, undefined).pipe(Effect.as(true)),
       ),

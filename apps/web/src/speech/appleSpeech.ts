@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 const emptyLocales: readonly string[] = [];
+const PROBE_RETRY_COOLDOWN_MS = 60_000;
 let locales = emptyLocales;
 let probe: Promise<void> | undefined;
+let lastProbeAt = 0;
 const listeners = new Set<() => void>();
 
 export function readAppleSpeechLocales() {
@@ -25,6 +27,9 @@ export function resolveAppleSpeechLocale(
 
 function probeLocales() {
   if (locales.length === 0 && !probe && window.desktopBridge?.appleSpeech) {
+    const now = Date.now();
+    if (lastProbeAt !== 0 && now - lastProbeAt < PROBE_RETRY_COOLDOWN_MS) return;
+    lastProbeAt = now;
     probe = window.desktopBridge.appleSpeech
       .supportedLocales()
       .then((value) => {

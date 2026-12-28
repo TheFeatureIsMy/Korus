@@ -2383,6 +2383,7 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
     Config.withDefault(false),
   );
   const builtBinaries: string[] = [];
+  const builtLibraries: string[] = [];
 
   for (const rustTarget of rustTargets) {
     if (!reuseResourceMonitor) {
@@ -2426,6 +2427,25 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
       yield* Effect.log(`[desktop-artifact] Reusing cached resource monitor (${rustTarget}).`);
     }
     builtBinaries.push(binaryPath);
+
+    if (input.platform === "mac") {
+      const libraryPath = path.join(
+        input.repoRoot,
+        "native/resource-monitor/target",
+        rustTarget,
+        "release",
+        "libkorus_resource_monitor.dylib",
+      );
+      if (!(yield* fs.exists(libraryPath))) {
+        return yield* new ResourceMonitorBuildOutputMissingError({
+          binaryPath: libraryPath,
+          rustTarget,
+          platform: input.platform,
+          arch: input.arch,
+        });
+      }
+      builtLibraries.push(libraryPath);
+    }
   }
 
   const destinationDirectory = path.join(input.stageResourcesDir, "resource-monitor");
@@ -2447,6 +2467,30 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
 
   if (input.platform !== "win") {
     yield* fs.chmod(destinationPath, 0o755);
+  }
+
+  if (builtLibraries.length > 0) {
+    const destinationLibraryPath = path.join(
+      destinationDirectory,
+      "libkorus_resource_monitor.dylib",
+    );
+    if (builtLibraries.length === 1) {
+      yield* fs.copyFile(builtLibraries[0]!, destinationLibraryPath);
+    } else {
+      yield* runCommand(
+        ChildProcess.make("lipo", [
+          "-create",
+          ...builtLibraries,
+          "-output",
+          destinationLibraryPath,
+        ]),
+        {
+          label: "lipo resource monitor universal library",
+          verbose: input.verbose,
+        },
+      );
+    }
+    yield* fs.chmod(destinationLibraryPath, 0o755);
   }
 });
 
@@ -2497,11 +2541,11 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
         "--arch",
         input.arch,
         "--output",
-        path.join(input.stageResourcesDir, "apple-speech", "t3-apple-speech"),
+        path.join(input.stageResourcesDir, "apple-speech", "libkorus-apple-speech.dylib"),
       ],
       { cwd: input.repoRoot },
     ),
-    { label: "build macOS Apple Speech helper", verbose: input.verbose },
+    { label: "build macOS Apple Speech library", verbose: input.verbose },
   );
 });
 

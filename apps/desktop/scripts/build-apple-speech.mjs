@@ -16,17 +16,18 @@ const { values } = NodeUtil.parseArgs({
 const required = values.output !== undefined;
 
 if (hostPlatform !== "darwin") {
-  if (required) throw new Error("The Apple Speech helper can only be built on macOS.");
+  if (required) throw new Error("The Apple Speech library can only be built on macOS.");
 } else {
   const targets = { arm64: ["arm64"], x64: ["x86_64"], universal: ["arm64", "x86_64"] }[
     values.arch
   ];
   if (targets === undefined) throw new Error(`Unsupported macOS architecture: ${values.arch}`);
   const root = NodeURL.fileURLToPath(new URL("../../../native/apple-speech/", import.meta.url));
-  const sources = ["AppleSpeech.swift", "AppleSpeechEngine.swift"].map((file) =>
+  const sources = ["AppleSpeechEngine.swift", "AppleSpeechLibrary.swift"].map((file) =>
     NodePath.resolve(root, file),
   );
-  const output = values.output ?? NodePath.resolve(root, "build", values.arch, "t3-apple-speech");
+  const output =
+    values.output ?? NodePath.resolve(root, "build", values.arch, "libkorus-apple-speech.dylib");
   let current = false;
   try {
     current =
@@ -50,9 +51,14 @@ if (hostPlatform !== "darwin") {
             "-swift-version",
             "5",
             "-parse-as-library",
+            "-emit-library",
             "-target",
             `${target}-apple-macos26.0`,
             ...sources,
+            "-Xlinker",
+            "-install_name",
+            "-Xlinker",
+            "@rpath/libkorus-apple-speech.dylib",
             "-o",
             slices[index],
           ],
@@ -65,9 +71,9 @@ if (hostPlatform !== "darwin") {
       NodeFS.renameSync(temporary, output);
     } catch (cause) {
       if (required)
-        throw new Error("Building the Apple Speech helper requires Xcode 26 or later.", { cause });
+        throw new Error("Building the Apple Speech library requires Xcode 26 or later.", { cause });
       console.warn(
-        "Skipping the Apple Speech helper (needs Xcode 26 or later); on-device Mac dictation is unavailable in this build.",
+        "Skipping the Apple Speech library (needs Xcode 26 or later); on-device Mac dictation is unavailable in this build.",
       );
     } finally {
       for (const file of [temporary, ...slices]) NodeFS.rmSync(file, { force: true });
