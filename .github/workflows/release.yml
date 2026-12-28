@@ -103,6 +103,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --config.engine-strict=false
 
+      - name: Select Xcode 26
+        shell: bash
+        run: |
+          for version in 26.3 26.2 26.1.1 26.0.1; do
+            if [ -d "/Applications/Xcode_${version}.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_${version}.app/Contents/Developer"
+              break
+            fi
+          done
+          sudo xcodebuild -license accept
+          xcodebuild -version
+
       - name: Build macOS arm64 DMG & update metadata
         env:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
