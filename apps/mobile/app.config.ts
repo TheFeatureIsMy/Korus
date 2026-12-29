@@ -12,6 +12,9 @@ process.env.EXPO_NO_TYPESCRIPT_SETUP = "1";
 
 const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
+const isIosSideloadBuild =
+  repoEnv.KORUS_IOS_SIDELOAD === "1" || process.env.KORUS_IOS_SIDELOAD === "1";
+const omitPaidIosCapabilities = isIosPersonalTeamBuild || isIosSideloadBuild;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -74,26 +77,23 @@ const RELEASE_ASSETS = {
 const VARIANT_CONFIG = {
   development: {
     appName: "Korus Dev",
-    scheme: "t3code-dev",
-    iosBundleIdentifier: "com.t3tools.t3code.dev",
-    androidPackage: "com.t3tools.t3code.dev",
-    relyingParty: "clerk.t3.codes",
+    scheme: "korus-dev",
+    iosBundleIdentifier: "com.korus.app.dev",
+    androidPackage: "com.korus.app.dev",
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
     appName: "Korus Preview",
-    scheme: "t3code-preview",
-    iosBundleIdentifier: "com.t3tools.t3code.preview",
-    androidPackage: "com.t3tools.t3code.preview",
-    relyingParty: "clerk.t3.codes",
+    scheme: "korus-preview",
+    iosBundleIdentifier: "com.korus.app.preview",
+    androidPackage: "com.korus.app.preview",
     assets: PREVIEW_ASSETS,
   },
   production: {
     appName: "Korus",
-    scheme: "t3code",
-    iosBundleIdentifier: "com.t3tools.t3code",
-    androidPackage: "com.t3tools.t3code",
-    relyingParty: "clerk.t3.codes",
+    scheme: "korus",
+    iosBundleIdentifier: "com.korus.app",
+    androidPackage: "com.korus.app",
     assets: RELEASE_ASSETS,
   },
 } as const;
@@ -111,9 +111,28 @@ function resolveAppVariant(value: string | undefined): AppVariant {
   }
 }
 
+function parseOptionalHost(raw: string | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    return new URL(trimmed).host;
+  } catch {
+    return null;
+  }
+}
+
 const variant = VARIANT_CONFIG[APP_VARIANT];
-// Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
-const HOSTED_APP_HOST = "app.t3.codes";
+const configuredHostedAppHost = parseOptionalHost(repoEnv.T3CODE_HOSTED_APP_URL);
+const configuredAuthRelyingParty = repoEnv.T3CODE_CLERK_RELYING_PARTY?.trim() || null;
+const hasClerkConfig = Boolean(repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim());
+const iosAssociatedDomains = omitPaidIosCapabilities
+  ? []
+  : [
+      ...(configuredAuthRelyingParty
+        ? [`applinks:${configuredAuthRelyingParty}`, `webcredentials:${configuredAuthRelyingParty}`]
+        : []),
+      ...(configuredHostedAppHost ? [`applinks:${configuredHostedAppHost}`] : []),
+    ];
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
   : variant.iosBundleIdentifier;
@@ -211,8 +230,8 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   "expo-sharing",
   {
     ios: {
-      // Personal Teams cannot sign App Groups or extension targets; keep local builds usable.
-      enabled: !isIosPersonalTeamBuild,
+      // Personal Teams and unsigned sideload IPAs cannot sign App Groups or extension targets.
+      enabled: !omitPaidIosCapabilities,
       extensionBundleIdentifier: `${iosBundleIdentifier}.sharing`,
       appGroupId: `group.${iosBundleIdentifier}`,
       activationRule: {
@@ -236,9 +255,14 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 const customMobileAppName = repoEnv.T3CODE_APP_NAME?.trim();
 const customMobileSlug = repoEnv.T3CODE_APP_SLUG?.trim();
 
+const configuredAppleTeamId = repoEnv.T3CODE_APPLE_TEAM_ID?.trim() || undefined;
+const configuredEasProjectId = repoEnv.T3CODE_EAS_PROJECT_ID?.trim() || undefined;
+const configuredExpoOwner = repoEnv.T3CODE_EXPO_OWNER?.trim() || undefined;
+const configuredMobileUpdatesUrl = repoEnv.T3CODE_MOBILE_UPDATES_URL?.trim() || undefined;
+
 const config: ExpoConfig = {
   name: customMobileAppName ? customMobileAppName : variant.appName,
-  slug: customMobileSlug ? customMobileSlug : "xcode",
+  slug: customMobileSlug ? customMobileSlug : "korus",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.5.0",
@@ -249,27 +273,30 @@ const config: ExpoConfig = {
   orientation: "portrait",
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
-  updates: {
-    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
-    checkAutomatically: "ON_LOAD",
-    fallbackToCacheTimeout: 0,
-  },
+  ...(configuredMobileUpdatesUrl
+    ? {
+        updates: {
+          enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
+          url: configuredMobileUpdatesUrl,
+          checkAutomatically: "ON_LOAD",
+          fallbackToCacheTimeout: 0,
+        },
+      }
+    : { updates: { enabled: false } }),
   ios: {
     icon: variant.assets.iosIcon,
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: "ARK85ZXQ4Z",
-    associatedDomains: [
-      `applinks:${variant.relyingParty}`,
-      `webcredentials:${variant.relyingParty}`,
-      `applinks:${HOSTED_APP_HOST}`,
-    ],
-    entitlements: {
-      "keychain-access-groups": [`$(AppIdentifierPrefix)${variant.iosBundleIdentifier}`],
-    },
+    ...(configuredAppleTeamId && !isIosSideloadBuild ? { appleTeamId: configuredAppleTeamId } : {}),
+    ...(iosAssociatedDomains.length > 0 ? { associatedDomains: iosAssociatedDomains } : {}),
+    ...(!omitPaidIosCapabilities
+      ? {
+          entitlements: {
+            "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
+          },
+        }
+      : {}),
     infoPlist: {
       UISupportedInterfaceOrientations: [
         "UIInterfaceOrientationPortrait",
@@ -319,14 +346,18 @@ const config: ExpoConfig = {
     predictiveBackGestureEnabled: true,
     // expo-sensors declares this for its pedometer, which the app does not use.
     blockedPermissions: ["android.permission.ACTIVITY_RECOGNITION"],
-    intentFilters: [
-      {
-        action: "VIEW",
-        autoVerify: true,
-        data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
-        category: ["BROWSABLE", "DEFAULT"],
-      },
-    ],
+    ...(configuredHostedAppHost
+      ? {
+          intentFilters: [
+            {
+              action: "VIEW",
+              autoVerify: true,
+              data: [{ scheme: "https", host: configuredHostedAppHost, pathPrefix: "/threads/" }],
+              category: ["BROWSABLE", "DEFAULT"],
+            },
+          ],
+        }
+      : {}),
   },
   web: {
     favicon: variant.assets.appIcon,
@@ -378,7 +409,7 @@ const config: ExpoConfig = {
     ],
     "expo-secure-store",
     "expo-sqlite",
-    ...(isIosPersonalTeamBuild
+    ...(omitPaidIosCapabilities
       ? [sharingPlugin]
       : ["./plugins/withShareExtensionDisplayName.cjs", sharingPlugin]),
     [
@@ -389,8 +420,15 @@ const config: ExpoConfig = {
         mode: APP_VARIANT === "development" ? "development" : "production",
       },
     ],
-    // Gate Clerk here: withoutIosPersonalTeamCapabilities runs too early to strip its entitlement.
-    ["@clerk/expo", { theme: "./clerk-theme.json", appleSignIn: !isIosPersonalTeamBuild }],
+    // Gate Clerk here: only include when a Clerk publishable key is explicitly configured.
+    ...(hasClerkConfig
+      ? [
+          [
+            "@clerk/expo",
+            { theme: "./clerk-theme.json", appleSignIn: !omitPaidIosCapabilities },
+          ] as NonNullable<ExpoConfig["plugins"]>[number],
+        ]
+      : []),
     "expo-web-browser",
     [
       "expo-quick-actions",
@@ -466,7 +504,7 @@ const config: ExpoConfig = {
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!isIosPersonalTeamBuild ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    ...(!omitPaidIosCapabilities ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
@@ -476,11 +514,12 @@ const config: ExpoConfig = {
     // MainActivity mods run in reverse order; extend the tablet-orientation override.
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
-    ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
+    ...(omitPaidIosCapabilities ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
   ],
   extra: {
     appVariant: APP_VARIANT,
     iosPersonalTeamBuild: isIosPersonalTeamBuild,
+    iosSideloadBuild: isIosSideloadBuild,
     relay: {
       url: repoEnv.T3CODE_RELAY_URL ?? null,
     },
@@ -494,16 +533,16 @@ const config: ExpoConfig = {
     EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_ANDROID_CLIENT_ID,
     EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME: repoEnv.EXPO_PUBLIC_CLERK_GOOGLE_IOS_URL_SCHEME,
     observability: {
-      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? "https://api.axiom.co/v1/traces",
+      tracesUrl: repoEnv.EXPO_PUBLIC_OTLP_TRACES_URL ?? null,
       tracesDataset: repoEnv.EXPO_PUBLIC_OTLP_TRACES_DATASET ?? null,
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+      ...(configuredEasProjectId ? { projectId: configuredEasProjectId } : {}),
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  owner: "pingdotgg",
+  ...(configuredExpoOwner ? { owner: configuredExpoOwner } : {}),
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,

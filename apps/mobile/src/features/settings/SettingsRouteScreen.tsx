@@ -22,7 +22,10 @@ import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect } from "react";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
+import { korusCloudAccountAtom, loadKorusCloudAccount } from "../cloud/korusCloudStore";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -143,10 +146,25 @@ function ConfiguredSettingsRouteScreen() {
 function LocalSettingsRouteScreen() {
   const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const korusAccount = useAtomValue(korusCloudAccountAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads persisted Korus Cloud account summary from SecureStore
+  useEffect(() => {
+    void loadKorusCloudAccount();
+  }, []);
   return (
     <SettingsList
       showNotifications={false}
-      connections={[environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length)]}
+      connections={[
+        {
+          id: "SettingsKorusCloud",
+          icon: "cloud",
+          label: gt`Korus Cloud`,
+          value: korusAccount?.email ?? gt`Sign in`,
+          valuePosition: "trailing",
+          target: "SettingsKorusCloud",
+        },
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+      ]}
     />
   );
 }

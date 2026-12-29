@@ -114,6 +114,7 @@ import { SettingsMemoryRouteScreen } from "./features/settings/SettingsMemoryRou
 import { SettingsToolsRouteScreen } from "./features/settings/SettingsToolsRouteScreen";
 import { GroupChatRouteScreen } from "./features/groups/GroupChatRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
+import { SettingsKorusCloudRouteScreen } from "./features/settings/SettingsKorusCloudRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
@@ -178,6 +179,7 @@ const { title: _compactBrandTitle, ...compactBrandHeaderOptions } = getCompactBr
 // route options stay plain objects because registerPresentedRoutes reads them at load.
 const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   Settings: msg("Settings"),
+  SettingsKorusCloud: msg("Korus Cloud"),
   SettingsEnvironments: msg("Environments"),
   SettingsEnvironmentDetail: msg("Environment"),
   SettingsEnvironmentNewThreads: msg("Threads"),
@@ -256,6 +258,11 @@ const SETTINGS_SCREENS = {
       ...pageRoute({ itemStyle: "standard", root: true }),
       ...(Platform.OS === "android" ? { animation: "none" as const } : {}),
     },
+  }),
+  SettingsKorusCloud: createNativeStackScreen({
+    screen: SettingsKorusCloudRouteScreen,
+    linking: "settings/korus-cloud",
+    options: settingsPage(),
   }),
   SettingsEnvironments: createNativeStackScreen({
     screen: SettingsEnvironmentsRouteScreen,

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { msg, type Msg } from "gt-i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
@@ -23,7 +23,9 @@ import {
   useSplitRole,
 } from "../../navigation/splitView.ts";
 import type { SettingsRoutes } from "../../routes.ts";
+import { CLOUD_CONNECT_ENABLED } from "../../cloud/config.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
+import { korusCloudAccountAtom, loadKorusCloudAccount } from "../../state/korusCloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom } from "../../state/preferences.ts";
 import { useIOSChromePosture } from "../../ui/chromePosture.ts";
@@ -79,6 +81,8 @@ const serverPage = (page: SettingsRoutes["ServerSettings"]["page"]) =>
 function selectedSettingsRowId(detail: SelectedSplitDetail | null): string | null {
   if (detail === null) return null;
   switch (detail.name) {
+    case "KorusCloud":
+      return "korus-cloud";
     case "Environments":
     case "Environment":
     case "AddEnvironment":
@@ -160,6 +164,7 @@ const OVERFLOW_ROUTE: Readonly<
 function settingsSections(input: {
   readonly overflowTabs: ReadonlyArray<NavigationTab>;
   readonly environmentCount: number;
+  readonly korusCloudLabel: string;
   readonly accountLabel: string;
   readonly accountLoaded: boolean;
   readonly noServerTargets: boolean;
@@ -186,20 +191,36 @@ function settingsSections(input: {
       title: m(msg("Environments & access")),
       rows: [
         {
-          id: "account",
-          icon: "person.crop.circle",
-          title: m(msg("T3 Account")),
-          detail: input.accountLabel,
-          disabled: !input.accountLoaded,
+          id: "korus-cloud",
+          icon: "cloud",
+          title: m(msg("Korus Cloud")),
+          detail: input.korusCloudLabel,
           terms: [
+            msg({ context: "settings search keyword" })`cloud`,
+            msg({ context: "settings search keyword" })`relay`,
             msg({ context: "settings search keyword" })`sign in`,
-            msg({ context: "settings search keyword" })`sign out`,
             msg({ context: "settings search keyword" })`login`,
-            "clerk",
-            msg({ context: "settings search keyword" })`connect`,
           ],
-          open: () => openAccount(),
+          open: openPage("KorusCloud"),
         },
+        ...(CLOUD_CONNECT_ENABLED
+          ? [
+              {
+                id: "account",
+                icon: "person.crop.circle",
+                title: m(msg("Korus Account")),
+                detail: input.accountLabel,
+                disabled: !input.accountLoaded,
+                terms: [
+                  msg({ context: "settings search keyword" })`sign in`,
+                  msg({ context: "settings search keyword" })`sign out`,
+                  msg({ context: "settings search keyword" })`login`,
+                  msg({ context: "settings search keyword" })`connect`,
+                ],
+                open: () => openAccount(),
+              },
+            ]
+          : []),
         {
           id: "environments",
           icon: "desktopcomputer",
@@ -558,8 +579,12 @@ export function SettingsScreen() {
   const selectedSplitDetail = useSelectedSplitDetail("SettingsTab");
   const selectedRowId = inSidebar ? selectedSettingsRowId(selectedSplitDetail) : null;
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
+  const korusCloudAccount = useAtomValue(korusCloudAccountAtom);
   const account = useAtomValue(cloudAccountAtom);
   const accountLoaded = useAtomValue(cloudAccountLoadedAtom);
+  useEffect(() => {
+    loadKorusCloudAccount();
+  }, []);
   const preferences = useAtomValue(preferencesAtom);
   const environmentMenu = useSettingsEnvironmentMenu();
   const m = useMessages();
@@ -572,6 +597,7 @@ export function SettingsScreen() {
     settingsSections({
       overflowTabs,
       environmentCount: catalog.entries.size,
+      korusCloudLabel: korusCloudAccount?.email ?? m(msg("Sign in")),
       accountLabel: !accountLoaded
         ? m(msg("Checking"))
         : account === null
@@ -588,7 +614,9 @@ export function SettingsScreen() {
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar
-        title={showsBrandHeader ? { text: "T3 Code", brand: true } : { text: m(msg("Settings")) }}
+        title={
+          showsBrandHeader ? { text: m(msg("Korus")), brand: true } : { text: m(msg("Settings")) }
+        }
         search={{ placeholder: m(msg("Search settings")), onChange: setQuery }}
         {...(environmentMenu.filters === null ? {} : { filters: environmentMenu.filters })}
       />

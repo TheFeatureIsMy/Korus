@@ -307,6 +307,7 @@ export type ServerSettingsPage = "threads" | "source-control" | "worktrees" | "m
 
 export type SettingsRoutes = {
   Settings: undefined;
+  KorusCloud: undefined;
   Environments: undefined;
   Environment: { readonly environmentId: EnvironmentId };
   /** `pairingUrl` (from a pairing link) fills in the address and code. */

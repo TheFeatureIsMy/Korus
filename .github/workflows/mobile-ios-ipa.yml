@@ -1,0 +1,197 @@
+name: Build Korus Mobile iOS IPA (Unsigned Sideload)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Optional mobile version (e.g. 0.1.17). Defaults to apps/server/package.json version."
+        required: false
+        type: string
+      korus_cloud_url:
+        description: "Optional default Korus Cloud HTTPS URL baked into the IPA (e.g. https://cloud.example.com)."
+        required: false
+        type: string
+      publish_release:
+        description: "Publish the unsigned IPA to GitHub Releases so it can be downloaded directly on iPhone."
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: mobile-ios-ipa
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios-unsigned-ipa:
+    name: Build Unsigned iOS IPA (SideStore / AltStore)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve build version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const raw = (process.env.INPUT_VERSION || "").trim().replace(/^v/, "");
+          const fallback = JSON.parse(fs.readFileSync("apps/server/package.json", "utf8")).version;
+          const version = raw || fallback;
+          if (!/^\d+\.\d+\.\d+$/.test(version)) {
+            throw new Error(`Invalid semver version: ${version}`);
+          }
+          const tag = `mobile-ios-v${version}`;
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ntag=${tag}\n`);
+          console.log(`Resolved mobile iOS version=${version} tag=${tag}`);
+          NODE
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --config.engine-strict=false
+
+      - name: Select Xcode
+        shell: bash
+        run: |
+          for version in 26.3 26.2 26.1.1 26.0.1 16.4 16.3 16.2; do
+            if [ -d "/Applications/Xcode_${version}.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_${version}.app/Contents/Developer"
+              break
+            fi
+          done
+          sudo xcodebuild -license accept
+          xcodebuild -version
+
+      - name: Generate native iOS project (sideload profile)
+        working-directory: apps/mobile
+        env:
+          APP_VARIANT: production
+          KORUS_IOS_SIDELOAD: "1"
+          EXPO_NO_GIT_STATUS: "1"
+          EXPO_NO_TELEMETRY: "1"
+          T3CODE_MOBILE_VERSION: ${{ steps.version.outputs.version }}
+          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          pnpm exec expo prebuild --clean --platform ios --non-interactive
+          if [ ! -d "ios/Pods" ]; then
+            cd ios && pod install --repo-update
+          fi
+
+      - name: Build unsigned Release .app & package .ipa
+        id: package
+        working-directory: apps/mobile
+        env:
+          APP_VARIANT: production
+          KORUS_IOS_SIDELOAD: "1"
+          T3CODE_MOBILE_VERSION: ${{ steps.version.outputs.version }}
+          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
+          NODE_OPTIONS: --max-old-space-size=4096
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          if [ -z "$WORKSPACE" ]; then
+            echo "Could not find .xcworkspace under apps/mobile/ios" >&2
+            ls -la ios
+            exit 1
+          fi
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+
+          DERIVED_DATA="$PWD/build-ios-unsigned"
+          rm -rf "$DERIVED_DATA" "$PWD/dist-ipa"
+          mkdir -p "$PWD/dist-ipa/Payload"
+
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$DERIVED_DATA" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ENABLE_BITCODE=NO \
+            build
+
+          APP_PATH=$(find "$DERIVED_DATA/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "Could not find built .app in Release-iphoneos" >&2
+            ls -la "$DERIVED_DATA/Build/Products/Release-iphoneos" || true
+            exit 1
+          fi
+
+          # Confirm standalone JS bundle was embedded so the app runs offline without Metro.
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "Expected embedded main.jsbundle inside $APP_PATH" >&2
+            ls -la "$APP_PATH"
+            exit 1
+          fi
+
+          APP_BASENAME=$(basename "$APP_PATH")
+          cp -R "$APP_PATH" "$PWD/dist-ipa/Payload/$APP_BASENAME"
+          rm -rf "$PWD/dist-ipa/Payload/$APP_BASENAME/_CodeSignature" \
+                 "$PWD/dist-ipa/Payload/$APP_BASENAME/embedded.mobileprovision"
+
+          IPA_NAME="Korus-v${VERSION}-unsigned-ios.ipa"
+          IPA_PATH="$PWD/dist-ipa/$IPA_NAME"
+          (cd "$PWD/dist-ipa" && zip -qry "$IPA_NAME" Payload)
+          ls -lh "$IPA_PATH"
+
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=apps/mobile/dist-ipa/$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Korus-v${{ steps.version.outputs.version }}-unsigned-ios-ipa
+          path: ${{ steps.package.outputs.ipa_path }}
+          retention-days: 30
+
+      - name: Publish unsigned IPA to GitHub Releases
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+        run: |
+          NOTES=$(cat <<'EOF'
+          ## Korus iOS Unsigned IPA (SideStore / AltStore / Sideloadly)
+
+          Built in CI with `KORUS_IOS_SIDELOAD=1` (standalone Release JS bundle embedded, no widgets/paid entitlements required).
+
+          ### Install on iPhone (no company Mac needed)
+          1. Download `Korus-vVERSION-unsigned-ios.ipa` on your iPhone.
+          2. Open **SideStore** (or AltStore / Sideloadly) and import the `.ipa` to sign it with your personal Apple ID.
+          3. Launch **Korus**, open **Add Environment -> Korus Cloud**, sign in to your Korus Cloud server, and approve your iPhone with one tap.
+          EOF
+          )
+          NOTES="${NOTES//VERSION/$VERSION}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA_PATH" --clobber
+          else
+            gh release create "$TAG" "$IPA_PATH" \
+              --title "Korus Mobile iOS v${VERSION} (Unsigned IPA)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi

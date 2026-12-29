@@ -292,10 +292,29 @@ function PairingForm({
             </Text>
           </View>
 
+          <KorusCloudSection />
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>
     </SettingsScreen>
+  );
+}
+
+function KorusCloudSection() {
+  const gt = useGT();
+  const navigation = useNavigation();
+  return (
+    <View collapsable={false} className="gap-2">
+      <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+        <T>Or connect via Korus Cloud</T>
+      </Text>
+      <ListRow
+        icon="cloud"
+        label={gt`Korus Cloud`}
+        description={gt`Sign in to discover your linked machines and approve this phone with one tap.`}
+        onPress={() => navigation.navigate("SettingsKorusCloud")}
+      />
+    </View>
   );
 }
 

@@ -38,6 +38,11 @@ describe("extractPairingUrlFromQrPayload", () => {
         "t3code://pair?pairingUrl=https%3A%2F%2Fremote.example.com%2Fpair%23token%3Dpairing-token",
       ),
     ).toBe("https://remote.example.com/pair#token=pairing-token");
+    expect(
+      extractPairingUrlFromQrPayload(
+        "korus://pair?pairingUrl=https%3A%2F%2Fcloud.example.com%2Fe%2Fmac-1234%23token%3Dpairing-token",
+      ),
+    ).toBe("https://cloud.example.com/e/mac-1234#token=pairing-token");
   });
 });
 
@@ -49,6 +54,15 @@ describe("parsePairingUrl", () => {
       ),
     ).toEqual({
       host: "https://desktop.tailnet.ts.net",
+      code: "pairing-token",
+    });
+  });
+
+  it("preserves Korus Cloud /e/<slug> paths when parsing pairing links", () => {
+    expect(
+      parsePairingUrl("https://cloud.example.com/e/macbook-1a2b3c4d#token=pairing-token"),
+    ).toEqual({
+      host: "https://cloud.example.com/e/macbook-1a2b3c4d",
       code: "pairing-token",
     });
   });

@@ -11,7 +11,9 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { t3Platform } from "../../platform/native.ts";
 import type { SettingsRoutes } from "../../routes.ts";
+import { CLOUD_CONNECT_ENABLED } from "../../cloud/config.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
+import { korusCloudAccountAtom } from "../../state/korusCloud.ts";
 import { connectPairingUrl, environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
@@ -266,8 +268,33 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
+        <KorusCloudSection key="korus-cloud" />
         <T3ConnectSection key="connect" />
       </ScrollPage>
+    </View>
+  );
+}
+
+function KorusCloudSection() {
+  const theme = useTheme();
+  const m = useMessages();
+  const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
+  const korusAccount = useAtomValue(korusCloudAccountAtom);
+  return (
+    <View layout={{ gap: 8 }}>
+      <Text fontSize={14} fontWeight="medium" color={theme.secondary} layout={{ paddingLeft: 16 }}>
+        {m(msg("Or connect via Korus Cloud"))}
+      </Text>
+      <GroupedSection>
+        <GroupedRow
+          title={korusAccount ? korusAccount.email : m(msg("Korus Cloud"))}
+          subtitle={m(
+            msg("Sign in to discover your linked machines and approve this phone with one tap."),
+          )}
+          chevron
+          onPress={() => navigation.navigate("KorusCloud")}
+        />
+      </GroupedSection>
     </View>
   );
 }
@@ -310,6 +337,7 @@ function T3ConnectSection() {
   const signedIn = useAtomValue(cloudAccountAtom) !== null;
   const loaded = useAtomValue(cloudAccountLoadedAtom);
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
+  if (!CLOUD_CONNECT_ENABLED) return null;
   const cloud = [...presentations.values()].filter((presentation) =>
     hasRelayRoute(presentation.entry),
   );

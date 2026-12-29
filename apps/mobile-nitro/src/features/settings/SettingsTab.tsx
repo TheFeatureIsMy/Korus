@@ -31,6 +31,7 @@ import { EnvironmentScreen } from "./EnvironmentScreen.tsx";
 import { EnvironmentsScreen } from "./EnvironmentsScreen.tsx";
 import { GatewayScreen } from "./GatewayScreen.tsx";
 import { GroupChatScreen } from "./GroupChatScreen.tsx";
+import { KorusCloudScreen } from "./KorusCloudScreen.tsx";
 import { LabsScreen } from "./LabsScreen.tsx";
 import { MemoryScreen } from "./MemoryScreen.tsx";
 import { ToolConfigSyncScreen } from "./ToolConfigSyncScreen.tsx";
@@ -106,6 +107,12 @@ export function SettingsTab() {
         name="Settings"
         component={SettingsScreen}
         options={{ title: m(msg("Settings")) }}
+      />
+      <SettingsStack.Screen
+        name="KorusCloud"
+        component={KorusCloudScreen}
+        getId={() => "KorusCloud"}
+        options={{ title: m(msg("Korus Cloud")) }}
       />
       <SettingsStack.Screen
         name="Environments"
