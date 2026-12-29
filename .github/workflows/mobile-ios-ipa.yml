@@ -11,20 +11,29 @@ on:
         description: "Optional default Korus Cloud HTTPS URL baked into the IPA (e.g. https://cloud.example.com)."
         required: false
         type: string
+      build_mode:
+        description: "auto = reuse cached native shell (~3m) when native deps are unchanged; js-only = force fast JS repack (~3m); full = force full Xcode build with ccache."
+        required: false
+        default: auto
+        type: choice
+        options:
+          - auto
+          - js-only
+          - full
       publish_release:
         description: "Publish the IPA & OTA manifest to GitHub Releases so it can be installed directly on iPhone."
         required: false
         default: true
         type: boolean
       runner:
-        description: "GitHub-hosted macOS runner image (switch if a runner pool is congested)."
+        description: "GitHub-hosted macOS runner image. macos-26-intel has zero queue (great for ~3m auto/js-only); macos-15/macos-26 are Apple Silicon (faster for full native builds when unqueued)."
         required: false
-        default: macos-26
+        default: macos-26-intel
         type: choice
         options:
-          - macos-26
-          - macos-15
           - macos-26-intel
+          - macos-15
+          - macos-26
 
 concurrency:
   group: mobile-ios-ipa
@@ -35,21 +44,24 @@ permissions:
 
 jobs:
   build-ios-ipa:
-    name: Build iOS IPA (Unsigned + Optional Auto-Sign OTA)
-    runs-on: ${{ inputs.runner || 'macos-26' }}
+    name: Build iOS IPA (Fast JS Repack / ccache Native + Auto-Sign OTA)
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 180
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Resolve build version
-        id: version
+      - name: Resolve build version & native iOS fingerprint
+        id: meta
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           node - <<'NODE'
+          const crypto = require("node:crypto");
           const fs = require("node:fs");
+          const path = require("node:path");
+
           const raw = (process.env.INPUT_VERSION || "").trim().replace(/^v/, "");
           const fallback = JSON.parse(fs.readFileSync("apps/server/package.json", "utf8")).version;
           const version = raw || fallback;
@@ -57,9 +69,197 @@ jobs:
             throw new Error(`Invalid semver version: ${version}`);
           }
           const tag = `mobile-ios-v${version}`;
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ntag=${tag}\n`);
-          console.log(`Resolved mobile iOS version=${version} tag=${tag}`);
+
+          const hash = crypto.createHash("sha256");
+          hash.update("korus-ios-native-shell-v1\n");
+
+          const singleFiles = [
+            "apps/mobile/package.json",
+            "pnpm-lock.yaml",
+            "apps/mobile/app.config.ts",
+            "scripts/lib/brand-assets.ts",
+          ];
+          const dirs = [
+            "apps/mobile/plugins",
+            "apps/mobile/modules",
+            "apps/mobile/deps",
+            "apps/mobile/assets",
+            "assets/prod",
+          ];
+
+          const allFiles = [];
+          for (const rel of singleFiles) {
+            if (fs.existsSync(rel)) allFiles.push(rel);
+          }
+
+          const walk = (dir) => {
+            if (!fs.existsSync(dir)) return;
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              if (entry.name === ".DS_Store" || entry.name === "node_modules" || entry.name === "build") {
+                continue;
+              }
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                walk(full);
+              } else if (entry.isFile()) {
+                allFiles.push(full.split(path.sep).join("/"));
+              }
+            }
+          };
+          for (const d of dirs) walk(d);
+
+          allFiles.sort();
+          for (const rel of allFiles) {
+            hash.update(`FILE:${rel}\n`);
+            hash.update(fs.readFileSync(rel));
+            hash.update("\n");
+          }
+
+          const nativeHash = hash.digest("hex").slice(0, 20);
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `version=${version}\ntag=${tag}\nnative_hash=${nativeHash}\n`,
+          );
+          console.log(`Resolved version=${version} tag=${tag} native_hash=${nativeHash} (${allFiles.length} native inputs)`);
           NODE
+
+      - name: Restore cached iOS native shell
+        id: shell_cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.korus-ios-shell-cache
+          key: ios-native-shell-v1-${{ steps.meta.outputs.native_hash }}
+
+      - name: Decide build mode (fast JS repack vs full native build)
+        id: plan
+        shell: bash
+        env:
+          BUILD_MODE: ${{ inputs.build_mode || 'auto' }}
+          NATIVE_HASH: ${{ steps.meta.outputs.native_hash }}
+          SHELL_CACHE_HIT: ${{ steps.shell_cache.outputs.cache-hit }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          SHELL_CACHE_DIR="$HOME/.korus-ios-shell-cache"
+          SHELL_CACHE_IPA="$SHELL_CACHE_DIR/shell.ipa"
+          FALLBACK_IPA="$RUNNER_TEMP/fallback-shell.ipa"
+
+          if [ "$BUILD_MODE" = "full" ]; then
+            echo "Build mode forced to full native compilation."
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "shell_source=full-build" >> "$GITHUB_OUTPUT"
+            echo "shell_ipa=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$SHELL_CACHE_HIT" = "true" ] && [ -f "$SHELL_CACHE_IPA" ]; then
+            echo "Native shell cache hit for fingerprint $NATIVE_HASH -> using ~3m JS-only repack!"
+            echo "mode=js-only" >> "$GITHUB_OUTPUT"
+            echo "shell_source=actions-cache" >> "$GITHUB_OUTPUT"
+            echo "shell_ipa=$SHELL_CACHE_IPA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Checking GitHub Releases for a reusable unsigned iOS native shell..."
+          MATCH_JSON=$(node - <<'NODE'
+          const { execFileSync } = require("node:child_process");
+          const repo = process.env.REPO;
+          const nativeHash = process.env.NATIVE_HASH;
+          const buildMode = process.env.BUILD_MODE;
+
+          let releases = [];
+          try {
+            const raw = execFileSync("gh", ["api", `repos/${repo}/releases?per_page=15`], {
+              encoding: "utf8",
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+            releases = JSON.parse(raw);
+          } catch {
+            releases = [];
+          }
+
+          const mobileReleases = releases.filter(
+            (r) => typeof r.tag_name === "string" && r.tag_name.startsWith("mobile-ios-v"),
+          );
+
+          let exactMatch = null;
+          let latestFallback = null;
+
+          for (const rel of mobileReleases) {
+            const assets = Array.isArray(rel.assets) ? rel.assets : [];
+            const unsignedIpa = assets.find((a) => /-unsigned-ios\.ipa$/.test(a.name));
+            if (!unsignedIpa) continue;
+            if (!latestFallback) {
+              latestFallback = { tag: rel.tag_name, ipaName: unsignedIpa.name };
+            }
+            const fpAsset = assets.find((a) => a.name === "native-fingerprint.txt");
+            if (!fpAsset) continue;
+            try {
+              const fp = execFileSync(
+                "curl",
+                [
+                  "-fsSL",
+                  "-H",
+                  `Authorization: Bearer ${process.env.GH_TOKEN}`,
+                  "-H",
+                  "Accept: application/octet-stream",
+                  fpAsset.url,
+                ],
+                { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+              ).trim();
+              if (fp === nativeHash) {
+                exactMatch = { tag: rel.tag_name, ipaName: unsignedIpa.name };
+                break;
+              }
+            } catch {
+              // ignore unreadable fingerprint asset
+            }
+          }
+
+          if (exactMatch) {
+            console.log(JSON.stringify({ kind: "exact", ...exactMatch }));
+          } else if (buildMode === "js-only" && latestFallback) {
+            console.log(JSON.stringify({ kind: "fallback", ...latestFallback }));
+          } else {
+            console.log(JSON.stringify({ kind: "none" }));
+          }
+          NODE
+          )
+
+          KIND=$(echo "$MATCH_JSON" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).kind)')
+          if [ "$KIND" = "exact" ]; then
+            REL_TAG=$(echo "$MATCH_JSON" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).tag)')
+            REL_IPA=$(echo "$MATCH_JSON" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).ipaName)')
+            echo "Found exact matching native shell in release $REL_TAG ($REL_IPA) -> using ~3m JS-only repack!"
+            mkdir -p "$SHELL_CACHE_DIR"
+            gh release download "$REL_TAG" --repo "$REPO" -p "$REL_IPA" -O "$SHELL_CACHE_IPA" --clobber
+            echo "mode=js-only" >> "$GITHUB_OUTPUT"
+            echo "shell_source=release:$REL_TAG" >> "$GITHUB_OUTPUT"
+            echo "shell_ipa=$SHELL_CACHE_IPA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$KIND" = "fallback" ]; then
+            REL_TAG=$(echo "$MATCH_JSON" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).tag)')
+            REL_IPA=$(echo "$MATCH_JSON" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).ipaName)')
+            echo "js-only mode: reusing latest unsigned shell from release $REL_TAG ($REL_IPA) without polluting fingerprint cache."
+            gh release download "$REL_TAG" --repo "$REPO" -p "$REL_IPA" -O "$FALLBACK_IPA" --clobber
+            echo "mode=js-only" >> "$GITHUB_OUTPUT"
+            echo "shell_source=release-fallback:$REL_TAG" >> "$GITHUB_OUTPUT"
+            echo "shell_ipa=$FALLBACK_IPA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$BUILD_MODE" = "js-only" ]; then
+            echo "ERROR: build_mode=js-only requested, but no existing mobile-ios-v* Release contains an *-unsigned-ios.ipa yet. Run with build_mode=full once first." >&2
+            exit 1
+          fi
+
+          echo "No cached native shell found for fingerprint $NATIVE_HASH -> running full ccache-accelerated native build."
+          echo "mode=full" >> "$GITHUB_OUTPUT"
+          echo "shell_source=full-build" >> "$GITHUB_OUTPUT"
+          echo "shell_ipa=" >> "$GITHUB_OUTPUT"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -74,6 +274,7 @@ jobs:
         run: pnpm install --frozen-lockfile --config.engine-strict=false
 
       - name: Select newest Xcode
+        if: ${{ steps.plan.outputs.mode == 'full' }}
         shell: bash
         run: |
           ls -d /Applications/Xcode*.app || true
@@ -85,7 +286,30 @@ jobs:
           xcodebuild -version
           swift --version
 
+      - name: Install ccache for native compilation acceleration
+        if: ${{ steps.plan.outputs.mode == 'full' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          fi
+          CCACHE_BIN=$(command -v ccache)
+          echo "$(dirname "$CCACHE_BIN")" >> "$GITHUB_PATH"
+          ccache --version
+
+      - name: Cache ccache
+        if: ${{ steps.plan.outputs.mode == 'full' }}
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.native_hash }}-${{ github.run_id }}
+          restore-keys: |
+            ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.native_hash }}-
+            ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Cache CocoaPods
+        if: ${{ steps.plan.outputs.mode == 'full' }}
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/CocoaPods
@@ -93,34 +317,65 @@ jobs:
           restore-keys: |
             cocoapods-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Generate native iOS project (sideload profile)
+      - name: Generate native iOS project (sideload profile + ccache)
+        if: ${{ steps.plan.outputs.mode == 'full' }}
         working-directory: apps/mobile
         env:
           APP_VARIANT: production
           KORUS_IOS_SIDELOAD: "1"
           EXPO_NO_GIT_STATUS: "1"
           EXPO_NO_TELEMETRY: "1"
-          T3CODE_MOBILE_VERSION: ${{ steps.version.outputs.version }}
+          USE_CCACHE: "1"
+          RCT_USE_RN_DEP: "1"
+          RCT_USE_PREBUILT_RNCORE: "1"
+          T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
           EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
+          set -euo pipefail
           pnpm exec expo prebuild --clean --platform ios --non-interactive
           if [ ! -d "ios/Pods" ]; then
-            cd ios && pod install --repo-update
+            (cd ios && pod install) || (cd ios && pod install --repo-update)
           fi
 
-      - name: Build unsigned Release .app & package unsigned .ipa
-        id: package
+          # Ensure React Native's ccache wrapper always hits ~/Library/Caches/ccache even when Xcode sanitizes env vars.
+          mkdir -p "$HOME/Library/Caches/ccache"
+          RN_CCACHE_CONF=$(node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const rnReal = fs.realpathSync(path.dirname(require.resolve("react-native/package.json")));
+            console.log(path.join(rnReal, "scripts", "xcode", "ccache.conf"));
+          ')
+          if [ -f "$RN_CCACHE_CONF" ]; then
+            cat >> "$RN_CCACHE_CONF" <<EOF
+
+          cache_dir = ${HOME}/Library/Caches/ccache
+          base_dir = ${GITHUB_WORKSPACE}
+          hash_dir = false
+          max_size = 2G
+          compression = true
+          EOF
+            echo "Configured ccache at $RN_CCACHE_CONF"
+          fi
+
+      - name: Build unsigned Release .app & package unsigned .ipa (full native)
+        id: full_package
+        if: ${{ steps.plan.outputs.mode == 'full' }}
         working-directory: apps/mobile
         env:
           APP_VARIANT: production
           KORUS_IOS_SIDELOAD: "1"
-          T3CODE_MOBILE_VERSION: ${{ steps.version.outputs.version }}
+          USE_CCACHE: "1"
+          CCACHE_DIR: ${{ runner.temp }}
+          T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
           EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
           NODE_OPTIONS: --max-old-space-size=4096
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
+          export CCACHE_DIR="$HOME/Library/Caches/ccache"
+          ccache -z || true
+
           WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
           if [ -z "$WORKSPACE" ]; then
             echo "Could not find .xcworkspace under apps/mobile/ios" >&2
@@ -128,7 +383,8 @@ jobs:
             exit 1
           fi
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
-          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          JOBS=$(sysctl -n hw.ncpu || echo 4)
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME jobs=$JOBS"
 
           DERIVED_DATA="$PWD/build-ios-unsigned"
           rm -rf "$DERIVED_DATA" "$PWD/dist-ipa"
@@ -141,6 +397,7 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -derivedDataPath "$DERIVED_DATA" \
+            -jobs "$JOBS" \
             ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -154,6 +411,9 @@ jobs:
             ENABLE_BITCODE=NO \
             build
 
+          echo "=== ccache summary ==="
+          ccache -s || true
+
           APP_PATH=$(find "$DERIVED_DATA/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit)
           if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
             echo "Could not find built .app in Release-iphoneos" >&2
@@ -161,7 +421,6 @@ jobs:
             exit 1
           fi
 
-          # Confirm standalone JS bundle was embedded so the app runs offline without Metro.
           if [ ! -f "$APP_PATH/main.jsbundle" ]; then
             echo "Expected embedded main.jsbundle inside $APP_PATH" >&2
             ls -la "$APP_PATH"
@@ -178,9 +437,118 @@ jobs:
           (cd "$PWD/dist-ipa" && zip -qry "$IPA_NAME" Payload)
           ls -lh "$IPA_PATH"
 
+          # Populate native shell cache so future JS/UI-only builds finish in ~3 minutes.
+          mkdir -p "$HOME/.korus-ios-shell-cache"
+          cp "$IPA_PATH" "$HOME/.korus-ios-shell-cache/shell.ipa"
+
           echo "app_basename=$APP_BASENAME" >> "$GITHUB_OUTPUT"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "ipa_path=apps/mobile/dist-ipa/$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Fast JS + Hermes repack into cached native .app (~3m)
+        id: fast_package
+        if: ${{ steps.plan.outputs.mode == 'js-only' }}
+        working-directory: apps/mobile
+        env:
+          NODE_ENV: production
+          APP_VARIANT: production
+          KORUS_IOS_SIDELOAD: "1"
+          T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
+          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
+          NODE_OPTIONS: --max-old-space-size=4096
+          VERSION: ${{ steps.meta.outputs.version }}
+          SHELL_IPA: ${{ steps.plan.outputs.shell_ipa }}
+        run: |
+          set -euo pipefail
+          rm -rf "$PWD/dist-ipa"
+          mkdir -p "$PWD/dist-ipa"
+          unzip -q "$SHELL_IPA" -d "$PWD/dist-ipa"
+
+          APP_DIR=$(find "$PWD/dist-ipa/Payload" -maxdepth 1 -name '*.app' -print -quit)
+          if [ -z "$APP_DIR" ] || [ ! -d "$APP_DIR" ]; then
+            echo "Cached native shell IPA did not contain Payload/*.app" >&2
+            ls -la "$PWD/dist-ipa" || true
+            exit 1
+          fi
+
+          APP_BASENAME=$(basename "$APP_DIR")
+          rm -rf "$APP_DIR/_CodeSignature" "$APP_DIR/embedded.mobileprovision" "$APP_DIR/main.jsbundle" "$APP_DIR/main.jsbundle.map"
+
+          # Sync displayed app version in Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP_DIR/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VERSION" "$APP_DIR/Info.plist" 2>/dev/null || true
+
+          RAW_BUNDLE="$RUNNER_TEMP/main.raw.jsbundle"
+          rm -f "$RAW_BUNDLE"
+
+          pnpm exec expo export:embed \
+            --platform ios \
+            --dev false \
+            --minify false \
+            --entry-file index.ts \
+            --bundle-output "$RAW_BUNDLE" \
+            --assets-dest "$APP_DIR" \
+            --unstable-transform-profile hermes \
+            --reset-cache
+
+          HERMESC=$(node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const rnReal = fs.realpathSync(path.dirname(require.resolve("react-native/package.json")));
+            const hcPkg = require.resolve("hermes-compiler/package.json", { paths: [rnReal] });
+            console.log(path.join(path.dirname(hcPkg), "hermesc", "osx-bin", "hermesc"));
+          ')
+          if [ ! -x "$HERMESC" ]; then
+            echo "Expected executable hermesc at $HERMESC" >&2
+            exit 1
+          fi
+
+          "$HERMESC" -emit-binary -O -w -out "$APP_DIR/main.jsbundle" "$RAW_BUNDLE"
+          rm -f "$RAW_BUNDLE"
+
+          if [ ! -s "$APP_DIR/main.jsbundle" ]; then
+            echo "Hermes bytecode output main.jsbundle is missing or empty" >&2
+            exit 1
+          fi
+          ls -lh "$APP_DIR/main.jsbundle"
+
+          IPA_NAME="Korus-v${VERSION}-unsigned-ios.ipa"
+          IPA_PATH="$PWD/dist-ipa/$IPA_NAME"
+          (cd "$PWD/dist-ipa" && zip -qry "$IPA_NAME" Payload)
+          ls -lh "$IPA_PATH"
+
+          echo "app_basename=$APP_BASENAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=apps/mobile/dist-ipa/$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Finalize unsigned IPA outputs & native fingerprint
+        id: package
+        shell: bash
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          NATIVE_HASH: ${{ steps.meta.outputs.native_hash }}
+          FULL_APP: ${{ steps.full_package.outputs.app_basename }}
+          FULL_NAME: ${{ steps.full_package.outputs.ipa_name }}
+          FULL_PATH: ${{ steps.full_package.outputs.ipa_path }}
+          FAST_APP: ${{ steps.fast_package.outputs.app_basename }}
+          FAST_NAME: ${{ steps.fast_package.outputs.ipa_name }}
+          FAST_PATH: ${{ steps.fast_package.outputs.ipa_path }}
+        run: |
+          set -euo pipefail
+          if [ "$MODE" = "full" ]; then
+            APP_BASENAME="$FULL_APP"
+            IPA_NAME="$FULL_NAME"
+            IPA_PATH="$FULL_PATH"
+          else
+            APP_BASENAME="$FAST_APP"
+            IPA_NAME="$FAST_NAME"
+            IPA_PATH="$FAST_PATH"
+          fi
+          printf '%s\n' "$NATIVE_HASH" > apps/mobile/dist-ipa/native-fingerprint.txt
+          echo "app_basename=$APP_BASENAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "ipa_path=$IPA_PATH" >> "$GITHUB_OUTPUT"
+          echo "fingerprint_path=apps/mobile/dist-ipa/native-fingerprint.txt" >> "$GITHUB_OUTPUT"
 
       - name: Auto-sign .ipa & generate OTA manifest (when signing secrets are configured)
         id: sign
@@ -189,8 +557,8 @@ jobs:
           IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
           IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
           IOS_MOBILEPROVISION_BASE64: ${{ secrets.IOS_MOBILEPROVISION_BASE64 }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
           APP_BASENAME: ${{ steps.package.outputs.app_basename }}
           REPO: ${{ github.repository }}
         run: |
@@ -351,8 +719,8 @@ jobs:
         id: source
         working-directory: apps/mobile
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
           IPA_NAME: ${{ steps.package.outputs.ipa_name }}
           IPA_PATH: ${{ steps.package.outputs.ipa_path }}
           REPO: ${{ github.repository }}
@@ -391,9 +759,10 @@ jobs:
       - name: Upload IPA artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Korus-v${{ steps.version.outputs.version }}-ios-ipa
+          name: Korus-v${{ steps.meta.outputs.version }}-ios-ipa
           path: |
             ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.package.outputs.fingerprint_path }}
             ${{ steps.source.outputs.source_path }}
             ${{ steps.sign.outputs.signed_ipa_path }}
             ${{ steps.sign.outputs.manifest_path }}
@@ -403,9 +772,13 @@ jobs:
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          NATIVE_HASH: ${{ steps.meta.outputs.native_hash }}
+          BUILD_MODE_USED: ${{ steps.plan.outputs.mode }}
+          SHELL_SOURCE: ${{ steps.plan.outputs.shell_source }}
           IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+          FINGERPRINT_PATH: ${{ steps.package.outputs.fingerprint_path }}
           SOURCE_PATH: ${{ steps.source.outputs.source_path }}
           SIGNED: ${{ steps.sign.outputs.signed }}
           SIGNED_IPA_PATH: ${{ steps.sign.outputs.signed_ipa_path }}
@@ -414,11 +787,16 @@ jobs:
           BUNDLE_ID: ${{ steps.sign.outputs.bundle_id }}
         run: |
           ASSETS=("$IPA_PATH" "$SOURCE_PATH")
+          # Only publish native-fingerprint.txt when the native shell matches this commit's fingerprint.
+          if [[ "$SHELL_SOURCE" != release-fallback:* ]]; then
+            ASSETS+=("$FINGERPRINT_PATH")
+          fi
           if [ "$SIGNED" = "true" ]; then
             ASSETS+=("$SIGNED_IPA_PATH" "$MANIFEST_PATH")
             NOTES=$(cat <<EOF
           ## Korus iOS v${VERSION} (Auto-Signed OTA + Unsigned IPA)
 
+          - **Build Mode**: \`${BUILD_MODE_USED}\` (shell: \`${SHELL_SOURCE}\`, native fingerprint: \`${NATIVE_HASH}\`)
           - **Signed Bundle ID**: \`${BUNDLE_ID}\`
           - **iPhone Safari One-Tap OTA Install URL** (paste in Safari on your registered iPhone):
             \`\`\`
@@ -431,7 +809,7 @@ jobs:
             NOTES=$(cat <<EOF
           ## Korus iOS v${VERSION} (Unsigned IPA)
 
-          Built in CI with \`KORUS_IOS_SIDELOAD=1\` (standalone Release JS bundle embedded, no widgets/paid entitlements required).
+          - **Build Mode**: \`${BUILD_MODE_USED}\` (shell: \`${SHELL_SOURCE}\`, native fingerprint: \`${NATIVE_HASH}\`)
 
           ### Install on iPhone (全能签 / Feather / SideStore)
           1. Download \`Korus-v${VERSION}-unsigned-ios.ipa\` (or add \`korus-source.json\` as a software source).
@@ -455,7 +833,8 @@ jobs:
         if: ${{ inputs.publish_release && steps.sign.outputs.signed == 'true' }}
         env:
           WEBHOOK_URL: ${{ secrets.IOS_OTA_NOTIFY_WEBHOOK_URL }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          BUILD_MODE_USED: ${{ steps.plan.outputs.mode }}
           OTA_INSTALL_URL: ${{ steps.sign.outputs.ota_install_url }}
           REPO: ${{ github.repository }}
         run: |
@@ -466,10 +845,11 @@ jobs:
           node - <<'NODE'
           const webhookUrl = process.env.WEBHOOK_URL.trim();
           const version = process.env.VERSION;
+          const modeLabel = process.env.BUILD_MODE_USED === "js-only" ? "极速热打包" : "完整原生编译";
           const otaUrl = process.env.OTA_INSTALL_URL;
           const repo = process.env.REPO;
           const title = `Korus iOS v${version} 已签名就绪`;
-          const body = "点击通知立即在 iPhone 上安装 Korus";
+          const body = `(${modeLabel}) 点击通知立即在 iPhone 上安装 Korus`;
           if (/day\.app|bark/i.test(webhookUrl)) {
             const endpoint = webhookUrl.replace(/\/+$/, "");
             const icon = `https://raw.githubusercontent.com/${repo}/main/apps/web/public/apple-touch-icon.png`;
