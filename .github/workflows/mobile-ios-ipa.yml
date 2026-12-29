@@ -1,4 +1,4 @@
-name: Build Korus Mobile iOS IPA (Unsigned Sideload)
+name: Build Korus Mobile iOS IPA (Sideload & Auto-Sign OTA)
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         required: false
         type: string
       publish_release:
-        description: "Publish the unsigned IPA to GitHub Releases so it can be downloaded directly on iPhone."
+        description: "Publish the IPA & OTA manifest to GitHub Releases so it can be installed directly on iPhone."
         required: false
         default: true
         type: boolean
@@ -34,8 +34,8 @@ permissions:
   contents: write
 
 jobs:
-  build-ios-unsigned-ipa:
-    name: Build Unsigned iOS IPA (SideStore / AltStore)
+  build-ios-ipa:
+    name: Build iOS IPA (Unsigned + Optional Auto-Sign OTA)
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     steps:
@@ -101,7 +101,7 @@ jobs:
             cd ios && pod install --repo-update
           fi
 
-      - name: Build unsigned Release .app & package .ipa
+      - name: Build unsigned Release .app & package unsigned .ipa
         id: package
         working-directory: apps/mobile
         env:
@@ -165,42 +165,287 @@ jobs:
           (cd "$PWD/dist-ipa" && zip -qry "$IPA_NAME" Payload)
           ls -lh "$IPA_PATH"
 
+          echo "app_basename=$APP_BASENAME" >> "$GITHUB_OUTPUT"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "ipa_path=apps/mobile/dist-ipa/$IPA_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Upload unsigned IPA artifact
+      - name: Auto-sign .ipa & generate OTA manifest (when signing secrets are configured)
+        id: sign
+        working-directory: apps/mobile
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_MOBILEPROVISION_BASE64: ${{ secrets.IOS_MOBILEPROVISION_BASE64 }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          APP_BASENAME: ${{ steps.package.outputs.app_basename }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IOS_P12_BASE64:-}" ] || [ -z "${IOS_MOBILEPROVISION_BASE64:-}" ]; then
+            echo "Signing secrets not configured; skipping auto-sign."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          SIGN_DIR="$PWD/dist-signed"
+          rm -rf "$SIGN_DIR"
+          mkdir -p "$SIGN_DIR/Payload"
+          cp -R "$PWD/dist-ipa/Payload/$APP_BASENAME" "$SIGN_DIR/Payload/$APP_BASENAME"
+          APP_DIR="$SIGN_DIR/Payload/$APP_BASENAME"
+
+          # Decode certificate & provisioning profile
+          printf '%s' "$IOS_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_DIR/cert.p12"
+          printf '%s' "$IOS_MOBILEPROVISION_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_DIR/profile.mobileprovision"
+
+          # Parse provisioning profile entitlements & App ID
+          security cms -D -i "$SIGN_DIR/profile.mobileprovision" > "$SIGN_DIR/profile.plist"
+          /usr/libexec/PlistBuddy -x -c "Print :Entitlements" "$SIGN_DIR/profile.plist" > "$SIGN_DIR/entitlements.plist"
+          APP_ID_PATTERN=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$SIGN_DIR/profile.plist")
+          TEAM_PREFIX="${APP_ID_PATTERN%%.*}"
+          PROFILE_BUNDLE_PATTERN="${APP_ID_PATTERN#*.}"
+          CURRENT_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_DIR/Info.plist")
+
+          if [ "$PROFILE_BUNDLE_PATTERN" = "*" ]; then
+            TARGET_BUNDLE_ID="$CURRENT_BUNDLE_ID"
+          elif [[ "$PROFILE_BUNDLE_PATTERN" == *\* ]]; then
+            PREFIX="${PROFILE_BUNDLE_PATTERN%\*}"
+            if [[ "$CURRENT_BUNDLE_ID" == "$PREFIX"* ]]; then
+              TARGET_BUNDLE_ID="$CURRENT_BUNDLE_ID"
+            else
+              TARGET_BUNDLE_ID="${PREFIX}korus"
+            fi
+          else
+            TARGET_BUNDLE_ID="$PROFILE_BUNDLE_PATTERN"
+          fi
+
+          echo "Signing bundleId=$TARGET_BUNDLE_ID (profile pattern=$APP_ID_PATTERN)"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $TARGET_BUNDLE_ID" "$APP_DIR/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :application-identifier ${TEAM_PREFIX}.${TARGET_BUNDLE_ID}" "$SIGN_DIR/entitlements.plist"
+
+          # Remove wildcard-incompatible entitlements if absent or mismatched
+          /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.associated-domains" "$SIGN_DIR/entitlements.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$SIGN_DIR/entitlements.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Delete :keychain-access-groups" "$SIGN_DIR/entitlements.plist" 2>/dev/null || true
+
+          cp "$SIGN_DIR/profile.mobileprovision" "$APP_DIR/embedded.mobileprovision"
+
+          # Create ephemeral signing keychain
+          KEYCHAIN_PATH="$RUNNER_TEMP/korus-signing.keychain-db"
+          KEYCHAIN_PASS=$(openssl rand -hex 16)
+          security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security import "$SIGN_DIR/cert.p12" -P "${IOS_P12_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+
+          SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/1\)/ {print $2; exit}')
+          if [ -z "$SIGN_IDENTITY" ]; then
+            echo "Could not find a valid codesigning identity in IOS_P12_BASE64." >&2
+            security find-identity -v -p codesigning "$KEYCHAIN_PATH" || true
+            exit 1
+          fi
+          echo "Using signing identity: $SIGN_IDENTITY"
+
+          # Sign embedded frameworks & dylibs first, then the main app bundle
+          if [ -d "$APP_DIR/Frameworks" ]; then
+            find "$APP_DIR/Frameworks" \( -name "*.framework" -o -name "*.dylib" \) -print0 | while IFS= read -r -d '' item; do
+              codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$item"
+            done
+          fi
+          codesign --force --sign "$SIGN_IDENTITY" --entitlements "$SIGN_DIR/entitlements.plist" --timestamp=none "$APP_DIR"
+          codesign --verify --deep --strict "$APP_DIR"
+
+          SIGNED_IPA_NAME="Korus-v${VERSION}-signed-ios.ipa"
+          SIGNED_IPA_PATH="$SIGN_DIR/$SIGNED_IPA_NAME"
+          (cd "$SIGN_DIR" && zip -qry "$SIGNED_IPA_NAME" Payload)
+          ls -lh "$SIGNED_IPA_PATH"
+
+          SIGNED_IPA_URL="https://github.com/${REPO}/releases/download/${TAG}/${SIGNED_IPA_NAME}"
+          MANIFEST_URL="https://github.com/${REPO}/releases/download/${TAG}/manifest.plist"
+          OTA_INSTALL_URL="itms-services://?action=download-manifest&url=${MANIFEST_URL}"
+
+          cat > "$SIGN_DIR/manifest.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>${SIGNED_IPA_URL}</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>${TARGET_BUNDLE_ID}</string>
+                  <key>bundle-version</key>
+                  <string>${VERSION}</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>Korus</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          EOF
+
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "signed_ipa_name=$SIGNED_IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "signed_ipa_path=apps/mobile/dist-signed/$SIGNED_IPA_NAME" >> "$GITHUB_OUTPUT"
+          echo "manifest_path=apps/mobile/dist-signed/manifest.plist" >> "$GITHUB_OUTPUT"
+          echo "ota_install_url=$OTA_INSTALL_URL" >> "$GITHUB_OUTPUT"
+          echo "manifest_url=$MANIFEST_URL" >> "$GITHUB_OUTPUT"
+          echo "bundle_id=$TARGET_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Generate sideload source JSON (for 全能签 / ESign / Feather)
+        id: source
+        working-directory: apps/mobile
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          IPA_NAME: ${{ steps.package.outputs.ipa_name }}
+          IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+          REPO: ${{ github.repository }}
+        run: |
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const stat = fs.statSync("../../" + process.env.IPA_PATH);
+          const version = process.env.VERSION;
+          const tag = process.env.TAG;
+          const repo = process.env.REPO;
+          const downloadURL = `https://github.com/${repo}/releases/download/${tag}/${process.env.IPA_NAME}`;
+          const iconURL = `https://raw.githubusercontent.com/${repo}/main/apps/web/public/apple-touch-icon.png`;
+          const source = {
+            name: "Korus Mobile Source",
+            identifier: "com.korus.source",
+            sourceURL: `https://github.com/${repo}/releases/download/${tag}/korus-source.json`,
+            apps: [
+              {
+                name: "Korus",
+                bundleIdentifier: "com.korus.app",
+                developerName: "Korus",
+                version,
+                versionDate: new Date().toISOString(),
+                versionDescription: `Korus iOS v${version} (self-hosted Korus Cloud + 443 WSS tunnel)`,
+                downloadURL,
+                localizedDescription: "Minimal GUI for coding agents with self-hosted Korus Cloud.",
+                iconURL,
+                size: stat.size,
+              },
+            ],
+          };
+          fs.writeFileSync("dist-ipa/korus-source.json", JSON.stringify(source, null, 2) + "\n");
+          NODE
+          echo "source_path=apps/mobile/dist-ipa/korus-source.json" >> "$GITHUB_OUTPUT"
+
+      - name: Upload IPA artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Korus-v${{ steps.version.outputs.version }}-unsigned-ios-ipa
-          path: ${{ steps.package.outputs.ipa_path }}
+          name: Korus-v${{ steps.version.outputs.version }}-ios-ipa
+          path: |
+            ${{ steps.package.outputs.ipa_path }}
+            ${{ steps.source.outputs.source_path }}
+            ${{ steps.sign.outputs.signed_ipa_path }}
+            ${{ steps.sign.outputs.manifest_path }}
           retention-days: 30
 
-      - name: Publish unsigned IPA to GitHub Releases
+      - name: Publish IPA & OTA manifest to GitHub Releases
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+          SOURCE_PATH: ${{ steps.source.outputs.source_path }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+          SIGNED_IPA_PATH: ${{ steps.sign.outputs.signed_ipa_path }}
+          MANIFEST_PATH: ${{ steps.sign.outputs.manifest_path }}
+          OTA_INSTALL_URL: ${{ steps.sign.outputs.ota_install_url }}
+          BUNDLE_ID: ${{ steps.sign.outputs.bundle_id }}
         run: |
-          NOTES=$(cat <<'EOF'
-          ## Korus iOS Unsigned IPA (SideStore / AltStore / Sideloadly)
+          ASSETS=("$IPA_PATH" "$SOURCE_PATH")
+          if [ "$SIGNED" = "true" ]; then
+            ASSETS+=("$SIGNED_IPA_PATH" "$MANIFEST_PATH")
+            NOTES=$(cat <<EOF
+          ## Korus iOS v${VERSION} (Auto-Signed OTA + Unsigned IPA)
 
-          Built in CI with `KORUS_IOS_SIDELOAD=1` (standalone Release JS bundle embedded, no widgets/paid entitlements required).
-
-          ### Install on iPhone (no company Mac needed)
-          1. Download `Korus-vVERSION-unsigned-ios.ipa` on your iPhone.
-          2. Open **SideStore** (or AltStore / Sideloadly) and import the `.ipa` to sign it with your personal Apple ID.
-          3. Launch **Korus**, open **Add Environment -> Korus Cloud**, sign in to your Korus Cloud server, and approve your iPhone with one tap.
+          - **Signed Bundle ID**: \`${BUNDLE_ID}\`
+          - **iPhone Safari One-Tap OTA Install URL** (paste in Safari on your registered iPhone):
+            \`\`\`
+            ${OTA_INSTALL_URL}
+            \`\`\`
+          - **全能签 / Feather Software Source**: download \`korus-source.json\` or import \`Korus-v${VERSION}-unsigned-ios.ipa\`.
           EOF
           )
-          NOTES="${NOTES//VERSION/$VERSION}"
+          else
+            NOTES=$(cat <<EOF
+          ## Korus iOS v${VERSION} (Unsigned IPA)
+
+          Built in CI with \`KORUS_IOS_SIDELOAD=1\` (standalone Release JS bundle embedded, no widgets/paid entitlements required).
+
+          ### Install on iPhone (全能签 / Feather / SideStore)
+          1. Download \`Korus-v${VERSION}-unsigned-ios.ipa\` (or add \`korus-source.json\` as a software source).
+          2. Sign & install on your iPhone.
+          3. Launch **Korus**, open **Add Environment -> Korus Cloud**, sign in, and approve your iPhone with one tap.
+          EOF
+          )
+          fi
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$IPA_PATH" --clobber
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" "$IPA_PATH" \
-              --title "Korus Mobile iOS v${VERSION} (Unsigned IPA)" \
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "Korus Mobile iOS v${VERSION}" \
               --notes "$NOTES" \
               --prerelease
           fi
+
+      - name: Push one-tap install notification to iPhone (optional Bark / Webhook)
+        if: ${{ inputs.publish_release && steps.sign.outputs.signed == 'true' && secrets.IOS_OTA_NOTIFY_WEBHOOK_URL != '' }}
+        env:
+          WEBHOOK_URL: ${{ secrets.IOS_OTA_NOTIFY_WEBHOOK_URL }}
+          VERSION: ${{ steps.version.outputs.version }}
+          OTA_INSTALL_URL: ${{ steps.sign.outputs.ota_install_url }}
+        run: |
+          node - <<'NODE'
+          const webhookUrl = process.env.WEBHOOK_URL.trim();
+          const version = process.env.VERSION;
+          const otaUrl = process.env.OTA_INSTALL_URL;
+          const title = `Korus iOS v${version} 已签名就绪`;
+          const body = "点击通知立即在 iPhone 上安装 Korus";
+          if (/day\.app|bark/i.test(webhookUrl)) {
+            const endpoint = webhookUrl.replace(/\/+$/, "");
+            const res = await fetch(endpoint, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ title, body, url: otaUrl, group: "Korus" }),
+            });
+            console.log(`Bark push status=${res.status}`);
+          } else {
+            const res = await fetch(webhookUrl, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ title, body, otaInstallUrl: otaUrl, version }),
+            });
+            console.log(`Webhook push status=${res.status}`);
+          }
+          NODE
+
+      - name: Clean up ephemeral signing keychain
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/korus-signing.keychain-db" 2>/dev/null || true
+          rm -rf apps/mobile/dist-signed/cert.p12 apps/mobile/dist-signed/profile.mobileprovision apps/mobile/dist-signed/profile.plist
