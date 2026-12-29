@@ -73,17 +73,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --config.engine-strict=false
 
-      - name: Select Xcode
+      - name: Select newest Xcode
         shell: bash
         run: |
-          for version in 26.3 26.2 26.1.1 26.0.1 16.4 16.3 16.2; do
-            if [ -d "/Applications/Xcode_${version}.app" ]; then
-              sudo xcode-select -s "/Applications/Xcode_${version}.app/Contents/Developer"
-              break
-            fi
-          done
+          ls -d /Applications/Xcode*.app || true
+          BEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$BEST_XCODE" ]; then
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
           sudo xcodebuild -license accept
           xcodebuild -version
+          swift --version
 
       - name: Generate native iOS project (sideload profile)
         working-directory: apps/mobile
