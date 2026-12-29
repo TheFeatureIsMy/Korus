@@ -37,7 +37,7 @@ jobs:
   build-ios-ipa:
     name: Build iOS IPA (Unsigned + Optional Auto-Sign OTA)
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 60
+    timeout-minutes: 180
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -84,6 +84,14 @@ jobs:
           sudo xcodebuild -license accept
           xcodebuild -version
           swift --version
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/mobile/package.json', 'pnpm-lock.yaml') }}
+          restore-keys: |
+            cocoapods-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Generate native iOS project (sideload profile)
         working-directory: apps/mobile
@@ -133,11 +141,16 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -derivedDataPath "$DERIVED_DATA" \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            DWARF_DSYM_FILE_SHOULD_ACCOMPANY_PRODUCT=NO \
+            GCC_GENERATE_DEBUGGING_SYMBOLS=NO \
             ENABLE_BITCODE=NO \
             build
 
@@ -198,9 +211,8 @@ jobs:
           printf '%s' "$IOS_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_DIR/cert.p12"
           printf '%s' "$IOS_MOBILEPROVISION_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_DIR/profile.mobileprovision"
 
-          # Parse provisioning profile entitlements & App ID
+          # Parse provisioning profile & build a clean, iOS-valid minimal entitlements plist
           security cms -D -i "$SIGN_DIR/profile.mobileprovision" > "$SIGN_DIR/profile.plist"
-          /usr/libexec/PlistBuddy -x -c "Print :Entitlements" "$SIGN_DIR/profile.plist" > "$SIGN_DIR/entitlements.plist"
           APP_ID_PATTERN=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$SIGN_DIR/profile.plist")
           TEAM_PREFIX="${APP_ID_PATTERN%%.*}"
           PROFILE_BUNDLE_PATTERN="${APP_ID_PATTERN#*.}"
@@ -221,12 +233,25 @@ jobs:
 
           echo "Signing bundleId=$TARGET_BUNDLE_ID (profile pattern=$APP_ID_PATTERN)"
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $TARGET_BUNDLE_ID" "$APP_DIR/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :application-identifier ${TEAM_PREFIX}.${TARGET_BUNDLE_ID}" "$SIGN_DIR/entitlements.plist"
 
-          # Remove wildcard-incompatible entitlements if absent or mismatched
-          /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.associated-domains" "$SIGN_DIR/entitlements.plist" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$SIGN_DIR/entitlements.plist" 2>/dev/null || true
-          /usr/libexec/PlistBuddy -c "Delete :keychain-access-groups" "$SIGN_DIR/entitlements.plist" 2>/dev/null || true
+          GET_TASK_ALLOW=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:get-task-allow" "$SIGN_DIR/profile.plist" 2>/dev/null || echo "false")
+          APS_ENV=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:aps-environment" "$SIGN_DIR/profile.plist" 2>/dev/null || true)
+
+          python3 - "$SIGN_DIR/entitlements.plist" "$TEAM_PREFIX" "$TARGET_BUNDLE_ID" "$GET_TASK_ALLOW" "$APS_ENV" <<'PY'
+          import plistlib, sys
+          out_path, team, bundle_id, get_task_allow_raw, aps_env = sys.argv[1:6]
+          ent = {
+              "application-identifier": f"{team}.{bundle_id}",
+              "com.apple.developer.team-identifier": team,
+              "get-task-allow": get_task_allow_raw.lower() == "true",
+              "keychain-access-groups": [f"{team}.{bundle_id}"],
+          }
+          if aps_env in ("development", "production"):
+              ent["aps-environment"] = aps_env
+          with open(out_path, "wb") as f:
+              plistlib.dump(ent, f)
+          PY
+          cat "$SIGN_DIR/entitlements.plist"
 
           cp "$SIGN_DIR/profile.mobileprovision" "$APP_DIR/embedded.mobileprovision"
 
@@ -239,7 +264,7 @@ jobs:
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security import "$SIGN_DIR/cert.p12" -P "${IOS_P12_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
           SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/1\)/ {print $2; exit}')
           if [ -z "$SIGN_IDENTITY" ]; then
@@ -265,6 +290,7 @@ jobs:
 
           SIGNED_IPA_URL="https://github.com/${REPO}/releases/download/${TAG}/${SIGNED_IPA_NAME}"
           MANIFEST_URL="https://github.com/${REPO}/releases/download/${TAG}/manifest.plist"
+          ICON_URL="https://raw.githubusercontent.com/${REPO}/main/apps/web/public/apple-touch-icon.png"
           OTA_INSTALL_URL="itms-services://?action=download-manifest&url=${MANIFEST_URL}"
 
           cat > "$SIGN_DIR/manifest.plist" <<EOF
@@ -282,6 +308,18 @@ jobs:
                     <string>software-package</string>
                     <key>url</key>
                     <string>${SIGNED_IPA_URL}</string>
+                  </dict>
+                  <dict>
+                    <key>kind</key>
+                    <string>display-image</string>
+                    <key>url</key>
+                    <string>${ICON_URL}</string>
+                  </dict>
+                  <dict>
+                    <key>kind</key>
+                    <string>full-size-image</string>
+                    <key>url</key>
+                    <string>${ICON_URL}</string>
                   </dict>
                 </array>
                 <key>metadata</key>
@@ -419,6 +457,7 @@ jobs:
           WEBHOOK_URL: ${{ secrets.IOS_OTA_NOTIFY_WEBHOOK_URL }}
           VERSION: ${{ steps.version.outputs.version }}
           OTA_INSTALL_URL: ${{ steps.sign.outputs.ota_install_url }}
+          REPO: ${{ github.repository }}
         run: |
           if [ -z "${WEBHOOK_URL:-}" ]; then
             echo "IOS_OTA_NOTIFY_WEBHOOK_URL not set; skipping phone push notification."
@@ -428,14 +467,16 @@ jobs:
           const webhookUrl = process.env.WEBHOOK_URL.trim();
           const version = process.env.VERSION;
           const otaUrl = process.env.OTA_INSTALL_URL;
+          const repo = process.env.REPO;
           const title = `Korus iOS v${version} 已签名就绪`;
           const body = "点击通知立即在 iPhone 上安装 Korus";
           if (/day\.app|bark/i.test(webhookUrl)) {
             const endpoint = webhookUrl.replace(/\/+$/, "");
+            const icon = `https://raw.githubusercontent.com/${repo}/main/apps/web/public/apple-touch-icon.png`;
             const res = await fetch(endpoint, {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ title, body, url: otaUrl, group: "Korus" }),
+              body: JSON.stringify({ title, body, url: otaUrl, group: "Korus", icon, isArchive: 1 }),
             });
             console.log(`Bark push status=${res.status}`);
           } else {
