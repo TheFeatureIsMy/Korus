@@ -16,6 +16,15 @@ on:
         required: false
         default: true
         type: boolean
+      runner:
+        description: "GitHub-hosted macOS runner image (switch if a runner pool is congested)."
+        required: false
+        default: macos-26
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+          - macos-26-intel
 
 concurrency:
   group: mobile-ios-ipa
@@ -27,7 +36,7 @@ permissions:
 jobs:
   build-ios-unsigned-ipa:
     name: Build Unsigned iOS IPA (SideStore / AltStore)
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - name: Checkout repository
