@@ -42,11 +42,16 @@ export const resolveResourceMonitorLibrary: Effect.Effect<
     ),
   );
 
+  const configuredPath = config.resourceMonitorPath;
+  const configuredLibraryCandidates = configuredPath
+    ? configuredPath.endsWith(".dylib")
+      ? [configuredPath]
+      : [path.join(path.dirname(configuredPath), RESOURCE_MONITOR_LIBRARY_NAME)]
+    : [];
+
   const candidates = [
     overridePath,
-    config.resourceMonitorPath
-      ? path.join(path.dirname(config.resourceMonitorPath), RESOURCE_MONITOR_LIBRARY_NAME)
-      : undefined,
+    ...configuredLibraryCandidates,
     path.resolve(import.meta.dirname, "resource-monitor", RESOURCE_MONITOR_LIBRARY_NAME),
     path.resolve(import.meta.dirname, "../resource-monitor", RESOURCE_MONITOR_LIBRARY_NAME),
     ...sourceCandidates,

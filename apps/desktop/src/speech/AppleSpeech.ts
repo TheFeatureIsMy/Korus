@@ -8,13 +8,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 
 const SAMPLE_RATE = 16_000;
 const MAX_PCM_BYTES = SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT * 5 * 60;
-const OUT_BUFFER_BYTES = 4 * 1024 * 1024;
-const LIBRARY_NAME = "korus-apple-speech";
 const LOCALE_RETRY_COOLDOWN_MS = 60_000;
 // Preparing a language for the first time downloads Apple's model.
 const PREPARE_TIMEOUT = Duration.minutes(10);
@@ -83,62 +83,53 @@ export type AppleSpeechRunner = (
   args: readonly string[],
 ) => Effect.Effect<AppleSpeechRunOutput, AppleSpeechLibraryError>;
 
-type SpeechBinding = (
-  command: Buffer,
-  arg1: Buffer,
-  arg2: Buffer,
-  out: Buffer,
-  outLength: number,
-) => Promise<number>;
+export interface AppleSpeechRunnerContext {
+  readonly libraryPath: string;
+  readonly workerPath: string;
+  readonly executablePath: string;
+  readonly hostEnvironment: typeof HostProcess.Environment.Service;
+  readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
+}
 
-// dlopen inside the Korus process avoids exec-spawning a standalone helper, which endpoint
-// security policies block unless each executable path is allowlisted.
-export const makeLibraryRunner = (libraryPath: string): AppleSpeechRunner => {
-  let bindingPromise: Promise<SpeechBinding> | undefined;
-  const loadBinding = () =>
-    (bindingPromise ??= import("ffi-rs").then(({ DataType, load, open }) => {
-      open({ library: LIBRARY_NAME, path: libraryPath });
-      return (command, arg1, arg2, out, outLength) =>
-        load({
-          library: LIBRARY_NAME,
-          funcName: "korus_apple_speech_run",
-          retType: DataType.I32,
-          paramsType: [
-            DataType.U8Array,
-            DataType.U8Array,
-            DataType.U8Array,
-            DataType.U8Array,
-            DataType.I32,
-          ],
-          paramsValue: [command, arg1, arg2, out, outLength],
-          runInNewThread: true,
-        });
-    }));
-
+// Run the dylib in a short-lived ELECTRON_RUN_AS_NODE child of the main Korus binary:
+// avoids exec-spawning an unknown standalone helper executable while keeping native crashes
+// isolated from Electron main and letting timeouts kill stuck operations cleanly.
+export const makeWorkerRunner = ({
+  libraryPath,
+  workerPath,
+  executablePath,
+  hostEnvironment,
+  spawner,
+}: AppleSpeechRunnerContext): AppleSpeechRunner => {
   return (args) =>
-    Effect.tryPromise({
-      try: async () => {
-        const binding = await loadBinding();
-        const out = Buffer.alloc(OUT_BUFFER_BYTES);
-        const code = await binding(
-          Buffer.from(`${args[0] ?? ""}\0`, "utf8"),
-          Buffer.from(`${args[1] ?? ""}\0`, "utf8"),
-          Buffer.from(`${args[2] ?? ""}\0`, "utf8"),
-          out,
-          out.byteLength,
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* spawner.spawn(
+          ChildProcess.make(executablePath, [workerPath, libraryPath, ...args], {
+            stdin: "ignore",
+            env: {
+              ...hostEnvironment,
+              ELECTRON_RUN_AS_NODE: "1",
+            },
+          }),
         );
-        const end = out.indexOf(0);
-        const text = out.subarray(0, end === -1 ? out.length : end).toString("utf8");
-        return code === 0 ? { code, stdout: text, stderr: "" } : { code, stdout: "", stderr: text };
-      },
-      catch: (cause) => new AppleSpeechLibraryError({ cause }),
-    });
+        const [stdout, stderr, exitCode] = yield* Effect.all(
+          [
+            handle.stdout.pipe(Stream.decodeText(), Stream.mkString),
+            handle.stderr.pipe(Stream.decodeText(), Stream.mkString),
+            handle.exitCode,
+          ],
+          { concurrency: "unbounded" },
+        );
+        return { code: Number(exitCode), stdout, stderr };
+      }),
+    ).pipe(Effect.mapError((cause) => new AppleSpeechLibraryError({ cause })));
 };
 
 export const AppleSpeechRunnerFactory = Context.Reference<
-  (libraryPath: string) => AppleSpeechRunner
+  (context: AppleSpeechRunnerContext) => AppleSpeechRunner
 >("@t3tools/desktop/speech/AppleSpeechRunnerFactory", {
-  defaultValue: () => makeLibraryRunner,
+  defaultValue: () => makeWorkerRunner,
 });
 
 export class AppleSpeech extends Context.Service<
@@ -163,6 +154,9 @@ export const layer = Layer.effect(
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const fileSystem = yield* FileSystem.FileSystem;
     const kernelRelease = yield* HostProcess.KernelRelease;
+    const executablePath = yield* HostProcess.ExecutablePath;
+    const hostEnvironment = yield* HostProcess.Environment;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const runnerFactory = yield* AppleSpeechRunnerFactory;
 
     let runner: AppleSpeechRunner | undefined;
@@ -183,7 +177,18 @@ export const layer = Layer.effect(
             "libkorus-apple-speech.dylib",
           );
       if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
-        runner = runnerFactory(candidate);
+        const workerPath = environment.path.join(
+          environment.dirname,
+          "speech",
+          "AppleSpeechWorker.cjs",
+        );
+        runner = runnerFactory({
+          libraryPath: candidate,
+          workerPath,
+          executablePath,
+          hostEnvironment,
+          spawner,
+        });
       }
     }
 

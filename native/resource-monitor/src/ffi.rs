@@ -59,25 +59,41 @@ struct Instance {
     handle: Option<JoinHandle<()>>,
 }
 
+static LIFECYCLE: Mutex<()> = Mutex::new(());
 static INSTANCE: Mutex<Option<Instance>> = Mutex::new(None);
+
+fn stop_instance(mut instance: Instance) {
+    {
+        let mut state = instance
+            .shared
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(sender) = state.sender.take() {
+            let _ = sender.send(Input::Command(Command::Shutdown {
+                version: PROTOCOL_VERSION,
+            }));
+            drop(sender);
+        }
+        instance.shared.condvar.notify_all();
+    }
+    if let Some(handle) = instance.handle.take() {
+        let _ = handle.join();
+    }
+}
 
 // In-process transport for hosts that cannot spawn a standalone executable (e.g. endpoint
 // security allowlisting). No C-to-JS callbacks: callers push NDJSON commands and poll lines.
 #[unsafe(no_mangle)]
 pub extern "C" fn korus_rm_start() -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
-        let mut slot = INSTANCE.lock().unwrap_or_else(|error| error.into_inner());
-        if slot
-            .as_ref()
-            .and_then(|instance| instance.handle.as_ref())
-            .is_some_and(|handle| !handle.is_finished())
-        {
-            return 1;
-        }
-        if let Some(mut previous) = slot.take() {
-            if let Some(handle) = previous.handle.take() {
-                let _ = handle.join();
-            }
+        let _lifecycle = LIFECYCLE.lock().unwrap_or_else(|error| error.into_inner());
+        let previous = {
+            let mut slot = INSTANCE.lock().unwrap_or_else(|error| error.into_inner());
+            slot.take()
+        };
+        if let Some(previous) = previous {
+            stop_instance(previous);
         }
 
         let (sender, receiver) = mpsc::channel::<Input>();
@@ -104,6 +120,7 @@ pub extern "C" fn korus_rm_start() -> i32 {
             state.sender = None;
             thread_shared.condvar.notify_all();
         });
+        let mut slot = INSTANCE.lock().unwrap_or_else(|error| error.into_inner());
         *slot = Some(Instance {
             shared,
             handle: Some(handle),
@@ -166,9 +183,10 @@ pub extern "C" fn korus_rm_next(timeout_ms: u64, out_buf: *mut u8, out_len: u64)
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         loop {
-            if let Some(line) = guard.lines.pop_front() {
+            if let Some(line) = guard.lines.front() {
                 let bytes = line.as_bytes();
-                if bytes.len() as u64 >= out_len {
+                let max_capacity = out_len.min(i32::MAX as u64);
+                if bytes.len() as u64 >= max_capacity {
                     return -2;
                 }
                 // SAFETY: bounds checked against `out_len` above; `out_buf` is caller-owned.
@@ -176,7 +194,9 @@ pub extern "C" fn korus_rm_next(timeout_ms: u64, out_buf: *mut u8, out_len: u64)
                     ptr::copy_nonoverlapping(bytes.as_ptr(), out_buf, bytes.len());
                     *out_buf.add(bytes.len()) = 0;
                 }
-                return bytes.len() as i32;
+                let written = bytes.len() as i32;
+                let _ = guard.lines.pop_front();
+                return written;
             }
             if guard.finished {
                 return -1;
@@ -202,31 +222,56 @@ pub extern "C" fn korus_rm_next(timeout_ms: u64, out_buf: *mut u8, out_len: u64)
 #[unsafe(no_mangle)]
 pub extern "C" fn korus_rm_stop() -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
+        let _lifecycle = LIFECYCLE.lock().unwrap_or_else(|error| error.into_inner());
         let instance = {
             let mut slot = INSTANCE.lock().unwrap_or_else(|error| error.into_inner());
             slot.take()
         };
-        let Some(mut instance) = instance else {
-            return 0;
-        };
-        {
-            let mut state = instance
-                .shared
-                .state
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            if let Some(sender) = state.sender.take() {
-                let _ = sender.send(Input::Command(Command::Shutdown {
-                    version: PROTOCOL_VERSION,
-                }));
-                drop(sender);
-            }
-            instance.shared.condvar.notify_all();
-        }
-        if let Some(handle) = instance.handle.take() {
-            let _ = handle.join();
+        if let Some(instance) = instance {
+            stop_instance(instance);
         }
         0
     }))
     .unwrap_or(-1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn start_replaces_running_instance_and_preserves_oversized_lines() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        assert_eq!(korus_rm_start(), 0);
+
+        // Buffer too small must return -2 without dropping the hello event.
+        let mut tiny = [0u8; 8];
+        assert_eq!(korus_rm_next(2_000, tiny.as_mut_ptr(), tiny.len() as u64), -2);
+
+        let mut large = vec![0u8; 64 * 1024];
+        let count = korus_rm_next(2_000, large.as_mut_ptr(), large.len() as u64);
+        assert!(count > 0);
+        let hello = str::from_utf8(&large[..count as usize]).expect("valid utf8");
+        assert!(hello.contains("\"type\":\"hello\""));
+
+        // Calling start again cleanly restarts and emits a fresh hello.
+        assert_eq!(korus_rm_start(), 0);
+        let second = korus_rm_next(2_000, large.as_mut_ptr(), large.len() as u64);
+        assert!(second > 0);
+        let second_hello = str::from_utf8(&large[..second as usize]).expect("valid utf8");
+        assert!(second_hello.contains("\"type\":\"hello\""));
+
+        // Stopping wakes a blocked poller immediately.
+        let poller = thread::spawn(|| {
+            let mut buf = vec![0u8; 64 * 1024];
+            korus_rm_next(10_000, buf.as_mut_ptr(), buf.len() as u64)
+        });
+        thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        assert_eq!(korus_rm_stop(), 0);
+        assert_eq!(poller.join().expect("poller joined"), -1);
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
 }

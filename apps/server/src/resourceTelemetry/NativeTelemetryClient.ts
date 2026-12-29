@@ -437,8 +437,10 @@ function requestProcessTable<A, E>(
 }
 
 const LIBRARY_KEY = "korus-resource-monitor";
-const LIBRARY_POLL_TIMEOUT_MS = 250;
-const LIBRARY_LINE_BUFFER_BYTES = 8 * 1024 * 1024;
+const LIBRARY_POLL_TIMEOUT_MS = 2_000;
+const LIBRARY_INITIAL_LINE_BUFFER_BYTES = 256 * 1024;
+const LIBRARY_MAX_LINE_BUFFER_BYTES = 64 * 1024 * 1024;
+const LIBRARY_PULL_SHUTDOWN_TIMEOUT = Duration.seconds(1);
 
 interface ResourceMonitorLibraryApi {
   readonly start: () => number;
@@ -508,7 +510,7 @@ const makeLibrarySession = Effect.fn("NativeTelemetryClient.makeLibrarySession")
   });
   yield* Effect.try({
     try: () => {
-      if (api.start() < 0) {
+      if (api.start() !== 0) {
         throw new Error("korus_rm_start failed");
       }
     },
@@ -516,7 +518,7 @@ const makeLibrarySession = Effect.fn("NativeTelemetryClient.makeLibrarySession")
   });
 
   const queue = yield* Queue.unbounded<string, Cause.Done>();
-  const out = Buffer.alloc(LIBRARY_LINE_BUFFER_BYTES);
+  let out = Buffer.alloc(LIBRARY_INITIAL_LINE_BUFFER_BYTES);
   const pullFiber = yield* Effect.gen(function* () {
     while (true) {
       const count = yield* Effect.tryPromise({
@@ -525,7 +527,13 @@ const makeLibrarySession = Effect.fn("NativeTelemetryClient.makeLibrarySession")
       }).pipe(Effect.orElseSucceed(() => -1));
       if (count === 0) continue;
       if (count === -2) {
-        yield* Effect.logWarning("Resource monitor library line exceeded buffer capacity.");
+        if (out.byteLength >= LIBRARY_MAX_LINE_BUFFER_BYTES) {
+          yield* Effect.logWarning(
+            "Resource monitor library line exceeded maximum buffer capacity.",
+          );
+          break;
+        }
+        out = Buffer.alloc(Math.min(out.byteLength * 2, LIBRARY_MAX_LINE_BUFFER_BYTES));
         continue;
       }
       if (count < 0) break;
@@ -550,13 +558,18 @@ const makeLibrarySession = Effect.fn("NativeTelemetryClient.makeLibrarySession")
 
   return yield* Effect.acquireRelease(Effect.succeed(session), () =>
     Effect.gen(function* () {
-      yield* Effect.ignore(Fiber.interrupt(pullFiber));
-      yield* Effect.ignore(Queue.end(queue));
-      yield* Effect.ignore(Queue.shutdown(queue));
+      // Stop wakes korus_rm_next via condvar so the native worker finishes touching `out` first.
       yield* Effect.tryPromise({
         try: () => api.stop(),
         catch: () => undefined,
       }).pipe(Effect.ignore);
+      yield* Fiber.join(pullFiber).pipe(
+        Effect.timeoutOption(LIBRARY_PULL_SHUTDOWN_TIMEOUT),
+        Effect.ignore,
+      );
+      yield* Effect.ignore(Fiber.interrupt(pullFiber));
+      yield* Effect.ignore(Queue.end(queue));
+      yield* Effect.ignore(Queue.shutdown(queue));
     }),
   );
 });

@@ -3,6 +3,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import { ChildProcessSpawner } from "effect/process";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as AppleSpeech from "./AppleSpeech.ts";
@@ -17,13 +19,18 @@ function setup(result: HelperOutput, kernelRelease = "25.0.0", libraryExists = t
   const commands: Array<ReadonlyArray<string>> = [];
   const checkedPaths: string[] = [];
   const written: Uint8Array[] = [];
+  const contexts: Array<AppleSpeech.AppleSpeechRunnerContext> = [];
+  const spawner = ChildProcessSpawner.make(() => Effect.die("unexpected spawn in stubbed test"));
   const layer = AppleSpeech.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(HostProcess.KernelRelease, kernelRelease),
-        Layer.succeed(
-          AppleSpeech.AppleSpeechRunnerFactory,
-          (_path) => (args) =>
+        Layer.succeed(HostProcess.ExecutablePath, "/Applications/Korus.app/Contents/MacOS/Korus"),
+        Layer.succeed(HostProcess.Environment, {}),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Layer.succeed(AppleSpeech.AppleSpeechRunnerFactory, (context) => {
+          contexts.push(context);
+          return (args) =>
             Effect.sync(() => {
               commands.push(args);
               return {
@@ -31,10 +38,11 @@ function setup(result: HelperOutput, kernelRelease = "25.0.0", libraryExists = t
                 stdout: result.stdout ?? "",
                 stderr: result.stderr ?? "",
               };
-            }),
-        ),
+            });
+        }),
         Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
           platform: "darwin",
+          dirname: "/app/app.asar/dist-electron",
           isPackaged: true,
           resourcesPath: "/app/Resources",
           path: { join: (...parts: string[]) => parts.join("/") },
@@ -51,7 +59,7 @@ function setup(result: HelperOutput, kernelRelease = "25.0.0", libraryExists = t
       ),
     ),
   );
-  return { commands, checkedPaths, written, layer };
+  return { commands, checkedPaths, written, contexts, layer };
 }
 
 describe("AppleSpeech", () => {
@@ -144,4 +152,56 @@ describe("AppleSpeech", () => {
       );
     }).pipe(Effect.provide(layer));
   });
+
+  it.effect("worker runner spawns the host executable with ELECTRON_RUN_AS_NODE", () =>
+    Effect.gen(function* () {
+      const spawned: Array<{
+        readonly command: string;
+        readonly args: ReadonlyArray<unknown>;
+        readonly env: Record<string, unknown> | undefined;
+      }> = [];
+      const spawner = ChildProcessSpawner.make((command) => {
+        if (command._tag === "StandardCommand") {
+          spawned.push({
+            command: command.command,
+            args: command.args,
+            env: command.options.env,
+          });
+        }
+        return Effect.succeed({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          stdin: undefined as never,
+          stdout: Stream.make(new TextEncoder().encode('{"value":"en-US"}')),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => undefined as never,
+          getOutputFd: () => Stream.empty,
+        } as unknown as ChildProcessSpawner.ChildProcessHandle);
+      });
+      const runner = AppleSpeech.makeWorkerRunner({
+        libraryPath: "/app/Resources/apple-speech/libkorus-apple-speech.dylib",
+        workerPath: "/app/app.asar/dist-electron/speech/AppleSpeechWorker.cjs",
+        executablePath: "/Applications/Korus.app/Contents/MacOS/Korus",
+        hostEnvironment: { PATH: "/usr/bin" },
+        spawner,
+      });
+      const result = yield* runner(["prepare", "en-US"]);
+      assert.deepEqual(result, { code: 0, stdout: '{"value":"en-US"}', stderr: "" });
+      assert.deepEqual(spawned, [
+        {
+          command: "/Applications/Korus.app/Contents/MacOS/Korus",
+          args: [
+            "/app/app.asar/dist-electron/speech/AppleSpeechWorker.cjs",
+            "/app/Resources/apple-speech/libkorus-apple-speech.dylib",
+            "prepare",
+            "en-US",
+          ],
+          env: { PATH: "/usr/bin", ELECTRON_RUN_AS_NODE: "1" },
+        },
+      ]);
+    }),
+  );
 });

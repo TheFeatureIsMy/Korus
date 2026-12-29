@@ -2384,18 +2384,21 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
   );
   const builtBinaries: string[] = [];
   const builtLibraries: string[] = [];
+  const isMac = input.platform === "mac";
 
   for (const rustTarget of rustTargets) {
     if (!reuseResourceMonitor) {
-      const spawnCommand = yield* resolveSpawnCommand("cargo", [
+      const cargoArgs = [
         "build",
         "--locked",
         "--release",
+        ...(isMac ? ["--lib"] : []),
         "--manifest-path",
         manifestPath,
         "--target",
         rustTarget,
-      ]);
+      ];
+      const spawnCommand = yield* resolveSpawnCommand("cargo", cargoArgs);
       yield* runCommand(
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
           cwd: input.repoRoot,
@@ -2408,27 +2411,7 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
       );
     }
 
-    const binaryPath = path.join(
-      input.repoRoot,
-      "native/resource-monitor/target",
-      rustTarget,
-      "release",
-      executableName,
-    );
-    if (!(yield* fs.exists(binaryPath))) {
-      return yield* new ResourceMonitorBuildOutputMissingError({
-        binaryPath,
-        rustTarget,
-        platform: input.platform,
-        arch: input.arch,
-      });
-    }
-    if (reuseResourceMonitor) {
-      yield* Effect.log(`[desktop-artifact] Reusing cached resource monitor (${rustTarget}).`);
-    }
-    builtBinaries.push(binaryPath);
-
-    if (input.platform === "mac") {
+    if (isMac) {
       const libraryPath = path.join(
         input.repoRoot,
         "native/resource-monitor/target",
@@ -2444,29 +2427,54 @@ export const stageResourceMonitor = Effect.fn("stageResourceMonitor")(function* 
           arch: input.arch,
         });
       }
+      if (reuseResourceMonitor) {
+        yield* Effect.log(`[desktop-artifact] Reusing cached resource monitor (${rustTarget}).`);
+      }
       builtLibraries.push(libraryPath);
+    } else {
+      const binaryPath = path.join(
+        input.repoRoot,
+        "native/resource-monitor/target",
+        rustTarget,
+        "release",
+        executableName,
+      );
+      if (!(yield* fs.exists(binaryPath))) {
+        return yield* new ResourceMonitorBuildOutputMissingError({
+          binaryPath,
+          rustTarget,
+          platform: input.platform,
+          arch: input.arch,
+        });
+      }
+      if (reuseResourceMonitor) {
+        yield* Effect.log(`[desktop-artifact] Reusing cached resource monitor (${rustTarget}).`);
+      }
+      builtBinaries.push(binaryPath);
     }
   }
 
   const destinationDirectory = path.join(input.stageResourcesDir, "resource-monitor");
-  const destinationPath = path.join(destinationDirectory, executableName);
   yield* fs.remove(destinationDirectory, { recursive: true, force: true }).pipe(Effect.ignore);
   yield* fs.makeDirectory(destinationDirectory, { recursive: true });
 
-  if (builtBinaries.length === 1) {
-    yield* fs.copyFile(builtBinaries[0]!, destinationPath);
-  } else {
-    yield* runCommand(
-      ChildProcess.make("lipo", ["-create", ...builtBinaries, "-output", destinationPath]),
-      {
-        label: "lipo resource monitor universal binary",
-        verbose: input.verbose,
-      },
-    );
-  }
+  if (builtBinaries.length > 0) {
+    const destinationPath = path.join(destinationDirectory, executableName);
+    if (builtBinaries.length === 1) {
+      yield* fs.copyFile(builtBinaries[0]!, destinationPath);
+    } else {
+      yield* runCommand(
+        ChildProcess.make("lipo", ["-create", ...builtBinaries, "-output", destinationPath]),
+        {
+          label: "lipo resource monitor universal binary",
+          verbose: input.verbose,
+        },
+      );
+    }
 
-  if (input.platform !== "win") {
-    yield* fs.chmod(destinationPath, 0o755);
+    if (input.platform !== "win") {
+      yield* fs.chmod(destinationPath, 0o755);
+    }
   }
 
   if (builtLibraries.length > 0) {

@@ -707,11 +707,16 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
   // checkout or worktree does not have yet.
   if (input.mode !== "dev:web") {
     const crate = path.join(repoRoot, "native/resource-monitor");
-    const binary =
-      (yield* HostProcess.Platform) === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
+    const platform = yield* HostProcess.Platform;
+    const artifact =
+      platform === "darwin"
+        ? "libkorus_resource_monitor.dylib"
+        : platform === "win32"
+          ? "t3-resource-monitor.exe"
+          : "t3-resource-monitor";
     if (
-      !(yield* exists(path.join(crate, "target/release", binary))) &&
-      !(yield* exists(path.join(crate, "target/debug", binary)))
+      !(yield* exists(path.join(crate, "target/release", artifact))) &&
+      !(yield* exists(path.join(crate, "target/debug", artifact)))
     ) {
       yield* Effect.logInfo("[dev-runner] building the resource monitor (first start only).");
       const exitCode = yield* ChildProcess.make(

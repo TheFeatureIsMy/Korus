@@ -171,8 +171,14 @@ const logBackendObservabilitySettingsReadFailure = (
   );
 };
 
+const MAC_RESOURCE_MONITOR_LIBRARY_NAME = "libkorus_resource_monitor.dylib";
+
 function resourceMonitorBinaryName(platform: NodeJS.Platform): string {
   return platform === "win32" ? "t3-resource-monitor.exe" : "t3-resource-monitor";
+}
+
+function macResourceMonitorRustTarget(arch: string): string {
+  return arch === "arm64" ? "aarch64-apple-darwin" : "x86_64-apple-darwin";
 }
 
 const resolveResourceMonitorPath = Effect.fn(
@@ -181,24 +187,67 @@ const resolveResourceMonitorPath = Effect.fn(
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const binaryName = resourceMonitorBinaryName(environment.platform);
-  const candidates = environment.isDevelopment
-    ? [
-        environment.path.join(
-          environment.rootDir,
-          "native/resource-monitor/target/release",
-          binaryName,
-        ),
-        environment.path.join(
-          environment.rootDir,
-          "native/resource-monitor/target/debug",
-          binaryName,
-        ),
-      ]
-    : environment.isPackaged
-      ? [environment.path.join(environment.resourcesPath, "resource-monitor", binaryName)]
-      : environment.resolveResourcePathCandidates(
-          environment.path.join("resource-monitor", binaryName),
-        );
+  const candidates =
+    environment.platform === "darwin"
+      ? environment.isDevelopment
+        ? [
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target",
+              macResourceMonitorRustTarget(environment.processArch),
+              "release",
+              MAC_RESOURCE_MONITOR_LIBRARY_NAME,
+            ),
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target/release",
+              MAC_RESOURCE_MONITOR_LIBRARY_NAME,
+            ),
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target/debug",
+              MAC_RESOURCE_MONITOR_LIBRARY_NAME,
+            ),
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target/release",
+              binaryName,
+            ),
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target/debug",
+              binaryName,
+            ),
+          ]
+        : environment.isPackaged
+          ? [
+              environment.path.join(
+                environment.resourcesPath,
+                "resource-monitor",
+                MAC_RESOURCE_MONITOR_LIBRARY_NAME,
+              ),
+            ]
+          : environment.resolveResourcePathCandidates(
+              environment.path.join("resource-monitor", MAC_RESOURCE_MONITOR_LIBRARY_NAME),
+            )
+      : environment.isDevelopment
+        ? [
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target/release",
+              binaryName,
+            ),
+            environment.path.join(
+              environment.rootDir,
+              "native/resource-monitor/target/debug",
+              binaryName,
+            ),
+          ]
+        : environment.isPackaged
+          ? [environment.path.join(environment.resourcesPath, "resource-monitor", binaryName)]
+          : environment.resolveResourcePathCandidates(
+              environment.path.join("resource-monitor", binaryName),
+            );
 
   for (const candidate of candidates) {
     if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
