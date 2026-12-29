@@ -7,6 +7,18 @@
       "types": "./src/formatBytes.ts",
       "import": "./src/formatBytes.ts"
     },
+    "./korusCloudApi": {
+      "types": "./src/korusCloudApi.ts",
+      "import": "./src/korusCloudApi.ts"
+    },
+    "./korusDeviceApproval": {
+      "types": "./src/korusDeviceApproval.ts",
+      "import": "./src/korusDeviceApproval.ts"
+    },
+    "./korusTunnelProtocol": {
+      "types": "./src/korusTunnelProtocol.ts",
+      "import": "./src/korusTunnelProtocol.ts"
+    },
     "./messageTimestamp": {
       "types": "./src/messageTimestamp.ts",
       "import": "./src/messageTimestamp.ts"

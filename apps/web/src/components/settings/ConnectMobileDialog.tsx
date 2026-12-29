@@ -218,7 +218,8 @@ export function ConnectMobileDialog({
     endpoint !== null &&
     quickTunnelStatus?.state === "running" &&
     ((activeTab === "cloudflared" &&
-      (quickTunnelStatus.activeProvider === "cloudflared" ||
+      (quickTunnelStatus.activeProvider === "korus-cloud" ||
+        quickTunnelStatus.activeProvider === "cloudflared" ||
         quickTunnelStatus.activeProvider === "ssh-relay")) ||
       (activeTab === "tailscale" && quickTunnelStatus.activeProvider === "tailscale-funnel"));
 

@@ -151,6 +151,7 @@ import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as ProviderUsageLimitsIngestion from "./provider/ProviderUsageLimitsIngestion.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as GatewaySidecarService from "./gateway/GatewaySidecarService.ts";
+import * as KorusActivityPublisher from "./cloud/KorusActivityPublisher.ts";
 import * as QuickTunnelService from "./cloud/QuickTunnelService.ts";
 import * as SshBootstrapService from "./cloud/SshBootstrapService.ts";
 import * as PluginRegistryService from "./plugins/PluginRegistryService.ts";
@@ -782,6 +783,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerThreadPullRequestWorker,
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
+  KorusActivityPublisher.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
       const service = yield* PullRequestSyncReactor.PullRequestSyncReactor;

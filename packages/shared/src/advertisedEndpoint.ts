@@ -6,6 +6,7 @@ import type {
   AdvertisedEndpointSource,
   AdvertisedEndpointStatus,
 } from "@t3tools/contracts";
+import { normalizeRemotePathname } from "./remote.ts";
 
 export interface CreateAdvertisedEndpointInput {
   readonly id: string;
@@ -32,7 +33,7 @@ export function normalizeHttpBaseUrl(rawValue: string): string {
     throw new Error(`Endpoint must use HTTP or HTTPS. Received ${url.protocol}`);
   }
 
-  url.pathname = "/";
+  url.pathname = normalizeRemotePathname(url.pathname);
   url.search = "";
   url.hash = "";
   return url.toString();

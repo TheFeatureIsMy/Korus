@@ -458,14 +458,19 @@ export function quickTunnelToAdvertisedEndpoint(
     return null;
   }
   const wsProtocol = parsed.protocol === "https:" ? "wss:" : "ws:";
+  const basePath = parsed.pathname.replace(/\/+$/, "");
+  const httpBaseUrl = `${parsed.origin}${basePath}`;
+  const wsBaseUrl = `${wsProtocol}//${parsed.host}${basePath}`;
   const label =
-    status.activeProvider === "cloudflared"
-      ? resolve(msg("Cloudflare Quick Tunnel"))
-      : status.activeProvider === "tailscale-funnel"
-        ? resolve(msg("Tailscale Funnel"))
-        : resolve(msg("Cloud SSH Relay"));
+    status.activeProvider === "korus-cloud"
+      ? resolve(msg("Korus Cloud Relay"))
+      : status.activeProvider === "cloudflared"
+        ? resolve(msg("Cloudflare Quick Tunnel"))
+        : status.activeProvider === "tailscale-funnel"
+          ? resolve(msg("Tailscale Funnel"))
+          : resolve(msg("Cloud SSH Relay"));
   return {
-    id: `quick-tunnel:${status.activeProvider}:${parsed.origin}`,
+    id: `quick-tunnel:${status.activeProvider}:${httpBaseUrl}`,
     label,
     provider: {
       id: "quick-tunnel",
@@ -473,8 +478,8 @@ export function quickTunnelToAdvertisedEndpoint(
       kind: "tunnel",
       isAddon: true,
     },
-    httpBaseUrl: parsed.origin,
-    wsBaseUrl: `${wsProtocol}//${parsed.host}`,
+    httpBaseUrl,
+    wsBaseUrl,
     reachability: "public",
     compatibility: {
       hostedHttpsApp: parsed.protocol === "https:" ? "compatible" : "mixed-content-blocked",

@@ -3,6 +3,7 @@ import { IsoDateTime, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { RelayClientInstallProgressStageSchema } from "./relayClient.ts";
 
 export const QuickTunnelProvider = Schema.Literals([
+  "korus-cloud",
   "cloudflared",
   "tailscale-funnel",
   "ssh-relay",
@@ -138,6 +139,50 @@ export const SshRelaySaveConfigInput = Schema.Struct({
 });
 export type SshRelaySaveConfigInput = typeof SshRelaySaveConfigInput.Type;
 
+export const KorusCloudAuthMode = Schema.Literals(["login", "register"]);
+export type KorusCloudAuthMode = typeof KorusCloudAuthMode.Type;
+
+export const KorusCloudConfig = Schema.Struct({
+  cloudUrl: TrimmedNonEmptyString,
+  email: TrimmedNonEmptyString,
+  environmentId: TrimmedNonEmptyString,
+  label: TrimmedNonEmptyString,
+  slug: TrimmedNonEmptyString,
+  publicUrl: TrimmedNonEmptyString,
+  tunnelWsUrl: TrimmedNonEmptyString,
+});
+export type KorusCloudConfig = typeof KorusCloudConfig.Type;
+
+export const KorusDeviceApprovalRequest = Schema.Struct({
+  requestId: TrimmedNonEmptyString,
+  deviceLabel: TrimmedNonEmptyString,
+  verificationCode: TrimmedNonEmptyString,
+  createdAt: TrimmedNonEmptyString,
+  expiresAt: TrimmedNonEmptyString,
+});
+export type KorusDeviceApprovalRequest = typeof KorusDeviceApprovalRequest.Type;
+
+export const KorusDeviceApprovalDecision = Schema.Literals(["approve", "deny"]);
+export type KorusDeviceApprovalDecision = typeof KorusDeviceApprovalDecision.Type;
+
+export const KorusCloudResolveDeviceApprovalInput = Schema.Struct({
+  requestId: TrimmedNonEmptyString,
+  decision: KorusDeviceApprovalDecision,
+});
+export type KorusCloudResolveDeviceApprovalInput = typeof KorusCloudResolveDeviceApprovalInput.Type;
+
+export const KorusCloudConnectInput = Schema.Struct({
+  cloudUrl: TrimmedNonEmptyString,
+  email: TrimmedNonEmptyString,
+  password: TrimmedNonEmptyString,
+  mode: Schema.optional(KorusCloudAuthMode),
+  displayName: Schema.optional(TrimmedNonEmptyString),
+  inviteCode: Schema.optional(TrimmedNonEmptyString),
+  label: Schema.optional(TrimmedNonEmptyString),
+  autoStart: Schema.optional(Schema.Boolean),
+});
+export type KorusCloudConnectInput = typeof KorusCloudConnectInput.Type;
+
 export const QuickTunnelProviderAvailability = Schema.Struct({
   provider: QuickTunnelProvider,
   installed: Schema.Boolean,
@@ -155,6 +200,8 @@ export const QuickTunnelStatus = Schema.Struct({
   startedAt: Schema.NullOr(IsoDateTime),
   lastError: Schema.NullOr(Schema.String),
   installStage: Schema.optional(Schema.NullOr(RelayClientInstallProgressStageSchema)),
+  korusCloudConfig: Schema.optional(Schema.NullOr(KorusCloudConfig)),
+  pendingDeviceApprovals: Schema.optional(Schema.Array(KorusDeviceApprovalRequest)),
   sshRelayConfig: Schema.optional(Schema.NullOr(SshRelayConfig)),
   hasAliyunCredentials: Schema.optional(Schema.Boolean),
   maskedAliyunAccessKeyId: Schema.optional(Schema.NullOr(Schema.String)),

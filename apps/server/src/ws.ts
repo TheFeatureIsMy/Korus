@@ -7,6 +7,8 @@ import {
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { sealDeviceApproval } from "@t3tools/shared/korusDeviceApproval";
+import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
@@ -129,6 +131,7 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  QuickTunnelError,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -3592,6 +3595,74 @@ export const layerWsRpc = (
           quickTunnel.sshRelayOneClickEnable(input),
         [WS_METHODS.quickTunnelAliyunListInstances]: (input) =>
           quickTunnel.aliyunListInstances(input),
+        [WS_METHODS.quickTunnelKorusCloudConnect]: (input) => quickTunnel.korusCloudConnect(input),
+        [WS_METHODS.quickTunnelKorusCloudDisconnect]: (_input) => quickTunnel.korusCloudDisconnect,
+        [WS_METHODS.quickTunnelKorusCloudResolveDeviceApproval]: Effect.fn(
+          "ws.quickTunnel.korusCloudResolveDeviceApproval",
+        )(function* (input) {
+          if (input.decision === "deny") {
+            return yield* quickTunnel.korusCloudFinishDeviceApproval({
+              requestId: input.requestId,
+              decision: "deny",
+            });
+          }
+          const request = yield* quickTunnel.korusCloudPrepareDeviceApproval(input.requestId);
+          const issued = yield* serverAuth
+            .issuePairingCredential({ label: request.deviceLabel })
+            .pipe(
+              Effect.mapError((cause) => {
+                const refused =
+                  typeof cause === "object" &&
+                  cause !== null &&
+                  "_tag" in cause &&
+                  cause._tag === "ManagedPolicyRefusedError" &&
+                  "message" in cause &&
+                  typeof cause.message === "string"
+                    ? cause.message
+                    : null;
+                return new QuickTunnelError({
+                  operation: "korusCloudResolveDeviceApproval",
+                  detail: refused ?? "Could not issue a pairing credential for this phone.",
+                  cause,
+                });
+              }),
+            );
+          const status = yield* quickTunnel.getStatus;
+          const publicUrl = status.publicUrl ?? status.korusCloudConfig?.publicUrl ?? null;
+          if (!publicUrl) {
+            return yield* new QuickTunnelError({
+              operation: "korusCloudResolveDeviceApproval",
+              detail: "Korus Cloud tunnel has no public URL yet.",
+            });
+          }
+          const pairingUrl = yield* Effect.try({
+            try: () => setPairingTokenOnUrl(new URL(publicUrl), issued.credential).toString(),
+            catch: (cause) =>
+              new QuickTunnelError({
+                operation: "korusCloudResolveDeviceApproval",
+                detail: "Korus Cloud public URL is not a valid pairing target.",
+                cause,
+              }),
+          });
+          const sealedCredential = yield* Effect.tryPromise({
+            try: () =>
+              sealDeviceApproval({
+                recipientPublicJwk: request.publicJwk,
+                pairingUrl,
+              }),
+            catch: (cause) =>
+              new QuickTunnelError({
+                operation: "korusCloudResolveDeviceApproval",
+                detail: "Could not seal the pairing credential for this phone.",
+                cause,
+              }),
+          });
+          return yield* quickTunnel.korusCloudFinishDeviceApproval({
+            requestId: input.requestId,
+            decision: "approve",
+            sealedCredential,
+          });
+        }),
         [WS_METHODS.pluginList]: (input) => pluginRegistry.list(input),
         [WS_METHODS.pluginSetEnabled]: (input) => pluginRegistry.setEnabled(input),
         [WS_METHODS.sshBootstrapInspect]: (input) => sshBootstrap.inspect(input),

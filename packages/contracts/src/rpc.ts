@@ -494,6 +494,8 @@ import {
 import {
   AliyunListInstancesInput,
   AliyunListInstancesResult,
+  KorusCloudConnectInput,
+  KorusCloudResolveDeviceApprovalInput,
   QuickTunnelError,
   QuickTunnelStartInput,
   QuickTunnelStatus,
@@ -941,6 +943,9 @@ export const WS_METHODS = {
   quickTunnelSshRelayProvision: "quickTunnel.sshRelayProvision",
   quickTunnelSshRelayOneClickEnable: "quickTunnel.sshRelayOneClickEnable",
   quickTunnelAliyunListInstances: "quickTunnel.aliyunListInstances",
+  quickTunnelKorusCloudConnect: "quickTunnel.korusCloudConnect",
+  quickTunnelKorusCloudDisconnect: "quickTunnel.korusCloudDisconnect",
+  quickTunnelKorusCloudResolveDeviceApproval: "quickTunnel.korusCloudResolveDeviceApproval",
   pluginList: "plugin.list",
   pluginSetEnabled: "plugin.setEnabled",
   sshBootstrapInspect: "sshBootstrap.inspect",
@@ -1439,6 +1444,27 @@ const WsQuickTunnelAliyunListInstancesRpc = Rpc.make(WS_METHODS.quickTunnelAliyu
   success: AliyunListInstancesResult,
   error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
 });
+
+const WsQuickTunnelKorusCloudConnectRpc = Rpc.make(WS_METHODS.quickTunnelKorusCloudConnect, {
+  payload: KorusCloudConnectInput,
+  success: QuickTunnelStatus,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelKorusCloudDisconnectRpc = Rpc.make(WS_METHODS.quickTunnelKorusCloudDisconnect, {
+  payload: Schema.Struct({}),
+  success: QuickTunnelStatus,
+  error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+});
+
+const WsQuickTunnelKorusCloudResolveDeviceApprovalRpc = Rpc.make(
+  WS_METHODS.quickTunnelKorusCloudResolveDeviceApproval,
+  {
+    payload: KorusCloudResolveDeviceApprovalInput,
+    success: QuickTunnelStatus,
+    error: Schema.Union([QuickTunnelError, EnvironmentAuthorizationError]),
+  },
+);
 
 const WsPluginListRpc = Rpc.make(WS_METHODS.pluginList, {
   payload: PluginListInput,
@@ -3511,6 +3537,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsQuickTunnelSshRelayProvisionRpc,
   WsQuickTunnelSshRelayOneClickEnableRpc,
   WsQuickTunnelAliyunListInstancesRpc,
+  WsQuickTunnelKorusCloudConnectRpc,
+  WsQuickTunnelKorusCloudDisconnectRpc,
+  WsQuickTunnelKorusCloudResolveDeviceApprovalRpc,
   WsPluginListRpc,
   WsPluginSetEnabledRpc,
   WsSshBootstrapInspectRpc,

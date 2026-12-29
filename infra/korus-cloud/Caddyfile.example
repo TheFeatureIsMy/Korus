@@ -1,0 +1,14 @@
+# Copy to ./Caddyfile and replace cloud.example.com with your domain.
+# Single-domain mode (path routing: https://cloud.example.com/e/<slug>):
+cloud.example.com {
+	reverse_proxy korus-cloud:8787 {
+		flush_interval -1
+	}
+}
+
+# Optional wildcard subdomain mode (requires DNS-01 TLS challenge plugin for Caddy):
+# *.relay.example.com {
+# 	reverse_proxy korus-cloud:8787 {
+# 		flush_interval -1
+# 	}
+# }

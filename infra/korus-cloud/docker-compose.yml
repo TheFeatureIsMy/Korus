@@ -1,0 +1,49 @@
+services:
+  korus-cloud:
+    build:
+      context: ../..
+      dockerfile: infra/korus-cloud/Dockerfile
+    restart: unless-stopped
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      KORUS_CLOUD_DATA_DIR: "/data"
+      # Public HTTPS origin of your Korus Cloud instance:
+      KORUS_CLOUD_PUBLIC_URL: "${KORUS_CLOUD_PUBLIC_URL:-https://cloud.example.com}"
+      # Optional wildcard subdomain for environments (<slug>.<KORUS_CLOUD_RELAY_DOMAIN>).
+      # Leave empty to use single-domain path routing: https://cloud.example.com/e/<slug>
+      KORUS_CLOUD_RELAY_DOMAIN: "${KORUS_CLOUD_RELAY_DOMAIN:-}"
+      # Optional invite code to restrict user sign-up on private deployments:
+      KORUS_CLOUD_INVITE_CODE: "${KORUS_CLOUD_INVITE_CODE:-}"
+      # Optional APNs (iOS) push notification credentials:
+      APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
+      APNS_KEY_ID: "${APNS_KEY_ID:-}"
+      APNS_BUNDLE_ID: "${APNS_BUNDLE_ID:-com.korus.app}"
+      APNS_PRIVATE_KEY: "${APNS_PRIVATE_KEY:-}"
+      APNS_SANDBOX: "${APNS_SANDBOX:-false}"
+      # Optional FCM HTTP v1 (Android) service account JSON:
+      FCM_PROJECT_ID: "${FCM_PROJECT_ID:-}"
+      FCM_SERVICE_ACCOUNT_JSON: "${FCM_SERVICE_ACCOUNT_JSON:-}"
+    volumes:
+      - korus_cloud_data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+
+  # Uncomment Caddy for automatic Let's Encrypt HTTPS on ports 80/443:
+  # caddy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - korus-cloud
+
+volumes:
+  korus_cloud_data:
+  # caddy_data:
+  # caddy_config:

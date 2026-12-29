@@ -6,8 +6,15 @@ const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
-const APP_LINK_PROTOCOL = /^t3code(?:-[a-z]+)?:$/;
+const APP_LINK_PROTOCOL = /^(?:t3code|korus)(?:-[a-z]+)?:$/;
+const KORUS_CLOUD_ENV_PATH_PREFIX = /^(\/e\/[a-z0-9-]+)(?:\/|$)/i;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
+
+/** Preserves self-hosted Korus Cloud `/e/<slug>/` path prefixes while normalizing all other paths to `/`. */
+export const normalizeRemotePathname = (pathname: string): string => {
+  const match = KORUS_CLOUD_ENV_PATH_PREFIX.exec(pathname);
+  return match?.[1] ? `${match[1]}/` : "/";
+};
 
 export const readHashParams = (url: URL): URLSearchParams =>
   new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
@@ -101,7 +108,7 @@ const normalizeRemoteBaseUrl = (
       protocol: url.protocol,
     });
   }
-  url.pathname = "/";
+  url.pathname = normalizeRemotePathname(url.pathname);
   url.search = "";
   url.hash = "";
   return url;
@@ -114,7 +121,7 @@ const toHttpBaseUrl = (url: URL): string => {
   } else if (next.protocol === "wss:") {
     next.protocol = "https:";
   }
-  next.pathname = "/";
+  next.pathname = normalizeRemotePathname(next.pathname);
   next.search = "";
   next.hash = "";
   return next.toString();
@@ -127,7 +134,7 @@ const toWsBaseUrl = (url: URL): string => {
   } else if (next.protocol === "https:") {
     next.protocol = "wss:";
   }
-  next.pathname = "/";
+  next.pathname = normalizeRemotePathname(next.pathname);
   next.search = "";
   next.hash = "";
   return next.toString();

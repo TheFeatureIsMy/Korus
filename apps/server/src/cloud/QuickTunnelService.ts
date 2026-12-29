@@ -1,6 +1,9 @@
 import {
   type AliyunListInstancesInput,
   type AliyunListInstancesResult,
+  KorusCloudConfig,
+  type KorusCloudConnectInput,
+  type KorusDeviceApprovalRequest,
   QuickTunnelError,
   type QuickTunnelProvider,
   type QuickTunnelProviderAvailability,
@@ -18,6 +21,7 @@ import {
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -49,6 +53,20 @@ import {
   runAliyunCloudAssistantScript,
 } from "./AliyunCloudRelay.ts";
 import {
+  authenticateKorusCloud,
+  decideKorusDeviceApproval,
+  getKorusDeviceApproval,
+  type KorusDeviceApprovalDetail,
+  linkKorusCloudEnvironment,
+  listKorusDeviceApprovals,
+  mintKorusCloudTunnelToken,
+  normalizeKorusCloudOrigin,
+  postKorusCloudActivity,
+  refreshKorusCloudSession,
+  unlinkKorusCloudEnvironment,
+} from "./KorusCloudClient.ts";
+import { startKorusWssTunnel } from "./KorusWssTunnel.ts";
+import {
   type RemoteScriptRunner,
   buildSshReverseTunnelArgs,
   probeSshRelayServer,
@@ -63,10 +81,27 @@ const STARTUP_WAIT_TIMEOUT = "15 seconds";
 const SSH_STARTUP_STABILITY_DELAY = Duration.millis(2200);
 const SSH_RECONNECT_DELAYS_MS = [2000, 5000, 10000, 20000] as const;
 const SSH_RELAY_CONFIG_FILENAME = "ssh-relay.json";
+const KORUS_CLOUD_CONFIG_FILENAME = "korus-cloud.json";
+const KORUS_CLOUD_REFRESH_SECRET_KEY = "quick-tunnel:korus-cloud-refresh:v1";
+const KORUS_CLOUD_REFRESH_FALLBACK_FILENAME = "korus-cloud-refresh.json";
+const KORUS_CLOUD_ACCESS_TOKEN_FRESH_MS = 12 * 60 * 1000;
 const ALIYUN_SECRET_STORE_KEY = "quick-tunnel:aliyun-ak-sk:v1";
 const ALIYUN_SECRET_FALLBACK_FILENAME = "aliyun-relay-secret.json";
 const decodeSshRelayConfigJson = Schema.decodeUnknownEffect(Schema.fromJsonString(SshRelayConfig));
 const encodeSshRelayConfigJson = Schema.encodeEffect(Schema.fromJsonString(SshRelayConfig));
+const decodeKorusCloudConfigJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(KorusCloudConfig),
+);
+const encodeKorusCloudConfigJson = Schema.encodeEffect(Schema.fromJsonString(KorusCloudConfig));
+const KorusCloudRefreshSchema = Schema.Struct({
+  refreshToken: Schema.String,
+});
+const decodeKorusCloudRefreshJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(KorusCloudRefreshSchema),
+);
+const encodeKorusCloudRefreshJson = Schema.encodeEffect(
+  Schema.fromJsonString(KorusCloudRefreshSchema),
+);
 const AliyunCredentialsSchema = Schema.Struct({
   accessKeyId: Schema.String,
   accessKeySecret: Schema.String,
@@ -103,6 +138,25 @@ export const tailscaleFunnelAlreadyActive = (statusOutput: string): boolean => {
   return normalized.includes("(funnel on)") || normalized.includes("funnel on");
 };
 
+const isKorusCloudAuthFailure = (error: QuickTunnelError): boolean => {
+  const detail = error.detail.toLowerCase();
+  return (
+    detail.includes("expired access token") ||
+    detail.includes("missing bearer") ||
+    detail.includes("http 401")
+  );
+};
+
+interface CachedKorusCloudAccessToken {
+  readonly token: string;
+  readonly obtainedAt: number;
+}
+
+interface DeviceApprovalWatch {
+  readonly epoch: number;
+  readonly requests: ReadonlyArray<KorusDeviceApprovalRequest>;
+}
+
 export interface QuickTunnelServiceShape {
   readonly getStatus: Effect.Effect<QuickTunnelStatus, QuickTunnelError>;
   readonly start: (
@@ -124,6 +178,30 @@ export interface QuickTunnelServiceShape {
   readonly aliyunListInstances: (
     input: AliyunListInstancesInput,
   ) => Effect.Effect<AliyunListInstancesResult, QuickTunnelError>;
+  readonly korusCloudConnect: (
+    input: KorusCloudConnectInput,
+  ) => Effect.Effect<QuickTunnelStatus, QuickTunnelError>;
+  readonly korusCloudDisconnect: Effect.Effect<QuickTunnelStatus, QuickTunnelError>;
+  readonly korusCloudPrepareDeviceApproval: (
+    requestId: string,
+  ) => Effect.Effect<KorusDeviceApprovalDetail, QuickTunnelError>;
+  readonly korusCloudFinishDeviceApproval: (input: {
+    readonly requestId: string;
+    readonly decision: "approve" | "deny";
+    readonly sealedCredential?: string;
+  }) => Effect.Effect<QuickTunnelStatus, QuickTunnelError>;
+  readonly reportKorusCloudActivity: (
+    input: KorusCloudActivityReport,
+  ) => Effect.Effect<void, QuickTunnelError>;
+}
+
+export interface KorusCloudActivityReport {
+  readonly title: string;
+  readonly body: string;
+  readonly encryptedPayload: string;
+  readonly localEnvironmentId: string;
+  readonly threadId: string;
+  readonly deepLink: string;
 }
 
 const unconfiguredTunnelError = () =>
@@ -144,6 +222,11 @@ export class QuickTunnelService extends Context.Reference<QuickTunnelServiceShap
       sshRelayProvision: () => Effect.fail(unconfiguredTunnelError()),
       sshRelayOneClickEnable: () => Effect.fail(unconfiguredTunnelError()),
       aliyunListInstances: () => Effect.fail(unconfiguredTunnelError()),
+      korusCloudConnect: () => Effect.fail(unconfiguredTunnelError()),
+      korusCloudDisconnect: Effect.fail(unconfiguredTunnelError()),
+      korusCloudPrepareDeviceApproval: () => Effect.fail(unconfiguredTunnelError()),
+      korusCloudFinishDeviceApproval: () => Effect.fail(unconfiguredTunnelError()),
+      reportKorusCloudActivity: () => Effect.fail(unconfiguredTunnelError()),
     }),
   },
 ) {}
@@ -234,6 +317,19 @@ const runCommandText = Effect.fn("QuickTunnel.runCommandText")(function* (
   ).pipe(Effect.orElseSucceed(() => null));
 });
 
+function parseTargetLoopbackPort(targetUrl: string, fallbackPort: number): number {
+  try {
+    const parsedTarget = new URL(targetUrl);
+    const parsedPort = Number(parsedTarget.port);
+    if (Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535) {
+      return parsedPort;
+    }
+  } catch {
+    // Keep fallback port.
+  }
+  return fallbackPort;
+}
+
 export const make = Effect.gen(function* () {
   const serverConfig = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -241,18 +337,155 @@ export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const hostEnv = yield* HostProcess.Environment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const random = Option.getOrUndefined(yield* Effect.serviceOption(SecureRandom.SecureRandom));
   const relayClient = Option.getOrUndefined(yield* Effect.serviceOption(RelayClient.RelayClient));
   const secretStore = Option.getOrUndefined(
     yield* Effect.serviceOption(ServerSecretStore.ServerSecretStore),
   );
   const lock = yield* Semaphore.make(1);
+  const refreshLock = yield* Semaphore.make(1);
   const stateRef = yield* Ref.make<RuntimeTunnelState>(EMPTY_RUNTIME_STATE);
+  const accessTokenRef = yield* Ref.make<CachedKorusCloudAccessToken | null>(null);
+  const approvalWatchRef = yield* Ref.make<DeviceApprovalWatch>({ epoch: 0, requests: [] });
   const sshRelayConfigPath = serverConfig.stateDir
     ? path.join(serverConfig.stateDir, SSH_RELAY_CONFIG_FILENAME)
+    : null;
+  const korusCloudConfigPath = serverConfig.stateDir
+    ? path.join(serverConfig.stateDir, KORUS_CLOUD_CONFIG_FILENAME)
+    : null;
+  const korusCloudRefreshFallbackPath = serverConfig.stateDir
+    ? path.join(serverConfig.stateDir, KORUS_CLOUD_REFRESH_FALLBACK_FILENAME)
     : null;
   const aliyunSecretFallbackPath = serverConfig.stateDir
     ? path.join(serverConfig.stateDir, ALIYUN_SECRET_FALLBACK_FILENAME)
     : null;
+
+  const loadKorusCloudConfig = Effect.fn("QuickTunnel.loadKorusCloudConfig")(function* () {
+    if (!korusCloudConfigPath) return null;
+    const raw = yield* fs
+      .readFileString(korusCloudConfigPath)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (!raw) return null;
+    return yield* decodeKorusCloudConfigJson(raw).pipe(Effect.orElseSucceed(() => null));
+  });
+
+  const saveKorusCloudConfig = Effect.fn("QuickTunnel.saveKorusCloudConfig")(function* (
+    config: KorusCloudConfig | null,
+  ) {
+    if (!korusCloudConfigPath) return;
+    if (config === null) {
+      yield* fs.remove(korusCloudConfigPath, { force: true }).pipe(Effect.ignore);
+      return;
+    }
+    const serialized = yield* encodeKorusCloudConfigJson(config).pipe(
+      Effect.mapError(
+        (cause) =>
+          new QuickTunnelError({
+            operation: "korusCloudConnect",
+            detail: "Failed to encode Korus Cloud configuration.",
+            cause,
+          }),
+      ),
+    );
+    yield* fs
+      .makeDirectory(path.dirname(korusCloudConfigPath), { recursive: true })
+      .pipe(Effect.ignore);
+    yield* writeFileStringAtomically({
+      filePath: korusCloudConfigPath,
+      contents: `${serialized}\n`,
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(
+        (cause) =>
+          new QuickTunnelError({
+            operation: "korusCloudConnect",
+            detail: "Failed to persist Korus Cloud configuration.",
+            cause,
+          }),
+      ),
+    );
+  });
+
+  const loadKorusCloudRefreshToken = Effect.fn("QuickTunnel.loadKorusCloudRefreshToken")(
+    function* () {
+      if (secretStore) {
+        const stored = yield* secretStore
+          .get(KORUS_CLOUD_REFRESH_SECRET_KEY)
+          .pipe(Effect.orElseSucceed(() => Option.none<Uint8Array>()));
+        if (Option.isSome(stored)) {
+          const text = Buffer.from(stored.value).toString("utf8");
+          const decoded = yield* decodeKorusCloudRefreshJson(text).pipe(
+            Effect.orElseSucceed(() => null),
+          );
+          if (decoded) return decoded.refreshToken;
+        }
+      }
+      if (!korusCloudRefreshFallbackPath) return null;
+      const raw = yield* fs
+        .readFileString(korusCloudRefreshFallbackPath)
+        .pipe(Effect.orElseSucceed(() => null));
+      if (!raw) return null;
+      const decoded = yield* decodeKorusCloudRefreshJson(raw).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      return decoded?.refreshToken ?? null;
+    },
+  );
+
+  const saveKorusCloudRefreshToken = Effect.fn("QuickTunnel.saveKorusCloudRefreshToken")(function* (
+    refreshToken: string | null,
+  ) {
+    if (refreshToken === null) {
+      if (secretStore) {
+        yield* secretStore.remove(KORUS_CLOUD_REFRESH_SECRET_KEY).pipe(Effect.ignore);
+      }
+      if (korusCloudRefreshFallbackPath) {
+        yield* fs.remove(korusCloudRefreshFallbackPath, { force: true }).pipe(Effect.ignore);
+      }
+      return;
+    }
+    const serialized = yield* encodeKorusCloudRefreshJson({ refreshToken }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new QuickTunnelError({
+            operation: "korusCloudConnect",
+            detail: "Failed to encode Korus Cloud refresh token.",
+            cause,
+          }),
+      ),
+    );
+    if (secretStore) {
+      const stored = yield* secretStore
+        .set(KORUS_CLOUD_REFRESH_SECRET_KEY, Buffer.from(serialized, "utf8"))
+        .pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        );
+      if (stored) {
+        if (korusCloudRefreshFallbackPath) {
+          yield* fs.remove(korusCloudRefreshFallbackPath, { force: true }).pipe(Effect.ignore);
+        }
+        return;
+      }
+    }
+    if (korusCloudRefreshFallbackPath) {
+      yield* fs
+        .makeDirectory(path.dirname(korusCloudRefreshFallbackPath), { recursive: true })
+        .pipe(Effect.ignore);
+      yield* writeFileStringAtomically({
+        filePath: korusCloudRefreshFallbackPath,
+        contents: `${serialized}\n`,
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.ignore,
+      );
+      if (platform !== "win32") {
+        yield* fs.chmod(korusCloudRefreshFallbackPath, 0o600).pipe(Effect.ignore);
+      }
+    }
+  });
 
   const loadAliyunCredentials = Effect.fn("QuickTunnel.loadAliyunCredentials")(function* () {
     if (secretStore) {
@@ -462,6 +695,12 @@ export const make = Effect.gen(function* () {
 
     const providers: ReadonlyArray<QuickTunnelProviderAvailability> = [
       {
+        provider: "korus-cloud",
+        installed: true,
+        binaryPath: null,
+        detail: null,
+      },
+      {
         provider: "cloudflared",
         installed: cloudflaredPath !== null,
         binaryPath: cloudflaredPath,
@@ -496,8 +735,10 @@ export const make = Effect.gen(function* () {
   const buildStatus = Effect.fn("QuickTunnel.buildStatus")(function* () {
     const runtime = yield* Ref.get(stateRef);
     const { providers } = yield* probeProviders();
+    const korusCloudConfig = yield* loadKorusCloudConfig();
     const sshRelayConfig = yield* loadSavedSshRelayConfig();
     const aliyunCreds = yield* loadAliyunCredentials();
+    const pendingDeviceApprovals = (yield* Ref.get(approvalWatchRef)).requests;
     return {
       state: runtime.state,
       activeProvider: runtime.activeProvider,
@@ -506,6 +747,8 @@ export const make = Effect.gen(function* () {
       startedAt: runtime.startedAt,
       lastError: runtime.lastError,
       installStage: runtime.installStage,
+      korusCloudConfig,
+      pendingDeviceApprovals,
       sshRelayConfig,
       hasAliyunCredentials: aliyunCreds !== null,
       maskedAliyunAccessKeyId: aliyunCreds ? maskAliyunAccessKeyId(aliyunCreds.accessKeyId) : null,
@@ -526,6 +769,10 @@ export const make = Effect.gen(function* () {
         );
       }
     }
+    yield* Ref.update(approvalWatchRef, (current) => ({
+      epoch: current.epoch + 1,
+      requests: [],
+    }));
     yield* Ref.set(stateRef, {
       ...EMPTY_RUNTIME_STATE,
       state: (nextError ? "error" : "idle") as RuntimeTunnelState["state"],
@@ -887,6 +1134,205 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const freshKorusCloudAccessToken = Effect.fn("QuickTunnel.freshKorusCloudAccessToken")(function* (
+    config: KorusCloudConfig,
+  ) {
+    return yield* refreshLock.withPermit(
+      Effect.gen(function* () {
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const cached = yield* Ref.get(accessTokenRef);
+        if (cached && now - cached.obtainedAt < KORUS_CLOUD_ACCESS_TOKEN_FRESH_MS) {
+          return cached.token;
+        }
+        const refreshToken = yield* loadKorusCloudRefreshToken();
+        if (!refreshToken) {
+          return yield* new QuickTunnelError({
+            operation: "korusCloudRefresh",
+            detail: "Korus Cloud session expired. Sign in again in Korus Cloud settings.",
+          });
+        }
+        const refreshed = yield* refreshKorusCloudSession({
+          cloudOrigin: config.cloudUrl,
+          refreshToken,
+        });
+        yield* saveKorusCloudRefreshToken(refreshed.refreshToken);
+        yield* Ref.set(accessTokenRef, { token: refreshed.accessToken, obtainedAt: now });
+        return refreshed.accessToken;
+      }),
+    );
+  });
+
+  const withFreshKorusCloudAccess = Effect.fn("QuickTunnel.withFreshKorusCloudAccess")(function* <
+    A,
+  >(
+    config: KorusCloudConfig,
+    useToken: (accessToken: string) => Effect.Effect<A, QuickTunnelError>,
+  ) {
+    const accessToken = yield* freshKorusCloudAccessToken(config);
+    return yield* useToken(accessToken).pipe(
+      Effect.catchIf(isKorusCloudAuthFailure, () =>
+        Effect.gen(function* () {
+          yield* refreshLock.withPermit(
+            Ref.get(accessTokenRef).pipe(
+              Effect.flatMap((current) =>
+                current?.token === accessToken ? Ref.set(accessTokenRef, null) : Effect.void,
+              ),
+            ),
+          );
+          const retried = yield* freshKorusCloudAccessToken(config);
+          return yield* useToken(retried);
+        }),
+      ),
+    );
+  });
+
+  const mintFreshKorusCloudTunnelToken = Effect.fn("QuickTunnel.mintFreshKorusCloudTunnelToken")(
+    function* (config: KorusCloudConfig) {
+      const minted = yield* withFreshKorusCloudAccess(config, (accessToken) =>
+        mintKorusCloudTunnelToken({
+          cloudOrigin: config.cloudUrl,
+          accessToken,
+          environmentId: config.environmentId,
+        }),
+      );
+      const updatedConfig: KorusCloudConfig = {
+        ...config,
+        publicUrl: minted.publicUrl,
+        tunnelWsUrl: minted.tunnelWsUrl,
+      };
+      yield* saveKorusCloudConfig(updatedConfig);
+      return { config: updatedConfig, tunnelToken: minted.tunnelToken };
+    },
+  );
+
+  const startKorusCloud = Effect.fn("QuickTunnel.startKorusCloud")(function* (
+    initialConfig: KorusCloudConfig,
+    initialTunnelToken: string | null,
+    targetUrl: string,
+  ) {
+    const localPort = parseTargetLoopbackPort(targetUrl, serverConfig.port);
+    const services = yield* Effect.context<never>();
+    const runWithServices = Effect.runPromiseWith(services);
+
+    const { config: effectiveConfig, tunnelToken: firstToken } = initialTunnelToken
+      ? { config: initialConfig, tunnelToken: initialTunnelToken }
+      : yield* mintFreshKorusCloudTunnelToken(initialConfig);
+
+    const startedAt = DateTime.formatIso(yield* DateTime.now);
+    const tunnelScope = yield* Scope.make();
+    yield* Ref.set(stateRef, {
+      state: "starting",
+      activeProvider: "korus-cloud",
+      publicUrl: null,
+      targetUrl,
+      startedAt,
+      lastError: null,
+      installStage: null,
+      ownsTailscaleFunnel: false,
+      tunnelScope,
+    });
+
+    let pendingFirstToken: string | null = firstToken;
+    const tunnel = startKorusWssTunnel({
+      tunnelWsUrl: effectiveConfig.tunnelWsUrl,
+      localPort,
+      getTunnelToken: async () => {
+        if (pendingFirstToken !== null) {
+          const token = pendingFirstToken;
+          pendingFirstToken = null;
+          return token;
+        }
+        const refreshed = await runWithServices(mintFreshKorusCloudTunnelToken(effectiveConfig));
+        return refreshed.tunnelToken;
+      },
+      onStateChange: (nextState) => {
+        if (nextState === "reconnecting") {
+          void runWithServices(
+            Ref.update(stateRef, (current) =>
+              current.tunnelScope === tunnelScope
+                ? {
+                    ...current,
+                    state: "starting" as const,
+                    lastError: "Korus Cloud tunnel disconnected. Reconnecting...",
+                  }
+                : current,
+            ),
+          );
+        } else if (nextState === "connected") {
+          void runWithServices(
+            Ref.update(stateRef, (current) =>
+              current.tunnelScope === tunnelScope
+                ? {
+                    ...current,
+                    state: "running" as const,
+                    publicUrl: effectiveConfig.publicUrl,
+                    lastError: null,
+                  }
+                : current,
+            ),
+          );
+        }
+      },
+    });
+
+    yield* Scope.addFinalizer(
+      tunnelScope,
+      Effect.promise(() => tunnel.close()).pipe(Effect.ignore),
+    );
+
+    const connectResult = yield* Effect.tryPromise({
+      try: () => tunnel.waitForConnected(10_000),
+      catch: (cause) =>
+        new QuickTunnelError({
+          operation: "start",
+          detail:
+            cause instanceof Error ? cause.message : "Could not establish Korus Cloud WSS tunnel.",
+          cause,
+        }),
+    }).pipe(Effect.result);
+
+    if (connectResult._tag === "Failure") {
+      yield* stopInternal(connectResult.failure.detail);
+      return yield* connectResult.failure;
+    }
+
+    yield* Ref.update(stateRef, (current) =>
+      current.tunnelScope === tunnelScope
+        ? {
+            ...current,
+            state: "running" as const,
+            publicUrl: effectiveConfig.publicUrl,
+            lastError: null,
+          }
+        : current,
+    );
+
+    yield* Effect.forkIn(
+      Effect.forever(
+        Effect.gen(function* () {
+          const runtime = yield* Ref.get(stateRef);
+          if (runtime.tunnelScope === tunnelScope && runtime.activeProvider === "korus-cloud") {
+            const config = (yield* loadKorusCloudConfig()) ?? effectiveConfig;
+            const epoch = (yield* Ref.get(approvalWatchRef)).epoch;
+            const requests = yield* withFreshKorusCloudAccess(config, (accessToken) =>
+              listKorusDeviceApprovals({
+                cloudOrigin: config.cloudUrl,
+                accessToken,
+                environmentId: config.environmentId,
+              }),
+            );
+            const stillRunning = (yield* Ref.get(stateRef)).tunnelScope === tunnelScope;
+            yield* Ref.update(approvalWatchRef, (current) =>
+              stillRunning && current.epoch === epoch ? { epoch, requests } : current,
+            );
+          }
+          yield* Effect.sleep("3 seconds");
+        }).pipe(Effect.catch(() => Effect.sleep("3 seconds"))),
+      ),
+      tunnelScope,
+    );
+  });
+
   return {
     getStatus: buildStatus(),
     start: Effect.fn("QuickTunnelService.start")(function* (input: QuickTunnelStartInput) {
@@ -898,7 +1344,16 @@ export const make = Effect.gen(function* () {
           const defaultTarget = `http://127.0.0.1:${serverConfig.port}`;
           const targetUrl = input.targetUrl ?? defaultTarget;
 
-          if (input.provider === "cloudflared") {
+          if (input.provider === "korus-cloud") {
+            const savedConfig = yield* loadKorusCloudConfig();
+            if (!savedConfig) {
+              return yield* new QuickTunnelError({
+                operation: "start",
+                detail: "Korus Cloud is not configured yet. Connect your Korus Cloud server first.",
+              });
+            }
+            yield* startKorusCloud(savedConfig, null, targetUrl);
+          } else if (input.provider === "cloudflared") {
             let executablePath = cloudflaredPath;
             if (!executablePath && cloudflaredAutoInstallSupported && relayClient) {
               yield* Ref.set(stateRef, {
@@ -1172,6 +1627,174 @@ export const make = Effect.gen(function* () {
             status,
             sshKeyAuthorized,
           } satisfies SshRelayOneClickResult;
+        }),
+      );
+    }),
+    korusCloudConnect: Effect.fn("QuickTunnelService.korusCloudConnect")(function* (
+      input: KorusCloudConnectInput,
+    ) {
+      return yield* lock.withPermit(
+        Effect.gen(function* () {
+          const cloudOrigin = normalizeKorusCloudOrigin(input.cloudUrl);
+          if (!cloudOrigin) {
+            return yield* new QuickTunnelError({
+              operation: "korusCloudConnect",
+              detail:
+                "Korus Cloud URL must be a valid HTTPS origin (or loopback HTTP for local testing).",
+            });
+          }
+
+          const session = yield* authenticateKorusCloud({
+            cloudOrigin,
+            mode: input.mode ?? "login",
+            email: input.email,
+            password: input.password,
+            ...(input.displayName ? { displayName: input.displayName } : {}),
+            ...(input.inviteCode ? { inviteCode: input.inviteCode } : {}),
+          });
+
+          const previousConfig = yield* loadKorusCloudConfig();
+          const nowMillis = DateTime.toEpochMillis(yield* DateTime.now);
+          yield* Ref.set(accessTokenRef, { token: session.accessToken, obtainedAt: nowMillis });
+          const generatedId = random
+            ? yield* random.uuidV4().pipe(Effect.orElseSucceed(() => `env-${nowMillis}`))
+            : `env-${nowMillis}`;
+          const environmentId =
+            previousConfig?.cloudUrl === cloudOrigin
+              ? previousConfig.environmentId
+              : `env_${generatedId.replace(/-/g, "")}`;
+          const label = input.label?.trim() || previousConfig?.label || "Korus Desktop";
+
+          const linked = yield* linkKorusCloudEnvironment({
+            cloudOrigin,
+            accessToken: session.accessToken,
+            environmentId,
+            label,
+            publicKey: `korus-env:${environmentId}`,
+          });
+
+          const savedConfig: KorusCloudConfig = {
+            cloudUrl: cloudOrigin,
+            email: session.email,
+            environmentId: linked.environmentId,
+            label: linked.label,
+            slug: linked.slug,
+            publicUrl: linked.publicUrl,
+            tunnelWsUrl: linked.tunnelWsUrl,
+          };
+          yield* saveKorusCloudConfig(savedConfig);
+          yield* saveKorusCloudRefreshToken(session.refreshToken);
+
+          if (input.autoStart !== false) {
+            yield* stopInternal(null);
+            const defaultTarget = `http://127.0.0.1:${serverConfig.port}`;
+            yield* startKorusCloud(savedConfig, linked.tunnelToken, defaultTarget);
+          }
+
+          return yield* buildStatus();
+        }),
+      );
+    }),
+    korusCloudDisconnect: lock
+      .withPermit(
+        Effect.gen(function* () {
+          const current = yield* Ref.get(stateRef);
+          if (current.activeProvider === "korus-cloud") {
+            yield* stopInternal(null);
+          }
+          const savedConfig = yield* loadKorusCloudConfig();
+          if (savedConfig) {
+            yield* withFreshKorusCloudAccess(savedConfig, (accessToken) =>
+              unlinkKorusCloudEnvironment({
+                cloudOrigin: savedConfig.cloudUrl,
+                accessToken,
+                environmentId: savedConfig.environmentId,
+              }),
+            ).pipe(Effect.ignore);
+          }
+          yield* Ref.set(accessTokenRef, null);
+          yield* Ref.update(approvalWatchRef, (current) => ({
+            epoch: current.epoch + 1,
+            requests: [],
+          }));
+          yield* saveKorusCloudConfig(null);
+          yield* saveKorusCloudRefreshToken(null);
+          return yield* buildStatus();
+        }),
+      )
+      .pipe(Effect.withSpan("QuickTunnelService.korusCloudDisconnect")),
+    korusCloudPrepareDeviceApproval: Effect.fn(
+      "QuickTunnelService.korusCloudPrepareDeviceApproval",
+    )(function* (requestId: string) {
+      const config = yield* loadKorusCloudConfig();
+      if (!config) {
+        return yield* new QuickTunnelError({
+          operation: "korusDeviceApprovals",
+          detail: "Korus Cloud is not configured yet. Connect your Korus Cloud server first.",
+        });
+      }
+      const detail = yield* withFreshKorusCloudAccess(config, (accessToken) =>
+        getKorusDeviceApproval({
+          cloudOrigin: config.cloudUrl,
+          accessToken,
+          environmentId: config.environmentId,
+          requestId,
+        }),
+      );
+      if (detail.status !== "pending") {
+        return yield* new QuickTunnelError({
+          operation: "korusDeviceApprovals",
+          detail: "That device approval is no longer pending.",
+        });
+      }
+      return detail;
+    }),
+    korusCloudFinishDeviceApproval: Effect.fn("QuickTunnelService.korusCloudFinishDeviceApproval")(
+      function* (input: {
+        readonly requestId: string;
+        readonly decision: "approve" | "deny";
+        readonly sealedCredential?: string;
+      }) {
+        const config = yield* loadKorusCloudConfig();
+        if (!config) {
+          return yield* new QuickTunnelError({
+            operation: "korusDeviceApprovals",
+            detail: "Korus Cloud is not configured yet. Connect your Korus Cloud server first.",
+          });
+        }
+        yield* withFreshKorusCloudAccess(config, (accessToken) =>
+          decideKorusDeviceApproval({
+            cloudOrigin: config.cloudUrl,
+            accessToken,
+            environmentId: config.environmentId,
+            requestId: input.requestId,
+            decision: input.decision,
+            ...(input.sealedCredential ? { sealedCredential: input.sealedCredential } : {}),
+          }),
+        );
+        yield* Ref.update(approvalWatchRef, (current) => ({
+          epoch: current.epoch,
+          requests: current.requests.filter((request) => request.requestId !== input.requestId),
+        }));
+        return yield* buildStatus();
+      },
+    ),
+    reportKorusCloudActivity: Effect.fn("QuickTunnelService.reportKorusCloudActivity")(function* (
+      input: KorusCloudActivityReport,
+    ) {
+      const config = yield* loadKorusCloudConfig();
+      if (!config) return;
+      yield* withFreshKorusCloudAccess(config, (accessToken) =>
+        postKorusCloudActivity({
+          cloudOrigin: config.cloudUrl,
+          accessToken,
+          environmentId: config.environmentId,
+          encryptedPayload: input.encryptedPayload,
+          title: input.title,
+          body: input.body,
+          localEnvironmentId: input.localEnvironmentId,
+          threadId: input.threadId,
+          deepLink: input.deepLink,
         }),
       );
     }),

@@ -72,6 +72,8 @@ describe("remote", () => {
     expect(appLink.startsWith("t3code://pair?")).toBe(true);
     expect(readPairingAppLink(appLink)).toBe(pairingUrl);
     expect(readPairingAppLink(appLink.replace("t3code:", "t3code-dev:"))).toBe(pairingUrl);
+    expect(readPairingAppLink(appLink.replace("t3code:", "korus:"))).toBe(pairingUrl);
+    expect(readPairingAppLink(appLink.replace("t3code:", "korus-dev:"))).toBe(pairingUrl);
     expect(readPairingAppLink("t3code://pair")).toBeNull();
     expect(readPairingAppLink(appLink.replace("//pair?", "//pair/other?"))).toBeNull();
     expect(
@@ -80,5 +82,27 @@ describe("remote", () => {
     expect(
       readPairingAppLink(`https://pair?pairingUrl=${encodeURIComponent(pairingUrl)}`),
     ).toBeNull();
+  });
+
+  it("preserves Korus Cloud /e/<slug> path prefixes across http and ws base urls", () => {
+    expect(
+      resolveRemotePairingTarget({
+        pairingUrl: "https://cloud.korus.example/e/macbook-a1b2c3d4/pair#token=pairing-token",
+      }),
+    ).toEqual({
+      credential: "pairing-token",
+      httpBaseUrl: "https://cloud.korus.example/e/macbook-a1b2c3d4/",
+      wsBaseUrl: "wss://cloud.korus.example/e/macbook-a1b2c3d4/",
+    });
+    expect(
+      resolveRemotePairingTarget({
+        host: "https://cloud.korus.example/e/macbook-a1b2c3d4",
+        pairingCode: "pairing-token",
+      }),
+    ).toEqual({
+      credential: "pairing-token",
+      httpBaseUrl: "https://cloud.korus.example/e/macbook-a1b2c3d4/",
+      wsBaseUrl: "wss://cloud.korus.example/e/macbook-a1b2c3d4/",
+    });
   });
 });

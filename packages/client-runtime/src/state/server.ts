@@ -2876,6 +2876,21 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.quickTunnelAliyunListInstances,
       onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
     }),
+    quickTunnelKorusCloudConnect: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:korus-cloud-connect",
+      tag: WS_METHODS.quickTunnelKorusCloudConnect,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    quickTunnelKorusCloudDisconnect: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:korus-cloud-disconnect",
+      tag: WS_METHODS.quickTunnelKorusCloudDisconnect,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
+    quickTunnelKorusCloudResolveDeviceApproval: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:quickTunnel:korus-cloud-resolve-device-approval",
+      tag: WS_METHODS.quickTunnelKorusCloudResolveDeviceApproval,
+      onSuccess: ({ environmentId }, registry) => bumpQuickTunnel(registry, environmentId),
+    }),
     plugins: createGuardedEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:plugins:list",
       tag: WS_METHODS.pluginList,

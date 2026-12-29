@@ -29,6 +29,7 @@ import { AnimatedContent } from "../reactbits/AnimatedContent";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import { KorusCloudDialog } from "./KorusCloudDialog";
 import { SshCloudRelayDialog } from "./SshCloudRelayDialog";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -79,6 +80,7 @@ export function QuickTunnelSection({
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [korusCloudDialogOpen, setKorusCloudDialogOpen] = useState(false);
   const [relayDialogOpen, setRelayDialogOpen] = useState(false);
 
   const isBusy = busyAction !== null;
@@ -122,11 +124,13 @@ export function QuickTunnelSection({
         toastManager.add({
           type: "success",
           title:
-            provider === "cloudflared"
-              ? gt`Cloudflare Quick Tunnel started`
-              : provider === "tailscale-funnel"
-                ? gt`Tailscale Funnel started`
-                : gt`Cloud SSH relay started`,
+            provider === "korus-cloud"
+              ? gt`Korus Cloud tunnel started`
+              : provider === "cloudflared"
+                ? gt`Cloudflare Quick Tunnel started`
+                : provider === "tailscale-funnel"
+                  ? gt`Tailscale Funnel started`
+                  : gt`Cloud SSH relay started`,
         });
       } else {
         toastManager.add({
@@ -185,6 +189,7 @@ export function QuickTunnelSection({
   const cloudflareProvider = status?.providers.find((item) => item.provider === "cloudflared");
   const tailscaleProvider = status?.providers.find((item) => item.provider === "tailscale-funnel");
   const sshRelayProvider = status?.providers.find((item) => item.provider === "ssh-relay");
+  const savedKorusCloudConfig = status?.korusCloudConfig ?? null;
   const savedRelayConfig = status?.sshRelayConfig ?? null;
 
   return (
@@ -218,6 +223,45 @@ export function QuickTunnelSection({
       }
     >
       <AnimatedContent distancePx={8}>
+        <SettingsRow
+          title={gt`Korus Cloud Relay (Self-Hosted WSS)`}
+          description={
+            savedKorusCloudConfig
+              ? gt`Zero-binary 443 WSS tunnel via ${{ url: savedKorusCloudConfig.cloudUrl }} (${{ email: savedKorusCloudConfig.email }}).`
+              : gt`Connect to your own self-hosted Korus Cloud server over outbound 443 HTTPS/WSS. No cloudflared, SSH, or T3 Connect required.`
+          }
+          control={
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canManage || isBusy}
+                onClick={() => setKorusCloudDialogOpen(true)}
+              >
+                <CloudIcon aria-hidden />
+                {savedKorusCloudConfig ? <T>Configure</T> : <T>Connect Korus Cloud</T>}
+              </Button>
+              {savedKorusCloudConfig ? (
+                <Button
+                  size="sm"
+                  variant={status?.activeProvider === "korus-cloud" ? "secondary" : "default"}
+                  disabled={!canManage || isBusy}
+                  onClick={() => void handleStart("korus-cloud")}
+                >
+                  <PlayIcon aria-hidden />
+                  {busyAction === "korus-cloud" ? (
+                    <T>Starting...</T>
+                  ) : status?.activeProvider === "korus-cloud" ? (
+                    <T>Restart</T>
+                  ) : (
+                    <T>Start tunnel</T>
+                  )}
+                </Button>
+              ) : null}
+            </div>
+          }
+        />
+
         <SettingsRow
           title={gt`Cloudflare Quick Tunnel`}
           description={
@@ -371,6 +415,14 @@ export function QuickTunnelSection({
           </div>
         ) : null}
       </AnimatedContent>
+      <KorusCloudDialog
+        open={korusCloudDialogOpen}
+        onOpenChange={setKorusCloudDialogOpen}
+        environmentId={environmentId}
+        status={status}
+        canManage={canManage}
+        onUpdated={onRefresh}
+      />
       <SshCloudRelayDialog
         open={relayDialogOpen}
         onOpenChange={setRelayDialogOpen}
