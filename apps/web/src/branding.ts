@@ -33,6 +33,5 @@ export const APP_DISPLAY_NAME =
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
 export const DESKTOP_DOWNLOAD_URL: string | null =
   import.meta.env.VITE_DESKTOP_DOWNLOAD_URL?.trim() || null;
-// Redirects to the App Store or Google Play to match the phone that opens it (Phase 1 mobile-compat).
-export const MOBILE_APP_URL =
-  import.meta.env.VITE_MOBILE_APP_URL?.trim() || "https://t3.codes/mobile";
+// Optional mobile store / download link when configured for a deployment.
+export const MOBILE_APP_URL: string | null = import.meta.env.VITE_MOBILE_APP_URL?.trim() || null;

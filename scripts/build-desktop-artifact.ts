@@ -2979,8 +2979,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       },
       protocols: [
         {
-          name: "T3 Code",
-          schemes: ["t3code", "t3code-dev"],
+          name: "Korus",
+          schemes: ["korus", "korus-dev", "t3code", "t3code-dev"],
         },
         {
           name: "Web site URL",

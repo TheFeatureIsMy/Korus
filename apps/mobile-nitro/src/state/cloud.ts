@@ -29,7 +29,11 @@ import {
   setPushRegistrationSession,
   unregisterPushDevice,
 } from "../features/notifications/pushRegistration.ts";
-import { CLERK_PUBLISHABLE_KEY, CLERK_RELAY_JWT_TEMPLATE } from "../cloud/config.ts";
+import {
+  CLERK_PUBLISHABLE_KEY,
+  CLERK_RELAY_JWT_TEMPLATE,
+  CLOUD_CONNECT_ENABLED,
+} from "../cloud/config.ts";
 import { connectionAtomRuntime, relayAtomRuntime } from "../connection/runtime.ts";
 import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { markStartupPhase } from "../platform/startupTrace.ts";
@@ -128,6 +132,7 @@ function ensureRetryOnActive(): void {
 }
 
 const readRelayClerkToken = async () => {
+  if (!CLOUD_CONNECT_ENABLED || !CLERK_RELAY_JWT_TEMPLATE) return null;
   markStartupPhase("Clerk relay token started");
   try {
     return (await nativeClerk().getToken(CLERK_RELAY_JWT_TEMPLATE)) ?? null;
@@ -163,14 +168,22 @@ function deactivate(): void {
 }
 
 function restoreClerkSession(): Promise<void> {
+  if (!CLOUD_CONNECT_ENABLED || !CLERK_PUBLISHABLE_KEY) {
+    return Promise.resolve();
+  }
   markStartupPhase("Clerk restore started");
   return nativeClerk()
     .configure(CLERK_PUBLISHABLE_KEY)
     .finally(() => markStartupPhase("Clerk restore finished"));
 }
 
-/** Configures Clerk and restores a stored session. Call once at app start; later calls share it. */
+/** Configures cloud auth and restores a stored session. No-op when cloud connect is disabled. */
 export function startCloudAccount(): Promise<void> {
+  if (!CLOUD_CONNECT_ENABLED) {
+    deactivate();
+    appAtomRegistry.set(cloudAccountLoadedAtom, true);
+    return Promise.resolve();
+  }
   ensureRetryOnActive();
   started ??= restoreClerkSession()
     .then(() => {
@@ -185,15 +198,18 @@ export function startCloudAccount(): Promise<void> {
 }
 
 /**
- * Presents the T3 Account sheet (Clerk's sign-in, then its profile with `connectPage` as the
- * "T3 Connect" page). Signing out from the profile drops this device's relay state too.
- * `onAccountSignedIn` runs once the sheet closes on an account that signed in while it was open.
+ * Presents the cloud account sheet when cloud connect is enabled.
+ * Signing out from the profile drops this device's relay state too.
  */
 export async function presentCloudAccount(
   connectPage: ViewController,
   onAccountSignedIn?: (accountId: string) => void,
   onDismiss?: () => void,
 ): Promise<void> {
+  if (!CLOUD_CONNECT_ENABLED) {
+    onDismiss?.();
+    return;
+  }
   await startCloudAccount();
   const before = appAtomRegistry.get(cloudAccountAtom)?.userId ?? null;
   nativeClerk().presentAccount(
@@ -214,7 +230,7 @@ const resetRelayTokenCache = createRuntimeCommand(connectionAtomRuntime, {
     ManagedRelay.ManagedRelayClient.pipe(Effect.flatMap((client) => client.resetTokenCache)),
 });
 
-/** Drops relay environments and relay tokens locally, then ends the Clerk session. */
+/** Drops relay environments and relay tokens locally, then ends the cloud session. */
 export async function signOutOfConnect(): Promise<void> {
   // Before the session ends, so the relay stops pushing to this device.
   await unregisterPushDevice(readRelayClerkToken).catch(() => undefined);
@@ -223,7 +239,9 @@ export async function signOutOfConnect(): Promise<void> {
     const result = await runAtomCommand(appAtomRegistry, command, undefined);
     if (result._tag !== "Success") throw squashAtomCommandFailure(result);
   }
-  await nativeClerk().signOut();
+  if (CLOUD_CONNECT_ENABLED) {
+    await nativeClerk().signOut();
+  }
 }
 
 /** Adds a discovered relay environment to this device's catalog. */

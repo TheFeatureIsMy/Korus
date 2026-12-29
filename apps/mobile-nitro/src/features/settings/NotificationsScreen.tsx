@@ -7,6 +7,7 @@ import { Platform } from "nitro-ui-core";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
+import { CLOUD_CONNECT_ENABLED } from "../../cloud/config.ts";
 import { cloudAccountAtom, cloudAccountLoadedAtom } from "../../state/cloud.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { preferencesAtom, preferencesLoadedAtom } from "../../state/preferences.ts";
@@ -82,10 +83,18 @@ export function NotificationsScreen() {
   }, []);
 
   const promptSignInForLiveActivities = async () => {
+    if (!CLOUD_CONNECT_ENABLED) {
+      await showAlert(
+        mNow(msg("Cloud relay not configured")),
+        mNow(msg("Live Activity updates require a configured Korus Cloud relay.")),
+        [{ title: mNow(msg("OK")), style: "cancel" }],
+      );
+      return;
+    }
     const choice = await showAlert(
-      mNow(msg`Sign in to ${{ product: "T3 Connect" }}`),
+      mNow(msg`Sign in to ${{ product: "Korus Cloud" }}`),
       mNow(
-        msg`Live Activity updates require ${{ product: "T3 Connect" }} so relay can deliver updates to this device.`,
+        msg`Live Activity updates require ${{ product: "Korus Cloud" }} so the relay can deliver updates to this device.`,
       ),
       [{ title: mNow(msg("Cancel")), style: "cancel" }, { title: mNow(msg("Continue")) }],
     );
@@ -93,11 +102,19 @@ export function NotificationsScreen() {
   };
 
   const enableNotifications = async () => {
+    if (!CLOUD_CONNECT_ENABLED) {
+      await showAlert(
+        mNow(msg("Cloud relay not configured")),
+        mNow(msg("Remote push notifications require a configured Korus Cloud relay.")),
+        [{ title: mNow(msg("OK")), style: "cancel" }],
+      );
+      return;
+    }
     if (!isSignedIn) {
       const choice = await showAlert(
-        mNow(msg`Sign in to ${{ product: "T3 Connect" }}`),
+        mNow(msg`Sign in to ${{ product: "Korus Cloud" }}`),
         mNow(
-          msg`Notifications require ${{ product: "T3 Connect" }} so the relay can deliver them to this device.`,
+          msg`Notifications require ${{ product: "Korus Cloud" }} so the relay can deliver them to this device.`,
         ),
         [{ title: mNow(msg("Cancel")), style: "cancel" }, { title: mNow(msg("Continue")) }],
       );

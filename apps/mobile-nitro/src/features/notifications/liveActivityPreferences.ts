@@ -188,6 +188,11 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
       ? target.wsBaseUrl
       : httpBaseUrl.replace(/^http/, "ws");
   const relayUrl = RELAY_URL;
+  if (!relayUrl) {
+    return yield* new CloudEnvironmentLinkError({
+      message: m(msg("Cloud relay is not configured in this build.")),
+    });
+  }
 
   yield* executeConnectedEnvironmentHttpRequest({
     group: "connect",
