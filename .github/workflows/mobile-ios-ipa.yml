@@ -414,12 +414,16 @@ jobs:
           fi
 
       - name: Push one-tap install notification to iPhone (optional Bark / Webhook)
-        if: ${{ inputs.publish_release && steps.sign.outputs.signed == 'true' && secrets.IOS_OTA_NOTIFY_WEBHOOK_URL != '' }}
+        if: ${{ inputs.publish_release && steps.sign.outputs.signed == 'true' }}
         env:
           WEBHOOK_URL: ${{ secrets.IOS_OTA_NOTIFY_WEBHOOK_URL }}
           VERSION: ${{ steps.version.outputs.version }}
           OTA_INSTALL_URL: ${{ steps.sign.outputs.ota_install_url }}
         run: |
+          if [ -z "${WEBHOOK_URL:-}" ]; then
+            echo "IOS_OTA_NOTIFY_WEBHOOK_URL not set; skipping phone push notification."
+            exit 0
+          fi
           node - <<'NODE'
           const webhookUrl = process.env.WEBHOOK_URL.trim();
           const version = process.env.VERSION;
