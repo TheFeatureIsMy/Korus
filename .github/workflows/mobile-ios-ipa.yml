@@ -125,7 +125,7 @@ jobs:
 
       - name: Restore cached iOS native shell
         id: shell_cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.korus-ios-shell-cache
           key: ios-native-shell-v1-${{ steps.meta.outputs.native_hash }}
@@ -298,9 +298,9 @@ jobs:
           echo "$(dirname "$CCACHE_BIN")" >> "$GITHUB_PATH"
           ccache --version
 
-      - name: Cache ccache
+      - name: Restore ccache
         if: ${{ steps.plan.outputs.mode == 'full' }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ccache
           key: ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.native_hash }}-${{ github.run_id }}
@@ -308,7 +308,7 @@ jobs:
             ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.native_hash }}-
             ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Cache CocoaPods
+      - name: Restore CocoaPods cache
         if: ${{ steps.plan.outputs.mode == 'full' }}
         uses: actions/cache@v4
         with:
@@ -366,7 +366,6 @@ jobs:
           APP_VARIANT: production
           KORUS_IOS_SIDELOAD: "1"
           USE_CCACHE: "1"
-          CCACHE_DIR: ${{ runner.temp }}
           T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
           EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
           NODE_OPTIONS: --max-old-space-size=4096
@@ -404,6 +403,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
+            CLANG_ENABLE_EXPLICIT_MODULES=NO \
             COMPILER_INDEX_STORE_ENABLE=NO \
             DEBUG_INFORMATION_FORMAT=dwarf \
             DWARF_DSYM_FILE_SHOULD_ACCOMPANY_PRODUCT=NO \
@@ -444,6 +444,22 @@ jobs:
           echo "app_basename=$APP_BASENAME" >> "$GITHUB_OUTPUT"
           echo "ipa_name=$IPA_NAME" >> "$GITHUB_OUTPUT"
           echo "ipa_path=apps/mobile/dist-ipa/$IPA_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Save ccache immediately after native compile
+        if: ${{ steps.plan.outputs.mode == 'full' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-ios-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.native_hash }}-${{ github.run_id }}
+
+      - name: Save iOS native shell cache immediately (before signing)
+        if: ${{ steps.plan.outputs.mode == 'full' || (steps.shell_cache.outputs.cache-hit != 'true' && startsWith(steps.plan.outputs.shell_source, 'release:')) }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.korus-ios-shell-cache
+          key: ios-native-shell-v1-${{ steps.meta.outputs.native_hash }}
 
       - name: Fast JS + Hermes repack into cached native .app (~3m)
         id: fast_package
@@ -579,6 +595,17 @@ jobs:
           printf '%s' "$IOS_P12_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_DIR/cert.p12"
           printf '%s' "$IOS_MOBILEPROVISION_BASE64" | tr -d '[:space:]' | base64 --decode > "$SIGN_DIR/profile.mobileprovision"
 
+          # Convert OpenSSL 3 (PBES2/AES-256-CBC) .p12 to macOS Security.framework compatible PKCS12 (3DES/SHA1)
+          P12_TO_IMPORT="$SIGN_DIR/cert.p12"
+          if openssl pkcs12 -in "$SIGN_DIR/cert.p12" -passin "env:IOS_P12_PASSWORD" -nodes -out "$SIGN_DIR/bundle.pem" 2>/dev/null \
+             || openssl pkcs12 -legacy -in "$SIGN_DIR/cert.p12" -passin "env:IOS_P12_PASSWORD" -nodes -out "$SIGN_DIR/bundle.pem" 2>/dev/null; then
+            if openssl pkcs12 -export -in "$SIGN_DIR/bundle.pem" -out "$SIGN_DIR/compat.p12" \
+               -passout "env:IOS_P12_PASSWORD" -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 2>/dev/null; then
+              P12_TO_IMPORT="$SIGN_DIR/compat.p12"
+              echo "Converted .p12 to macOS-compatible PKCS12 (3DES/SHA1)."
+            fi
+          fi
+
           # Parse provisioning profile & build a clean, iOS-valid minimal entitlements plist
           security cms -D -i "$SIGN_DIR/profile.mobileprovision" > "$SIGN_DIR/profile.plist"
           APP_ID_PATTERN=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$SIGN_DIR/profile.plist")
@@ -623,24 +650,37 @@ jobs:
 
           cp "$SIGN_DIR/profile.mobileprovision" "$APP_DIR/embedded.mobileprovision"
 
-          # Create ephemeral signing keychain
-          KEYCHAIN_PATH="$RUNNER_TEMP/korus-signing.keychain-db"
+          # Create ephemeral signing keychain inside ~/Library/Keychains
+          KEYCHAIN_PATH="$HOME/Library/Keychains/korus-signing.keychain-db"
           KEYCHAIN_PASS=$(openssl rand -hex 16)
           security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
           security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security import "$SIGN_DIR/cert.p12" -P "${IOS_P12_PASSWORD:-}" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
-          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
 
-          SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/1\)/ {print $2; exit}')
+          # Ensure Apple WWDR G3 & G4 intermediate certs are present for trust chain verification
+          curl -fsSL http://certs.apple.com/wwdrg3.der -o "$SIGN_DIR/wwdrg3.cer" || true
+          curl -fsSL http://certs.apple.com/wwdrg4.der -o "$SIGN_DIR/wwdrg4.cer" || true
+          for wwdr in "$SIGN_DIR/wwdrg3.cer" "$SIGN_DIR/wwdrg4.cer"; do
+            if [ -s "$wwdr" ]; then
+              security import "$wwdr" -k "$KEYCHAIN_PATH" -t cert -A >/dev/null 2>&1 || true
+              sudo security import "$wwdr" -k /Library/Keychains/System.keychain -t cert -A >/dev/null 2>&1 || true
+            fi
+          done
+
+          security import "$P12_TO_IMPORT" -P "${IOS_P12_PASSWORD:-}" -f pkcs12 -k "$KEYCHAIN_PATH" -T /usr/bin/codesign -T /usr/bin/security -A
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          SIGN_IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk '/1\)/ {print $2; exit}')
           if [ -z "$SIGN_IDENTITY" ]; then
             echo "Could not find a valid codesigning identity in IOS_P12_BASE64." >&2
-            security find-identity -v -p codesigning "$KEYCHAIN_PATH" || true
+            security find-identity -p codesigning "$KEYCHAIN_PATH" || true
             exit 1
           fi
-          echo "Using signing identity: $SIGN_IDENTITY"
+          echo "Using signing identity SHA-1: $SIGN_IDENTITY"
 
           # Sign embedded frameworks & dylibs first, then the main app bundle
           if [ -d "$APP_DIR/Frameworks" ]; then
@@ -757,6 +797,7 @@ jobs:
           echo "source_path=apps/mobile/dist-ipa/korus-source.json" >> "$GITHUB_OUTPUT"
 
       - name: Upload IPA artifacts
+        if: ${{ always() && steps.package.outputs.ipa_path != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: Korus-v${{ steps.meta.outputs.version }}-ios-ipa
@@ -872,5 +913,5 @@ jobs:
       - name: Clean up ephemeral signing keychain
         if: always()
         run: |
-          security delete-keychain "$RUNNER_TEMP/korus-signing.keychain-db" 2>/dev/null || true
-          rm -rf apps/mobile/dist-signed/cert.p12 apps/mobile/dist-signed/profile.mobileprovision apps/mobile/dist-signed/profile.plist
+          security delete-keychain "$HOME/Library/Keychains/korus-signing.keychain-db" 2>/dev/null || true
+          rm -rf apps/mobile/dist-signed/cert.p12 apps/mobile/dist-signed/compat.p12 apps/mobile/dist-signed/bundle.pem apps/mobile/dist-signed/profile.mobileprovision apps/mobile/dist-signed/profile.plist
