@@ -4,6 +4,7 @@ WORKDIR /app
 
 # Zero external npm dependencies: runs natively on Node 24 built-in TypeScript, SQLite, and Crypto.
 COPY packages/shared/src/korusTunnelProtocol.ts ./packages/shared/src/korusTunnelProtocol.ts
+COPY packages/shared/src/korusDeviceApproval.ts ./packages/shared/src/korusDeviceApproval.ts
 COPY infra/korus-cloud/src ./infra/korus-cloud/src
 
 RUN mkdir -p /data && chown -R node:node /app /data

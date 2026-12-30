@@ -65,7 +65,8 @@ jobs:
             "$TARGET:/opt/korus-cloud/infra/korus-cloud/"
           rsync -az -e "ssh $SSH_OPTS" \
             packages/shared/src/korusTunnelProtocol.ts \
-            "$TARGET:/opt/korus-cloud/packages/shared/src/korusTunnelProtocol.ts"
+            packages/shared/src/korusDeviceApproval.ts \
+            "$TARGET:/opt/korus-cloud/packages/shared/src/"
 
       - name: Start isolated Korus Cloud container & bridge to cloudflared network
         env:
