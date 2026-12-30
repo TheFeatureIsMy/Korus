@@ -20,6 +20,7 @@ import {
   type SshRelaySaveConfigInput,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { normalizeKorusCloudPublicUrl } from "@t3tools/shared/remote";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -366,7 +367,9 @@ export const make = Effect.gen(function* () {
       .readFileString(korusCloudConfigPath)
       .pipe(Effect.orElseSucceed(() => null));
     if (!raw) return null;
-    return yield* decodeKorusCloudConfigJson(raw).pipe(Effect.orElseSucceed(() => null));
+    const config = yield* decodeKorusCloudConfigJson(raw).pipe(Effect.orElseSucceed(() => null));
+    if (!config) return null;
+    return { ...config, publicUrl: normalizeKorusCloudPublicUrl(config.publicUrl) };
   });
 
   const saveKorusCloudConfig = Effect.fn("QuickTunnel.saveKorusCloudConfig")(function* (
@@ -1197,7 +1200,7 @@ export const make = Effect.gen(function* () {
       );
       const updatedConfig: KorusCloudConfig = {
         ...config,
-        publicUrl: minted.publicUrl,
+        publicUrl: normalizeKorusCloudPublicUrl(minted.publicUrl),
         tunnelWsUrl: minted.tunnelWsUrl,
       };
       yield* saveKorusCloudConfig(updatedConfig);
@@ -1214,9 +1217,13 @@ export const make = Effect.gen(function* () {
     const services = yield* Effect.context<never>();
     const runWithServices = Effect.runPromiseWith(services);
 
+    const normalizedInitialConfig: KorusCloudConfig = {
+      ...initialConfig,
+      publicUrl: normalizeKorusCloudPublicUrl(initialConfig.publicUrl),
+    };
     const { config: effectiveConfig, tunnelToken: firstToken } = initialTunnelToken
-      ? { config: initialConfig, tunnelToken: initialTunnelToken }
-      : yield* mintFreshKorusCloudTunnelToken(initialConfig);
+      ? { config: normalizedInitialConfig, tunnelToken: initialTunnelToken }
+      : yield* mintFreshKorusCloudTunnelToken(normalizedInitialConfig);
 
     const startedAt = DateTime.formatIso(yield* DateTime.now);
     const tunnelScope = yield* Scope.make();

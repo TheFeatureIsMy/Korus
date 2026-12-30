@@ -352,7 +352,7 @@ export type SettingsRoutes = {
   GroupChat: undefined;
   ToolConfigSync: undefined;
   Archive: undefined;
-  /** apps/mobile's ConnectOnboarding: the account's environments, after a T3 Connect sign-in. */
+  /** apps/mobile's ConnectOnboarding: the account's environments, after a Korus Cloud sign-in. */
   ConnectOnboarding: undefined;
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;

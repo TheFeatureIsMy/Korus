@@ -46,6 +46,8 @@ it.each([
     expect(config.extra?.observability?.tracesUrl).toBeNull();
     expect(config.extra?.relay?.url).toBeNull();
     expect(config.extra?.clerk?.publishableKey).toBeNull();
+    expect(config.ios?.icon).toBe(config.icon);
+    expect(String(config.ios?.icon)).toMatch(/\.png$/);
   },
 );
 

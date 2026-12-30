@@ -23,7 +23,7 @@ permissions:
 jobs:
   release-mac-arm64:
     name: Build & Publish macOS arm64
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -94,6 +94,8 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
@@ -106,12 +108,14 @@ jobs:
       - name: Select Xcode 26
         shell: bash
         run: |
-          for version in 26.3 26.2 26.1.1 26.0.1; do
-            if [ -d "/Applications/Xcode_${version}.app" ]; then
-              sudo xcode-select -s "/Applications/Xcode_${version}.app/Contents/Developer"
-              break
-            fi
-          done
+          ls -d /Applications/Xcode*.app || true
+          BEST_XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$BEST_XCODE" ] && [ -d "/Applications/Xcode.app" ]; then
+            BEST_XCODE="/Applications/Xcode.app"
+          fi
+          if [ -n "$BEST_XCODE" ]; then
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
           sudo xcodebuild -license accept
           xcodebuild -version
 

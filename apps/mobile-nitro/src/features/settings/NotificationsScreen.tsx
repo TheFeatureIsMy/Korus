@@ -151,7 +151,7 @@ export function NotificationsScreen() {
       void showAlert(
         mNow(msg("Couldn't finish enabling notifications")),
         mNow(
-          msg`Notification access was granted, but this device could not be registered with ${{ product: "T3 Connect" }}. Notifications will start once registration succeeds.`,
+          msg`Notification access was granted, but this device could not be registered with ${{ product: "Korus Cloud" }}. Notifications will start once registration succeeds.`,
         ),
       );
     }
@@ -164,7 +164,7 @@ export function NotificationsScreen() {
     }
     void alertOpenSettings(
       mNow(msg("Disable notifications")),
-      mNow(msg`Open system Settings to disable notifications for ${{ product: "T3 Code" }}.`),
+      mNow(msg`Open system Settings to disable notifications for ${{ product: "Korus" }}.`),
     );
   };
 
@@ -236,7 +236,7 @@ export function NotificationsScreen() {
           void showAlert(
             mNow(msg("Couldn't finish enabling activity updates")),
             mNow(
-              msg`This device could not be registered with ${{ product: "T3 Connect" }}, so activity updates won't appear yet. They'll start once registration succeeds.`,
+              msg`This device could not be registered with ${{ product: "Korus Cloud" }}, so activity updates won't appear yet. They'll start once registration succeeds.`,
             ),
           );
         }
@@ -318,7 +318,7 @@ export function NotificationsScreen() {
                 void showAlert(
                   mNow(msg("Couldn't open Settings")),
                   mNow(
-                    msg`Open Android Settings, select ${{ product: "T3 Code" }}, then enable Live Updates in Notifications.`,
+                    msg`Open Android Settings, select ${{ product: "Korus" }}, then enable Live Updates in Notifications.`,
                   ),
                 );
               }
@@ -328,7 +328,9 @@ export function NotificationsScreen() {
       </GroupedSection>
       {!isSignedIn && accountLoaded ? (
         <Note>
-          {m(msg`Sign in to ${{ product: "T3 Connect" }} to receive notifications on this device.`)}
+          {m(
+            msg`Sign in to ${{ product: "Korus Cloud" }} to receive notifications on this device.`,
+          )}
         </Note>
       ) : null}
     </SettingsPage>

@@ -14,6 +14,12 @@ describe("settings pairing URL helpers", () => {
     );
   });
 
+  it("keeps Korus Cloud subpath prefixes on direct pairing URLs", () => {
+    expect(resolveDesktopPairingUrl("https://korus.novspaceai.xyz/k/mac-a1b2", "PAIRCODE")).toBe(
+      "https://korus.novspaceai.xyz/k/mac-a1b2/pair#token=PAIRCODE",
+    );
+  });
+
   it("uses hosted pairing URLs for HTTPS endpoints", () => {
     vi.stubEnv("VITE_HOSTED_APP_URL", "https://preview.t3.codes");
 

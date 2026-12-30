@@ -497,7 +497,7 @@ describe("Korus Cloud + WSS Reverse Tunnel E2E", () => {
         });
         assert.equal(envs.length, 1);
         assert.equal(envs[0]?.label, "Work Laptop");
-        assert.isTrue(envs[0]?.publicUrl.includes("/e/"));
+        assert.isTrue(envs[0]?.publicUrl.includes("/k/"));
 
         // 3. Register 3 devices: healthy iOS, muted Android, stale iOS token
         await registerKorusCloudMobileDevice({
@@ -690,7 +690,7 @@ describe("Korus Cloud + WSS Reverse Tunnel E2E", () => {
       new URL(linked.environment.publicUrl),
       "one-time-token",
     ).toString();
-    assert.match(pairingUrl, /\/e\/[^/]+#token=one-time-token$/);
+    assert.match(pairingUrl, /\/k\/[^/]+#token=one-time-token$/);
     const sealed = await sealDeviceApproval({
       recipientPublicJwk: keys.publicJwk,
       pairingUrl,

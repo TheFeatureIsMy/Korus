@@ -240,17 +240,24 @@ function PairingForm({
         }}
       >
         <View collapsable={false} className="gap-6.5">
-          <PairingScanCard
-            cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
-            onScan={handleQrScan}
-            onScanPress={() => {
-              void handleScanPress();
-            }}
-          />
+          <KorusCloudSection />
 
           <View collapsable={false} className="gap-2">
             <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-              <T>Or enter it</T>
+              <T>Or scan a QR code</T>
+            </Text>
+            <PairingScanCard
+              cameraActive={cameraPermission?.granted === true && screenFocused && !scanComplete}
+              onScan={handleQrScan}
+              onScanPress={() => {
+                void handleScanPress();
+              }}
+            />
+          </View>
+
+          <View collapsable={false} className="gap-2">
+            <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
+              <T>Or enter it manually</T>
             </Text>
             <View
               collapsable={false}
@@ -292,7 +299,6 @@ function PairingForm({
             </Text>
           </View>
 
-          <KorusCloudSection />
           {hasCloudPublicConfig() ? <T3ConnectSection /> : null}
         </View>
       </ScrollView>
@@ -306,12 +312,12 @@ function KorusCloudSection() {
   return (
     <View collapsable={false} className="gap-2">
       <Text className="px-4 text-sm font-t3-medium text-foreground-muted">
-        <T>Or connect via Korus Cloud</T>
+        <T>Connect from anywhere</T>
       </Text>
       <ListRow
         icon="cloud"
         label={gt`Korus Cloud`}
-        description={gt`Sign in to discover your linked machines and approve this phone with one tap.`}
+        description={gt`One-tap connect to your computers. Sign in with the same account on both devices.`}
         onPress={() => navigation.navigate("SettingsKorusCloud")}
       />
     </View>
@@ -404,7 +410,7 @@ function PairingScanCard(props: {
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt`Scan the code from ${{ command: "t3 pair" }} or desktop Connections settings`}
+          {gt`Scan the code from ${{ command: "t3 pair" }} or desktop Settings → Access`}
         </Text>
       </View>
     </Pressable>
@@ -436,7 +442,7 @@ function T3ConnectSection() {
         />
       ) : (
         <ListRow
-          label={gt`Sign in to ${{ product: "T3 Connect" }}`}
+          label={gt`Sign in to ${{ product: "Korus Cloud" }}`}
           description={gt`Reach your machines from anywhere, no network setup.`}
           disabled={!isLoaded}
           onPress={() => navigation.navigate("SettingsAuth")}

@@ -4,7 +4,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,7 +12,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
 
 import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsRow } from "./components/SettingsRow";
+import { SettingsSection } from "./components/SettingsSection";
 import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
+import { korusCloudAccountAtom, loadKorusCloudAccount } from "../cloud/korusCloudStore";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
 import { PullRequestRoutingSettings } from "../connection/PullRequestRoutingSettings";
 import { splitEnvironmentSections } from "../connection/environmentSections";
@@ -69,6 +72,11 @@ export function SettingsEnvironmentsRouteScreen() {
   );
   const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
   const cloudRefreshPendingRef = useRef(false);
+  const korusAccount = useAtomValue(korusCloudAccountAtom);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads persisted Korus Cloud account summary from SecureStore
+  useEffect(() => {
+    void loadKorusCloudAccount();
+  }, []);
   async function refreshCloudEnvironments() {
     if (!relaySession || cloudRefreshPendingRef.current) return;
     cloudRefreshPendingRef.current = true;
@@ -144,6 +152,18 @@ export function SettingsEnvironmentsRouteScreen() {
           ) : undefined
         }
       >
+        <View collapsable={false} className="mb-5">
+          <SettingsSection title={gt`Remote access`}>
+            <SettingsRow
+              icon="cloud"
+              label={gt`Korus Cloud`}
+              value={korusAccount ? gt`Signed in` : gt`Sign in`}
+              valuePosition="trailing"
+              target="SettingsKorusCloud"
+            />
+          </SettingsSection>
+        </View>
+
         {pinnedEnvironments.length > 0 ? (
           <View collapsable={false} className="mb-5 gap-3">
             <View className="px-1">
@@ -165,7 +185,7 @@ export function SettingsEnvironmentsRouteScreen() {
           </View>
         ) : null}
 
-        {/* Its empty state would claim nothing is connected while saved T3 Connect rows are listed below. */}
+        {/* Its empty state would claim nothing is connected while saved Korus Cloud rows are listed below. */}
         {unpinnedLocalEnvironments.length > 0 ||
         (pinnedEnvironments.length === 0 && connectedCloudEnvironments.length === 0) ? (
           <View collapsable={false} className={pinnedEnvironments.length > 0 ? "gap-3" : undefined}>

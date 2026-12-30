@@ -1,5 +1,5 @@
 // Self-hosted Korus Cloud configuration. Unset by default so builds never contact
-// upstream T3 Connect / Clerk servers unless explicitly configured.
+// upstream Korus Cloud / Clerk servers unless explicitly configured.
 export const CLERK_PUBLISHABLE_KEY: string | null = null;
 export const CLERK_RELAY_JWT_TEMPLATE: string | null = null;
 export const RELAY_URL: string | null = null;

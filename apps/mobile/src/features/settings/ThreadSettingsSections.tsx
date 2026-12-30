@@ -22,10 +22,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironments } from "../../state/environments";
-import {
-  clearRelayE2eeKeys,
-  importRelayE2eeKey,
-} from "../../persistence/relay-e2ee-keyring";
+import { clearRelayE2eeKeys, importRelayE2eeKey } from "../../persistence/relay-e2ee-keyring";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -299,7 +296,7 @@ const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   {
     mode: "auto",
     label: msg("Automatic"),
-    description: msg("Agents also report T3 Code problems they hit on their own."),
+    description: msg("Agents also report Korus problems they hit on their own."),
   },
 ];
 

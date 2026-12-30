@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { AuthAccessWriteScope, type KorusDeviceApprovalRequest } from "@t3tools/contracts";
 import { formatDeviceApprovalCode } from "@t3tools/shared/korusDeviceApproval";
+import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -26,12 +27,15 @@ import {
   DialogTitle,
 } from "./ui/dialog";
 
+export const connectMobileDialogOpenAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 /**
  * Asks this computer to approve a phone that signed in to the same Korus Cloud account.
  * The phone shows the same code; approving seals a one-time pairing link to that phone's key.
  */
 export function KorusDeviceApprovalCoordinator() {
   const gt = useGT();
+  const connectMobileDialogOpen = useAtomValue(connectMobileDialogOpenAtom);
   const environmentId = useAtomValue(localEnvironmentIdAtom);
   const canWrite = useEnvironmentScope(environmentId, AuthAccessWriteScope);
   const statusAtom =
@@ -86,7 +90,7 @@ export function KorusDeviceApprovalCoordinator() {
 
   return (
     <Dialog
-      open={request !== null}
+      open={request !== null && !connectMobileDialogOpen}
       onOpenChange={(open) => {
         if (!open && request) {
           setDismissed((current) => new Set(current).add(request.requestId));

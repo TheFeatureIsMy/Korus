@@ -8,7 +8,7 @@ import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { sealDeviceApproval } from "@t3tools/shared/korusDeviceApproval";
-import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { normalizeKorusCloudPublicUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import {
   KEYBINDINGS_DEFAULTS_DIGEST,
@@ -3636,7 +3636,11 @@ export const layerWsRpc = (
             });
           }
           const pairingUrl = yield* Effect.try({
-            try: () => setPairingTokenOnUrl(new URL(publicUrl), issued.credential).toString(),
+            try: () =>
+              setPairingTokenOnUrl(
+                new URL(normalizeKorusCloudPublicUrl(publicUrl)),
+                issued.credential,
+              ).toString(),
             catch: (cause) =>
               new QuickTunnelError({
                 operation: "korusCloudResolveDeviceApproval",

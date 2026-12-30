@@ -289,7 +289,7 @@ export function SettingsTab() {
       <SettingsStack.Screen
         name="ConnectOnboarding"
         component={ConnectOnboardingScreen}
-        options={{ title: m(msg`Set up ${{ product: "T3 Connect" }}`) }}
+        options={{ title: m(msg`Set up ${{ product: "Korus Cloud" }}`) }}
       />
       <SettingsStack.Screen
         name="Labs"

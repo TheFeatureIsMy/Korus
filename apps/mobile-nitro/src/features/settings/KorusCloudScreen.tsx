@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   createKorusDeviceApproval,
   getKorusDeviceApproval,
@@ -25,7 +26,8 @@ import { Text, TextInput, View } from "nitro-ui-renderer";
 import { DEFAULT_KORUS_CLOUD_URL } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
-import { connectPairingUrl } from "../../state/environments.ts";
+import { environmentCatalog } from "../../state/environmentCatalog.ts";
+import { connectExpectedPairingUrl } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   korusCloudAccountAtom,
@@ -41,9 +43,11 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { dismissKeyboard, promptSecret, promptSecrets } from "../../ui/uikit.ts";
+import { reconnectEnvironment } from "./EnvironmentRows.tsx";
 
 interface PhoneApproval {
   readonly environmentId: string;
+  readonly environmentLabel: string;
   readonly requestId: string;
   readonly verificationCode: string;
   readonly privateJwk: DeviceApprovalPrivateJwk;
@@ -76,6 +80,7 @@ export function KorusCloudScreen() {
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const account = useAtomValue(korusCloudAccountAtom);
   const environments = useAtomValue(korusCloudEnvironmentsAtom);
+  const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
 
   const savedCloudUrl = account?.cloudUrl ?? loadKorusCloudAccount()?.cloudUrl ?? "";
   const [cloudUrl, setCloudUrl] = useState(() => savedCloudUrl || DEFAULT_KORUS_CLOUD_URL || "");
@@ -124,7 +129,10 @@ export function KorusCloudScreen() {
             sealed: record.sealedCredential,
           });
           if (cancelled) return;
-          const connected = await runAtomCommand(appAtomRegistry, connectPairingUrl, pairingUrl);
+          const connected = await runAtomCommand(appAtomRegistry, connectExpectedPairingUrl, {
+            pairingUrl,
+            expectedEnvironmentId: approval.environmentId as EnvironmentId,
+          });
           if (cancelled) return;
           if (connected._tag !== "Success") {
             setApproval((current) =>
@@ -158,13 +166,14 @@ export function KorusCloudScreen() {
 
   const handleSignIn = async () => {
     dismissKeyboard();
-    if (!cloudUrl.trim() || !email.trim()) {
-      setError(mNow(msg("Enter your Korus Cloud URL and email first.")));
+    const effectiveCloudUrl = cloudUrl.trim() || DEFAULT_KORUS_CLOUD_URL;
+    if (!email.trim()) {
+      setError(mNow(msg("Enter your email first.")));
       return;
     }
     const password = await promptSecret({
       title: mNow(msg("Sign in to Korus Cloud")),
-      message: `${email.trim()} · ${cloudUrl.trim()}`,
+      message: email.trim(),
       placeholder: mNow(msg("Password")),
       confirmText: mNow(msg("Sign in")),
     });
@@ -173,7 +182,7 @@ export function KorusCloudScreen() {
     setError(null);
     try {
       await signInKorusCloud({
-        cloudUrl: cloudUrl.trim(),
+        cloudUrl: effectiveCloudUrl,
         mode: "login",
         email: email.trim(),
         password,
@@ -187,13 +196,14 @@ export function KorusCloudScreen() {
 
   const handleRegister = async () => {
     dismissKeyboard();
-    if (!cloudUrl.trim() || !email.trim()) {
-      setError(mNow(msg("Enter your Korus Cloud URL and email first.")));
+    const effectiveCloudUrl = cloudUrl.trim() || DEFAULT_KORUS_CLOUD_URL;
+    if (!email.trim()) {
+      setError(mNow(msg("Enter your email first.")));
       return;
     }
     const values = await promptSecrets({
       title: mNow(msg("Create Korus Cloud account")),
-      message: `${email.trim()} · ${cloudUrl.trim()}`,
+      message: email.trim(),
       fields: [
         {
           label: mNow(msg("Password")),
@@ -215,7 +225,7 @@ export function KorusCloudScreen() {
     setError(null);
     try {
       await signInKorusCloud({
-        cloudUrl: cloudUrl.trim(),
+        cloudUrl: effectiveCloudUrl,
         mode: "register",
         email: email.trim(),
         password,
@@ -248,6 +258,7 @@ export function KorusCloudScreen() {
   const handleSignOut = async () => {
     setBusy(true);
     setError(null);
+    setApproval(null);
     try {
       await signOutKorusCloud();
     } finally {
@@ -255,19 +266,37 @@ export function KorusCloudScreen() {
     }
   };
 
-  const openEnvironment = (env: KorusCloudDiscoveredEnvironment) => {
-    navigation.navigate("AddEnvironment", { pairingUrl: env.publicUrl });
+  const handleTapMachine = (env: KorusCloudDiscoveredEnvironment) => {
+    const environmentId = env.environmentId as EnvironmentId;
+    if (catalog.entries.has(environmentId)) {
+      setError(null);
+      setApproval(null);
+      reconnectEnvironment(environmentId);
+      if (navigation.isFocused()) navigation.goBack();
+      return;
+    }
+    void askApproval(env);
+  };
+
+  const handleRetryApproval = (target: PhoneApproval) => {
+    const env = environments.find((item) => item.environmentId === target.environmentId);
+    if (env) {
+      void askApproval(env);
+    } else {
+      setApproval(null);
+    }
   };
 
   const askApproval = async (env: KorusCloudDiscoveredEnvironment) => {
     const stored = appAtomRegistry.get(korusCloudAccountAtom);
-    if (!stored || busy) return;
+    if (!stored || busy || approval?.phase === "waiting") return;
     if (!env.online) {
       setError(mNow(msg("That machine is offline. Open it and connect Korus Cloud first.")));
       return;
     }
     setBusy(true);
     setError(null);
+    setApproval(null);
     try {
       const keys = await createDeviceApprovalKeyPair();
       const verificationCode = generateDeviceApprovalCode();
@@ -283,6 +312,7 @@ export function KorusCloudScreen() {
       );
       setApproval({
         environmentId: env.environmentId,
+        environmentLabel: env.label,
         requestId: created.requestId,
         verificationCode,
         privateJwk: keys.privateJwk,
@@ -308,12 +338,16 @@ export function KorusCloudScreen() {
 
   const approvalDetail =
     approval?.phase === "denied"
-      ? m(msg("The computer denied this phone."))
+      ? m(msg("The computer declined this request. You can ask again."))
       : approval?.phase === "expired"
-        ? m(msg("Approval expired. Try again."))
+        ? m(msg("This request expired. Ask for a new code to try again."))
         : approval?.phase === "error"
           ? (approval.error ?? m(msg("Could not connect this phone.")))
-          : m(msg("Waiting for approval…"));
+          : m(
+              msg(
+                "Make sure this code matches the one on your computer, then tap Approve on your computer.",
+              ),
+            );
 
   return (
     <View layout={{ flex: 1 }}>
@@ -341,124 +375,154 @@ export function KorusCloudScreen() {
         paddingHorizontal={16}
         background={theme.screen}
       >
+        {error ? (
+          <Text
+            key="error"
+            fontSize={14}
+            lineHeight={20}
+            color={theme.danger}
+            numberOfLines={0}
+            layout={{ paddingLeft: 16, paddingRight: 16 }}
+          >
+            {error}
+          </Text>
+        ) : null}
+
         {account ? (
           <>
+            {approval ? (
+              <GroupedSection
+                key="approval"
+                title={
+                  approval.phase === "waiting"
+                    ? m(msg`Confirm on ${{ computer: approval.environmentLabel }}`)
+                    : m(msg("Connection request"))
+                }
+              >
+                <View key="code" layout={{ gap: 10, paddingHorizontal: 18, paddingVertical: 16 }}>
+                  <Text
+                    fontSize={30}
+                    fontWeight="semibold"
+                    color={theme.foreground}
+                    textAlign="center"
+                  >
+                    {formatDeviceApprovalCode(approval.verificationCode)}
+                  </Text>
+                  <Text
+                    fontSize={14}
+                    lineHeight={20}
+                    color={theme.secondary}
+                    textAlign="center"
+                    numberOfLines={0}
+                  >
+                    {approvalDetail}
+                  </Text>
+                </View>
+                {approval.phase !== "waiting" ? (
+                  <GroupedRow
+                    key="retry"
+                    title={m(msg("Try again"))}
+                    {...(busy ? {} : { onPress: () => handleRetryApproval(approval) })}
+                  />
+                ) : null}
+                <GroupedRow
+                  key="cancel"
+                  title={m(msg("Cancel"))}
+                  onPress={() => setApproval(null)}
+                />
+              </GroupedSection>
+            ) : null}
+
+            <GroupedSection
+              key="machines"
+              title={m(msg("Your computers"))}
+              footer={m(
+                msg(
+                  "Tap a computer to connect. The first time, confirm the code on that computer.",
+                ),
+              )}
+            >
+              {environments.length === 0 ? (
+                <GroupedRow
+                  title={m(msg("No computers yet"))}
+                  subtitle={m(
+                    msg("On your computer, open Settings → Access and sign in to Korus Cloud."),
+                  )}
+                />
+              ) : (
+                environments.map((env) => {
+                  const environmentId = env.environmentId as EnvironmentId;
+                  const isPaired = catalog.entries.has(environmentId);
+                  return (
+                    <GroupedRow
+                      key={env.environmentId}
+                      icon="desktopcomputer"
+                      title={env.label}
+                      detail={env.online ? m(msg("Online")) : m(msg("Offline"))}
+                      chevron
+                      {...(busy || approval?.phase === "waiting" || (!env.online && !isPaired)
+                        ? { disabled: true }
+                        : { onPress: () => handleTapMachine(env) })}
+                    />
+                  );
+                })
+              )}
+            </GroupedSection>
+
             <GroupedSection key="account" title={m(msg("Account"))}>
-              <GroupedRow title={m(msg("Server"))} subtitle={account.cloudUrl} />
-              <GroupedRow title={m(msg("Email"))} subtitle={account.email} />
+              <GroupedRow title={m(msg("Email"))} detail={account.email} />
               <GroupedRow
                 title={m(msg("Sign out"))}
                 tint={theme.danger}
                 {...(busy ? {} : { onPress: () => void handleSignOut() })}
               />
             </GroupedSection>
-
-            {approval ? (
-              <GroupedSection key="approval" title={m(msg("Confirm this code on your computer"))}>
-                <GroupedRow
-                  title={formatDeviceApprovalCode(approval.verificationCode)}
-                  subtitle={approvalDetail}
-                />
-                <GroupedRow title={m(msg("Cancel"))} onPress={() => setApproval(null)} />
-              </GroupedSection>
-            ) : null}
-
-            <GroupedSection key="machines" title={m(msg("Linked machines"))}>
-              {environments.length === 0 ? (
-                <GroupedRow
-                  title={m(msg("No linked machines yet"))}
-                  subtitle={m(
-                    msg("Connect a desktop or server to Korus Cloud in Settings → Connections."),
-                  )}
-                />
-              ) : (
-                environments.flatMap((env) => [
-                  <GroupedRow
-                    key={env.environmentId}
-                    title={env.label}
-                    subtitle={`${env.online ? m(msg("Online")) : m(msg("Offline"))} · ${env.publicUrl}`}
-                    chevron
-                    onPress={() => openEnvironment(env)}
-                  />,
-                  ...(env.online
-                    ? [
-                        <GroupedRow
-                          key={`${env.environmentId}-approve`}
-                          title={m(msg("Connect this phone"))}
-                          subtitle={m(msg("Ask the computer to approve"))}
-                          chevron
-                          {...(busy || approval?.phase === "waiting"
-                            ? {}
-                            : { onPress: () => void askApproval(env) })}
-                        />,
-                      ]
-                    : []),
-                ])
-              )}
-            </GroupedSection>
           </>
         ) : (
           <>
-            <View key="form" layout={{ gap: 8 }}>
-              <Text
-                fontSize={14}
-                fontWeight="medium"
-                color={theme.secondary}
-                layout={{ paddingLeft: 16 }}
-              >
-                {m(msg("Self-hosted Korus Cloud"))}
-              </Text>
-              <View
-                layout={{ overflow: "hidden" }}
-                style={{ background: theme.groupedCard, cornerRadius: 20 }}
-              >
-                {customUrl ? (
-                  <InputRow
-                    label={m(msg("Server"))}
-                    placeholder="https://cloud.example.com"
-                    defaultValue={cloudUrl}
-                    onChange={(value) => {
-                      setCloudUrl(value);
-                      setError(null);
-                    }}
-                  />
-                ) : (
-                  <View
-                    layout={{
-                      minHeight: 48,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      paddingLeft: 16,
-                      paddingRight: 16,
-                    }}
-                  >
-                    <Text fontSize={16} color={theme.secondary} layout={{ width: 80 }}>
-                      {m(msg("Server"))}
-                    </Text>
-                    <Text fontSize={16} numberOfLines={1} layout={{ flex: 1 }}>
-                      {cloudUrl}
-                    </Text>
-                  </View>
-                )}
-                <View
-                  layout={{ height: 1, marginLeft: 16 }}
-                  style={{ background: theme.separator }}
-                />
+            <GroupedSection
+              key="form"
+              title={m(msg("Korus Cloud"))}
+              footer={m(msg("Sign in to find your computers and connect with one tap."))}
+            >
+              {customUrl ? (
                 <InputRow
-                  label={m(msg("Email"))}
-                  placeholder="you@example.com"
-                  defaultValue={email}
+                  key="url"
+                  label={m(msg("Server"))}
+                  placeholder="https://cloud.example.com"
+                  defaultValue={cloudUrl}
                   onChange={(value) => {
-                    setEmail(value);
+                    setCloudUrl(value);
                     setError(null);
                   }}
                 />
-              </View>
-            </View>
+              ) : null}
+              <InputRow
+                key="email"
+                label={m(msg("Email"))}
+                placeholder="you@example.com"
+                defaultValue={email}
+                onChange={(value) => {
+                  setEmail(value);
+                  setError(null);
+                }}
+              />
+            </GroupedSection>
 
             <GroupedSection key="actions">
-              {customUrl ? null : (
+              {customUrl ? (
+                <GroupedRow
+                  title={m(msg("Use default server"))}
+                  {...(busy
+                    ? {}
+                    : {
+                        onPress: () => {
+                          setCustomUrl(false);
+                          setCloudUrl(DEFAULT_KORUS_CLOUD_URL);
+                        },
+                      })}
+                />
+              ) : (
                 <GroupedRow
                   title={m(msg("Use a different server"))}
                   {...(busy ? {} : { onPress: () => setCustomUrl(true) })}
@@ -477,19 +541,6 @@ export function KorusCloudScreen() {
             </GroupedSection>
           </>
         )}
-
-        {error ? (
-          <Text
-            key="error"
-            fontSize={14}
-            lineHeight={20}
-            color={theme.danger}
-            numberOfLines={0}
-            layout={{ paddingLeft: 16, paddingRight: 16 }}
-          >
-            {error}
-          </Text>
-        ) : null}
       </ScrollPage>
     </View>
   );

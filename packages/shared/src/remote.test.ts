@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPairingAppLink, readPairingAppLink, resolveRemotePairingTarget } from "./remote.ts";
+import {
+  buildDirectPairingUrl,
+  buildPairingAppLink,
+  normalizeKorusCloudPublicUrl,
+  normalizeRemotePathname,
+  readPairingAppLink,
+  resolveRemotePairingTarget,
+} from "./remote.ts";
 
 describe("remote", () => {
   it("derives backend urls and token from a pairing url", () => {
@@ -104,5 +111,31 @@ describe("remote", () => {
       httpBaseUrl: "https://cloud.korus.example/e/macbook-a1b2c3d4/",
       wsBaseUrl: "wss://cloud.korus.example/e/macbook-a1b2c3d4/",
     });
+  });
+
+  it("preserves Korus Cloud /k/<slug> prefixes from built and pasted pairing urls", () => {
+    const built = buildDirectPairingUrl("https://korus.novspaceai.xyz/k/mac-a1b2/", "PAIR9");
+    expect(built).toBe("https://korus.novspaceai.xyz/k/mac-a1b2/pair#token=PAIR9");
+    expect(resolveRemotePairingTarget({ pairingUrl: built })).toEqual({
+      credential: "PAIR9",
+      httpBaseUrl: "https://korus.novspaceai.xyz/k/mac-a1b2/",
+      wsBaseUrl: "wss://korus.novspaceai.xyz/k/mac-a1b2/",
+    });
+    expect(normalizeRemotePathname("/k/mac-a1b2/pair")).toBe("/k/mac-a1b2/");
+    expect(buildDirectPairingUrl("http://192.168.1.5:3773", "LAN1")).toBe(
+      "http://192.168.1.5:3773/pair#token=LAN1",
+    );
+  });
+
+  it("rewrites legacy /e/<slug> public urls to /k/<slug>", () => {
+    expect(normalizeKorusCloudPublicUrl("https://korus.novspaceai.xyz/e/mac-a1b2")).toBe(
+      "https://korus.novspaceai.xyz/k/mac-a1b2",
+    );
+    expect(normalizeKorusCloudPublicUrl("https://korus.novspaceai.xyz/k/mac-a1b2")).toBe(
+      "https://korus.novspaceai.xyz/k/mac-a1b2",
+    );
+    expect(normalizeKorusCloudPublicUrl("https://demo.trycloudflare.com/")).toBe(
+      "https://demo.trycloudflare.com",
+    );
   });
 });

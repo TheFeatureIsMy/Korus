@@ -7,13 +7,26 @@ const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const APP_LINK_PROTOCOL = /^(?:t3code|korus)(?:-[a-z]+)?:$/;
-const KORUS_CLOUD_ENV_PATH_PREFIX = /^(\/e\/[a-z0-9-]+)(?:\/|$)/i;
+const KORUS_CLOUD_ENV_PATH_PREFIX = /^(\/(?:k|e)\/[a-z0-9-]+)(?:\/|$)/i;
+const LEGACY_KORUS_CLOUD_PATH_PREFIX = /^\/e\/([a-z0-9-]+)(?:\/|$)/i;
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
-/** Preserves self-hosted Korus Cloud `/e/<slug>/` path prefixes while normalizing all other paths to `/`. */
+/** Preserves Korus Cloud `/k/<slug>/` (and legacy `/e/<slug>/`) prefixes while normalizing all other paths to `/`. */
 export const normalizeRemotePathname = (pathname: string): string => {
   const match = KORUS_CLOUD_ENV_PATH_PREFIX.exec(pathname);
   return match?.[1] ? `${match[1]}/` : "/";
+};
+
+/** Rewrites legacy `/e/<slug>` public URLs to `/k/<slug>` because `/e/` is intercepted in front of Korus Cloud. */
+export const normalizeKorusCloudPublicUrl = (rawUrl: string): string => {
+  try {
+    const url = new URL(rawUrl);
+    const legacy = LEGACY_KORUS_CLOUD_PATH_PREFIX.exec(url.pathname);
+    if (!legacy?.[1]) return rawUrl.replace(/\/+$/, "");
+    return `${url.origin}/k/${legacy[1]}`;
+  } catch {
+    return rawUrl;
+  }
 };
 
 export const readHashParams = (url: URL): URLSearchParams =>
@@ -178,6 +191,14 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
   next.searchParams.delete(PAIRING_TOKEN_PARAM);
   next.hash = new URLSearchParams([[PAIRING_TOKEN_PARAM, credential]]).toString();
   return next;
+};
+
+/** Builds `<origin>/pair#token=...` or `<origin>/k/<slug>/pair#token=...` without dropping subpath prefixes. */
+export const buildDirectPairingUrl = (baseUrl: string | URL, credential: string): string => {
+  const url = new URL(baseUrl.toString());
+  const basePath = normalizeRemotePathname(url.pathname).replace(/\/+$/, "");
+  url.pathname = `${basePath}/pair`;
+  return setPairingTokenOnUrl(url, credential).toString();
 };
 
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {

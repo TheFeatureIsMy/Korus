@@ -616,13 +616,15 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "guest-links",
     title: msg("Guest links"),
     to: "/settings/access",
-    searchTerms: [msg("beta share guest invite link teammate watch t3 connect tunnel")],
+    searchTerms: [msg("beta share guest invite link teammate watch tunnel")],
   },
   {
     id: "relay-e2ee",
-    title: msg("Zero-knowledge Relay E2EE"),
+    title: msg("End-to-end encryption"),
     to: "/settings/access",
-    searchTerms: [msg("privacy encryption xchacha20 poly1305 e2ee relay key fingerprint rotate")],
+    searchTerms: [
+      msg("privacy encryption xchacha20 poly1305 e2ee relay key fingerprint rotate zero knowledge"),
+    ],
   },
   {
     id: "linked-environments-beta",
@@ -1617,7 +1619,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "t3-connect",
     localEnvironmentOnly: true,
-    title: msg("T3 Connect"),
+    title: msg("Korus Cloud"),
     to: "/settings/access",
     targetId: "connections-environment",
     searchTerms: [msg("managed tunnel cloud other devices remote tunnels limit t3 chat")],
@@ -1673,11 +1675,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "quick-tunnel",
-    title: msg("One-click Quick Tunnel"),
+    title: msg("Remote tunnels"),
     to: "/settings/access",
     searchTerms: [
       msg(
-        "cloudflared cloudflare quick tunnel trycloudflare tailscale funnel zero account public url",
+        "korus cloud remote tunnel cloudflared cloudflare quick tunnel trycloudflare tailscale funnel zero account public url",
       ),
     ],
   },

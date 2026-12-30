@@ -100,7 +100,7 @@ function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentI
                 title={
                   environment === null
                     ? gt`Connect to an environment first.`
-                    : gt`T3 Connect is not available in this build.`
+                    : gt`Korus Cloud is not available in this build.`
                 }
               />
             </WizardPanel>
@@ -315,7 +315,7 @@ function useGate(environment: EnvironmentPresentation) {
   );
   const runReachabilityCheck = async () => {
     setCheck("running");
-    // A saved machine's address comes from T3 Connect's list, which can be stale.
+    // A saved machine's address comes from Korus Cloud's list, which can be stale.
     if (!thisMachine) void refreshDiscovery();
     const prior = readCachedCloudLinkState({ environmentId });
     const result = await runCheck({ target: { environmentId } });
@@ -345,11 +345,11 @@ function useGate(environment: EnvironmentPresentation) {
   useEffect(() => {
     if (canCheck) queueMicrotask(checkOnce);
   }, [canCheck]);
-  // T3 Connect lists machines only once something asks, and a saved machine's gate reads that list.
+  // Korus Cloud lists machines only once something asks, and a saved machine's gate reads that list.
   const discoverIfUnasked = useEffectEvent(() => {
     if (!thisMachine && !discovery.listed && !discovery.refreshing) void refreshDiscovery();
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks T3 Connect for its machine list once the wizard opens signed in
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks Korus Cloud for its machine list once the wizard opens signed in
   useEffect(() => {
     if (isSignedIn) discoverIfUnasked();
   }, [isSignedIn]);
@@ -397,24 +397,24 @@ function GateScreen({
       <T>Check again</T>
     </Button>
   );
-  const offlineTitle = gt`${{ environment: name }}'s T3 Connect is offline`;
-  const cannotCheckTitle = gt`Can't check T3 Connect on ${{ environment: name }}`;
+  const offlineTitle = gt`${{ environment: name }}'s Korus Cloud is offline`;
+  const cannotCheckTitle = gt`Can't check Korus Cloud on ${{ environment: name }}`;
   const checkAgain = retry(() => void check());
   switch (gate.kind) {
     case "checking":
       return (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner size="sm" tone="muted" />
-          <T>Checking T3 Connect…</T>
+          <T>Checking Korus Cloud…</T>
         </p>
       );
     case "sign-in":
       return (
         <GateMessage
-          title={gt`Sign in to T3 Connect`}
+          title={gt`Sign in to Korus Cloud`}
           lines={[
             gt`Apps like Poke and Claude run in the cloud. They need a public address to reach ${{ environment: name }}.`,
-            gt`T3 Connect gives ${{ environment: name }} that address. Each app still needs your approval.`,
+            gt`Korus Cloud gives ${{ environment: name }} that address. Each app still needs your approval.`,
           ]}
         >
           {/* Clerk's sign-in is its own modal, so this dialog closes first. */}
@@ -424,7 +424,7 @@ function GateScreen({
               openAuthPrompt();
             }}
           >
-            <T>Sign in to T3 Connect</T>
+            <T>Sign in to Korus Cloud</T>
           </Button>
         </GateMessage>
       );
@@ -466,7 +466,7 @@ function GateScreen({
       }
       return (
         <GateMessage
-          title={gt`Turn on T3 Connect for ${{ environment: name }}`}
+          title={gt`Turn on Korus Cloud for ${{ environment: name }}`}
           lines={[
             gt`${{ environment: name }} gets a public https address, with no router setup.`,
             gt`Only apps you approve can use it. You can turn it off in Settings.`,
@@ -483,7 +483,7 @@ function GateScreen({
               {tunnelLimit !== null ? (
                 <>
                   <p className="text-sm text-destructive-foreground">
-                    <T>Your T3 Connect account is out of tunnels.</T>
+                    <T>Your Korus Cloud account is out of tunnels.</T>
                   </p>
                   <ManageAccessButton environment={environment} label={gt`Manage tunnels`} />
                 </>
@@ -598,8 +598,8 @@ function ConnectStep({
     access === null ? (
       <p className="text-sm text-muted-foreground">
         {app === null
-          ? gt`When the app opens the sign-in page, choose what it may do and approve with your T3 Connect account.`
-          : gt`When ${{ app: app.name }} opens the sign-in page, choose what it may do and approve with your T3 Connect account.`}
+          ? gt`When the app opens the sign-in page, choose what it may do and approve with your Korus Cloud account.`
+          : gt`When ${{ app: app.name }} opens the sign-in page, choose what it may do and approve with your Korus Cloud account.`}
       </p>
     ) : (
       <ApprovalCode
@@ -886,7 +886,7 @@ function LinkedLine({
   );
 }
 
-/** Opens Sharing & access on this environment, where its clients and T3 Connect tunnels live. */
+/** Opens Sharing & access on this environment, where its clients and Korus Cloud tunnels live. */
 function ManageAccessButton({
   environment,
   label,

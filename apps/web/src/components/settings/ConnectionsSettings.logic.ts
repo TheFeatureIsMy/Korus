@@ -4,7 +4,11 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg, plural, part as gtPart } from "gt-react";
 
 import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
-import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import {
+  getPairingTokenFromUrl,
+  normalizeRemotePathname,
+  setPairingTokenOnUrl,
+} from "@t3tools/shared/remote";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { formatDateTimeTimestamp } from "../../timestampFormat";
@@ -251,7 +255,8 @@ export function parsePairingUrlFields(
       /^[a-zA-Z][a-zA-Z\d+.-]*:\/\//u.test(trimmed) || trimmed.startsWith("//")
         ? trimmed
         : `https://${trimmed}`;
-    const url = new URL(urlLikeInput, window.location.origin);
+    const baseOrigin = typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const url = new URL(urlLikeInput, baseOrigin);
     const hostedPairingRequest = readHostedPairingRequest(url);
     if (hostedPairingRequest) {
       return {
@@ -262,8 +267,9 @@ export function parsePairingUrlFields(
 
     const pairingCode = getPairingTokenFromUrl(url);
     if (!pairingCode) return null;
+    const basePath = normalizeRemotePathname(url.pathname).replace(/\/+$/, "");
     return {
-      host: url.origin,
+      host: basePath ? `${url.origin}${basePath}` : url.origin,
       pairingCode,
     };
   } catch {
@@ -463,7 +469,7 @@ export function quickTunnelToAdvertisedEndpoint(
   const wsBaseUrl = `${wsProtocol}//${parsed.host}${basePath}`;
   const label =
     status.activeProvider === "korus-cloud"
-      ? resolve(msg("Korus Cloud Relay"))
+      ? resolve(msg("Korus Cloud"))
       : status.activeProvider === "cloudflared"
         ? resolve(msg("Cloudflare Quick Tunnel"))
         : status.activeProvider === "tailscale-funnel"
@@ -503,18 +509,13 @@ export function mergeQuickTunnelAdvertisedEndpoint(
   if (!tunnelEndpoint) {
     return endpoints;
   }
-  const tunnelOrigin = (() => {
-    try {
-      return new URL(tunnelEndpoint.httpBaseUrl).origin;
-    } catch {
-      return tunnelEndpoint.httpBaseUrl;
-    }
-  })();
+  const tunnelBaseUrl = tunnelEndpoint.httpBaseUrl.replace(/\/+$/, "");
   const duplicateIndex = endpoints.findIndex((endpoint) => {
     try {
-      return new URL(endpoint.httpBaseUrl).origin === tunnelOrigin;
+      const url = new URL(endpoint.httpBaseUrl);
+      return `${url.origin}${url.pathname.replace(/\/+$/, "")}` === tunnelBaseUrl;
     } catch {
-      return endpoint.httpBaseUrl === tunnelEndpoint.httpBaseUrl;
+      return endpoint.httpBaseUrl.replace(/\/+$/, "") === tunnelBaseUrl;
     }
   });
   if (duplicateIndex !== -1) {
@@ -599,7 +600,7 @@ export function resolveAccessEnvironmentId(input: {
   );
 }
 
-/** A short name for a T3 Connect device: its label, or what it runs on. */
+/** A short name for a Korus Cloud device: its label, or what it runs on. */
 export function connectDeviceName(
   {
     client,
@@ -611,7 +612,7 @@ export function connectDeviceName(
   return client?.label ?? client?.os ?? client?.browser ?? resolve(msg("this device"));
 }
 
-/** How a T3 Connect device describes itself. It can say anything, so the code is what to trust. */
+/** How a Korus Cloud device describes itself. It can say anything, so the code is what to trust. */
 export function describeConnectDeviceClient(
   {
     client,

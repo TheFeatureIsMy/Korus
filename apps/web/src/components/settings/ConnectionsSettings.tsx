@@ -177,7 +177,7 @@ import {
   RevokeConnectDeviceDialog,
 } from "./RevokeConnectDeviceDialog";
 
-// Sessions T3 Connect minted for a device signed in to the linked account.
+// Sessions Korus Cloud minted for a device signed in to the linked account.
 const CLOUD_CONNECT_SESSION_SUBJECT = "cloud-connect";
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
@@ -816,7 +816,7 @@ function ConnectionsSettingsContent({
     }
   };
 
-  // Removing a T3 Connect route preserves account registration; use a separate dialog pointing to
+  // Removing a Korus Cloud route preserves account registration; use a separate dialog pointing to
   // deregistration.
   const [pendingT3ConnectRemoval, setPendingT3ConnectRemoval] =
     useState<EnvironmentPresentation | null>(null);
@@ -833,7 +833,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
     if (confirmed === true) await removeSavedBackend(environment);
   };
 
-  // T3 Connect devices waiting for approval have their own list.
+  // Korus Cloud devices waiting for approval have their own list.
   const visibleDesktopPairingLinks = desktopPairingLinks.filter(
     (pairingLink) => pairingLink.connectDeviceRequest === undefined,
   );
@@ -848,7 +848,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   const updateAccessSettings = useUpdateEnvironmentSettings(accessEnvironmentId);
   const [pendingConnectRevoke, setPendingConnectRevoke] =
     useState<ConnectDeviceRevokeRequest | null>(null);
-  // With approval off a revoked T3 Connect device signs straight back in, so offer to turn it
+  // With approval off a revoked Korus Cloud device signs straight back in, so offer to turn it
   // on. Older servers have no such setting, and revoking there goes ahead as before.
   const connectApprovalOff =
     accessEnvironment?.serverConfig?.settings.requireConnectDeviceApproval === false;
@@ -1415,24 +1415,24 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
           {canReadAccess || canWriteAccess ? (
             <SettingsSection
               id="connect-mobile"
-              title={gt`Connect mobile app`}
+              title={gt`Connect your phone`}
               icon={<SmartphoneIcon aria-hidden className="size-4" />}
-              description={gt`Pair your phone over LAN, Tailscale, or a one-click Quick Tunnel. Compatible with the official T3 Code mobile app.`}
+              description={gt`Pair the Korus mobile app from anywhere with Korus Cloud, or directly over Wi-Fi.`}
             >
               <SettingsRow
                 title={
-                  quickTunnelQuery.data?.state === "running" && quickTunnelQuery.data.publicUrl
-                    ? gt`Tunnel active`
-                    : isLocalBackendNetworkAccessible
-                      ? gt`Local network ready`
-                      : gt`Ready to pair`
+                  quickTunnelQuery.data?.state === "running" &&
+                  quickTunnelQuery.data.activeProvider === "korus-cloud"
+                    ? gt`Korus Cloud connected`
+                    : quickTunnelQuery.data?.korusCloudConfig
+                      ? gt`Ready to connect with Korus Cloud`
+                      : gt`Ready to connect your phone`
                 }
                 description={
-                  quickTunnelQuery.data?.state === "running" && quickTunnelQuery.data.publicUrl
-                    ? gt`Public endpoint: ${{ url: quickTunnelQuery.data.publicUrl }}`
-                    : isLocalBackendNetworkAccessible
-                      ? gt`Scan a QR code from the mobile app to connect directly.`
-                      : gt`Open the pairing wizard to enable LAN access, Tailscale Funnel, or an accountless Quick Tunnel.`
+                  quickTunnelQuery.data?.state === "running" &&
+                  quickTunnelQuery.data.activeProvider === "korus-cloud"
+                    ? gt`Open Korus on your phone and tap this computer, or scan a QR code.`
+                    : gt`Sign in to Korus Cloud once and your phone can find this computer from anywhere.`
                 }
                 control={
                   <Button
@@ -1442,7 +1442,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                     onClick={() => void handleOpenConnectMobile()}
                   >
                     <SmartphoneIcon aria-hidden />
-                    <T>Connect mobile</T>
+                    <T>Connect phone</T>
                   </Button>
                 }
               />
@@ -1557,65 +1557,81 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 }
               />
             ) : null}
-            {canManageLocalBackend && desktopBridge ? (
-              <>
-                {renderNetworkAccessRow()}
-                {renderEndpointRows()}
-                {renderTailscaleRow()}
-              </>
-            ) : canManageLocalBackend ? (
-              renderDisabledNetworkAccessRow()
-            ) : null}
-            {canReadRelay || canManageRelay ? (
-              <CloudLinkRow
-                environmentId={accessEnvironmentId}
-                canReadRelay={canReadRelay}
-                canManageRelay={canManageRelay}
-                connectDeviceApproval={
-                  accessServerConfig?.settings.requireConnectDeviceApproval === undefined
-                    ? null
-                    : {
-                        required: accessServerConfig.settings.requireConnectDeviceApproval,
-                        canManage: canWriteAccess,
-                      }
-                }
-              />
-            ) : null}
-            {isPrimaryAccess && accessEnvironment ? (
-              <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
-            ) : null}
-            {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
-              <SettingsRow
-                title={searchableSetting("preview-tunnel").title}
-                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
-                managed={previewTunnelDenial}
-                control={
-                  <Switch
-                    checked={allowsPreviewTunnel(accessServerConfig)}
-                    disabled={!canWriteAccess}
-                    aria-label={gt`Allow the preview tunnel`}
-                    onCheckedChange={(enabled) =>
-                      void updateAccessSettings({ enablePreviewTunnel: enabled })
+            <details className="group">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-foreground outline-none transition-colors hover:bg-muted/35 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5 [&::-webkit-details-marker]:hidden">
+                <span>
+                  <T>Advanced network &amp; permissions</T>
+                  <span className="ml-2 text-xs font-normal text-muted-foreground">
+                    <T>Network access, Tailscale HTTPS, preview tunnel</T>
+                  </span>
+                </span>
+                <ChevronRightIcon
+                  aria-hidden
+                  className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-open:rotate-90"
+                />
+              </summary>
+              <div className="border-t border-border/55 *:not-first:border-t *:not-first:border-border/55 [&>[data-slot=settings-row]]:rounded-none [&>[data-slot=settings-row]:last-child]:rounded-b-2xl">
+                {canManageLocalBackend && desktopBridge ? (
+                  <>
+                    {renderNetworkAccessRow()}
+                    {renderEndpointRows()}
+                    {renderTailscaleRow()}
+                  </>
+                ) : canManageLocalBackend ? (
+                  renderDisabledNetworkAccessRow()
+                ) : null}
+                {canReadRelay || canManageRelay ? (
+                  <CloudLinkRow
+                    environmentId={accessEnvironmentId}
+                    canReadRelay={canReadRelay}
+                    canManageRelay={canManageRelay}
+                    connectDeviceApproval={
+                      accessServerConfig?.settings.requireConnectDeviceApproval === undefined
+                        ? null
+                        : {
+                            required: accessServerConfig.settings.requireConnectDeviceApproval,
+                            canManage: canWriteAccess,
+                          }
                     }
                   />
-                }
-              />
-            ) : null}
-            {accessEnvironment ? (
-              <details className="group px-3 sm:px-4">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                  <T>Permissions</T>
-                  <ChevronRightIcon
-                    aria-hidden
-                    className="size-3 text-muted-foreground group-open:rotate-90"
+                ) : null}
+                {isPrimaryAccess && accessEnvironment ? (
+                  <LocalEnvironmentMcpUrlRow entry={accessEnvironment.entry} />
+                ) : null}
+                {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
+                  <SettingsRow
+                    title={searchableSetting("preview-tunnel").title}
+                    description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
+                    managed={previewTunnelDenial}
+                    control={
+                      <Switch
+                        checked={allowsPreviewTunnel(accessServerConfig)}
+                        disabled={!canWriteAccess}
+                        aria-label={gt`Allow the preview tunnel`}
+                        onCheckedChange={(enabled) =>
+                          void updateAccessSettings({ enablePreviewTunnel: enabled })
+                        }
+                      />
+                    }
                   />
-                </summary>
-                <SessionPermissions
-                  environmentId={accessEnvironment.environmentId}
-                  connected={accessEnvironment.connection.phase === "connected"}
-                />
-              </details>
-            ) : null}
+                ) : null}
+                {accessEnvironment ? (
+                  <details className="group px-4 sm:px-5">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                      <T>Permissions</T>
+                      <ChevronRightIcon
+                        aria-hidden
+                        className="size-3 text-muted-foreground group-open:rotate-90"
+                      />
+                    </summary>
+                    <SessionPermissions
+                      environmentId={accessEnvironment.environmentId}
+                      connected={accessEnvironment.connection.phase === "connected"}
+                    />
+                  </details>
+                ) : null}
+              </div>
+            </details>
           </SettingsSection>
 
           <QuickTunnelSection
@@ -1744,7 +1760,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
                 <AlertDialogDescription>
                   {pendingDesktopServerExposureMode === "network-accessible"
                     ? gt`Let your other devices connect to Korus over the network. Pair devices to give them access. Korus will restart.`
-                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as T3 Connect or Tailscale HTTPS, keep working. Korus will restart.`}
+                    : gt`Devices connected over your local network will disconnect. Existing tunnels, such as Korus Cloud or Tailscale HTTPS, keep working. Korus will restart.`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -2179,7 +2195,7 @@ function AccessGuestLinksRowWithSignIn(props: {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.`}
+      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to use guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>
@@ -2206,7 +2222,7 @@ function AccessGuestLinksRow({
     <SettingsRow
       {...searchableSetting("guest-links")}
       managed={guestSharingEnabled ? undefined : connectDenial}
-      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Needs T3 Connect linked above. Turning it off stops every guest link.`}
+      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Turning it off stops every guest link.`}
       control={
         <Switch
           disabled={!canWrite}
@@ -2263,8 +2279,8 @@ function RemotePrivacyAccessSection({
         {...searchableSetting("relay-e2ee")}
         description={
           status?.keyFingerprint
-            ? gt`Seal relay titles and alerts with XChaCha20-Poly1305 before leaving this host. Key fingerprint: ${status.keyFingerprint}`
-            : gt`Seal relay titles and alerts with XChaCha20-Poly1305 (HKDF-SHA256) before leaving this host.`
+            ? gt`Encrypts relay notification titles and alerts end to end on this machine. Key fingerprint: ${status.keyFingerprint}`
+            : gt`Encrypts relay notification titles and alerts end to end with a key stored on this machine.`
         }
         control={
           <div className="flex items-center gap-2">

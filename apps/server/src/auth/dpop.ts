@@ -20,6 +20,7 @@ import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { requestUrl } from "../requestUrl.ts";
 
 export const DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
+const FORWARDED_PREFIX_PATTERN = /^\/[a-zA-Z0-9._~-]+(?:\/[a-zA-Z0-9._~-]+)*$/;
 
 const mapDpopFailureReason = (code: DpopVerificationFailureCodeType): DpopFailureReason => {
   switch (code) {
@@ -68,11 +69,22 @@ export const checkRequestDpopProof = Effect.fn("dpop.checkRequestDpopProof")(fun
       diagnostic: "Invalid DPoP request URL.",
     });
   }
+  const effectiveUrl = url.value;
+  const forwardedPrefix = input.request.headers["x-forwarded-prefix"]?.trim() ?? "";
+  if (
+    input.request.headers["x-forwarded-host"] &&
+    FORWARDED_PREFIX_PATTERN.test(forwardedPrefix) &&
+    effectiveUrl.pathname !== forwardedPrefix &&
+    !effectiveUrl.pathname.startsWith(`${forwardedPrefix}/`)
+  ) {
+    // Path-prefix tunnels strip `/k/<slug>` before forwarding; clients sign `htu` with it.
+    effectiveUrl.pathname = `${forwardedPrefix}${effectiveUrl.pathname}`;
+  }
   const now = yield* DateTime.now;
   const result = verifyDpopProof({
     proof,
     method: input.request.method,
-    url: url.value.href,
+    url: effectiveUrl.href,
     nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
     ...(input.expectedThumbprint ? { expectedThumbprint: input.expectedThumbprint } : {}),
     ...(input.expectedAccessToken ? { expectedAccessToken: input.expectedAccessToken } : {}),

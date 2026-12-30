@@ -10,7 +10,6 @@ import { useTheme } from "../../hooks/useTheme";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { cn } from "../../lib/utils";
 import { ACPRegistryIcon, AntigravityIcon, ClaudeAI, CursorIcon, KiroIcon, OpenAI } from "../Icons";
-import { T3Wordmark } from "../T3Wordmark";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import SideRays from "../reactbits/SideRays";
 import { Button } from "../ui/button";
@@ -99,16 +98,12 @@ export function XCodeOnboardingShell({
           )}
         >
           <div className="inline-flex items-center gap-2.5">
-            <span
-              className={cn(
-                "inline-flex size-8 items-center justify-center rounded-xl border backdrop-blur-md",
-                isDark
-                  ? "border-white/20 bg-white/10 text-white"
-                  : "border-black/15 bg-black/5 text-foreground",
-              )}
-            >
-              <T3Wordmark className="size-4" aria-hidden />
-            </span>
+            <img
+              src="/apple-touch-icon.png"
+              alt=""
+              aria-hidden
+              className="size-8 shrink-0 rounded-xl"
+            />
             <span className="text-lg font-semibold tracking-tight">{APP_BASE_NAME}</span>
             <span
               className={cn(

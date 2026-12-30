@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   isServerNetworkAccessible,
   mergeQuickTunnelAdvertisedEndpoint,
+  parsePairingUrlFields,
   quickTunnelToAdvertisedEndpoint,
   resolveAdvertisedEndpointPairingUrl,
   resolveCurrentOriginPairingUrl,
@@ -164,5 +165,46 @@ describe("quickTunnelToAdvertisedEndpoint", () => {
     });
     expect(merged).toHaveLength(1);
     expect(merged[0]?.id).toBe(existing[0]!.id);
+  });
+
+  it("keeps /k/<slug> subpaths when merging Korus Cloud endpoints and parsing pasted links", () => {
+    const existing = [
+      {
+        id: "other-subpath",
+        label: "Other",
+        provider: {
+          id: "custom",
+          label: "Other",
+          kind: "tunnel" as const,
+          isAddon: true,
+        },
+        httpBaseUrl: "https://korus.novspaceai.xyz/k/other-slug",
+        wsBaseUrl: "wss://korus.novspaceai.xyz/k/other-slug",
+        reachability: "public" as const,
+        compatibility: { hostedHttpsApp: "compatible" as const, desktopApp: "compatible" as const },
+        source: "server" as const,
+        status: "available" as const,
+      },
+    ];
+    const merged = mergeQuickTunnelAdvertisedEndpoint(existing, {
+      state: "running",
+      activeProvider: "korus-cloud",
+      publicUrl: "https://korus.novspaceai.xyz/k/mac-a1b2",
+      targetUrl: "http://127.0.0.1:3773",
+      startedAt: "2026-12-30T00:00:00.000Z",
+      lastError: null,
+      providers: [],
+    });
+    expect(merged).toHaveLength(2);
+    expect(merged[1]?.httpBaseUrl).toBe("https://korus.novspaceai.xyz/k/mac-a1b2");
+    expect(merged[1] && resolveAdvertisedEndpointPairingUrl(merged[1], "CODE7")).toBe(
+      "https://korus.novspaceai.xyz/k/mac-a1b2/pair#token=CODE7",
+    );
+    expect(
+      parsePairingUrlFields("https://korus.novspaceai.xyz/k/mac-a1b2/pair#token=CODE7"),
+    ).toEqual({
+      host: "https://korus.novspaceai.xyz/k/mac-a1b2",
+      pairingCode: "CODE7",
+    });
   });
 });

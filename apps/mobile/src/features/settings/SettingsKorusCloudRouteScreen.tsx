@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
+import { StackActions, useNavigation } from "@react-navigation/native";
 import type { EnvironmentId } from "@t3tools/contracts";
 import {
   createKorusDeviceApproval,
@@ -17,7 +17,6 @@ import {
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
-import { Fragment } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -25,7 +24,11 @@ import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { pairEnvironment } from "../../state/use-remote-environment-registry";
+import {
+  pairEnvironment,
+  useRemoteConnections,
+  useSavedRemoteConnections,
+} from "../../state/use-remote-environment-registry";
 import {
   korusCloudAccountAtom,
   korusCloudEnvironmentsAtom,
@@ -35,17 +38,15 @@ import {
   signOutKorusCloud,
   withKorusCloudAccess,
 } from "../cloud/korusCloudStore";
-import { linkedEnvironmentPrefillAtom } from "../connection/linkedEnvironmentPrefill";
-import { workspaceHasColumns } from "../layout/workspace/workspace-selection-store";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
-import { leaveSettingsPage } from "./settings-navigation";
 
 const isKorusCloudApiError = Schema.is(KorusCloudApiError);
 
 interface PhoneApproval {
   readonly environmentId: string;
+  readonly environmentLabel: string;
   readonly requestId: string;
   readonly verificationCode: string;
   readonly privateJwk: DeviceApprovalPrivateJwk;
@@ -78,6 +79,8 @@ export function SettingsKorusCloudRouteScreen() {
   const insets = useSafeAreaInsets();
   const account = useAtomValue(korusCloudAccountAtom);
   const environments = useAtomValue(korusCloudEnvironmentsAtom);
+  const { connectedEnvironments, onReconnectEnvironment } = useRemoteConnections();
+  const { savedConnectionsById } = useSavedRemoteConnections();
 
   const configuredCloudUrl = defaultKorusCloudUrl();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -120,44 +123,40 @@ export function SettingsKorusCloudRouteScreen() {
       }
       const stored = appAtomRegistry.get(korusCloudAccountAtom);
       if (!stored) return;
-      try {
-        const record = await withKorusCloudAccess(stored, (accessToken) =>
-          getKorusDeviceApproval({
-            cloudUrl: stored.cloudUrl,
-            accessToken,
-            environmentId: approval.environmentId,
-            requestId,
-          }),
-        );
+      const record = await withKorusCloudAccess(stored, (accessToken) =>
+        getKorusDeviceApproval({
+          cloudUrl: stored.cloudUrl,
+          accessToken,
+          environmentId: approval.environmentId,
+          requestId,
+        }),
+      ).catch(() => null);
+      if (cancelled || !record) return;
+      if (record.status === "approved" && record.sealedCredential) {
+        const pairingUrl = await openSealedDeviceApproval({
+          privateJwk: approval.privateJwk,
+          sealed: record.sealedCredential,
+        }).catch(() => null);
+        if (cancelled || !pairingUrl) return;
+        const outcome = await pairEnvironment(pairingUrl, approval.environmentId as EnvironmentId);
         if (cancelled) return;
-        if (record.status === "approved" && record.sealedCredential) {
-          const pairingUrl = await openSealedDeviceApproval({
-            privateJwk: approval.privateJwk,
-            sealed: record.sealedCredential,
-          });
-          if (cancelled) return;
-          const outcome = await pairEnvironment(pairingUrl);
-          if (cancelled) return;
-          if (!outcome.ok) {
-            setApproval((current) =>
-              current?.requestId === requestId
-                ? { ...current, phase: "error", error: outcome.error }
-                : current,
-            );
-            return;
-          }
-          setApproval(null);
-          leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
+        if (!outcome.ok) {
+          setApproval((current) =>
+            current?.requestId === requestId
+              ? { ...current, phase: "error", error: outcome.error }
+              : current,
+          );
           return;
         }
-        if (record.status === "denied" || record.status === "expired") {
-          const phase = record.status;
-          setApproval((current) =>
-            current?.requestId === requestId ? { ...current, phase } : current,
-          );
-        }
-      } catch {
-        // Keep the code on screen. The next tick retries.
+        setApproval(null);
+        navigation.dispatch(StackActions.popToTop());
+        return;
+      }
+      if (record.status === "denied" || record.status === "expired") {
+        const phase = record.status;
+        setApproval((current) =>
+          current?.requestId === requestId ? { ...current, phase } : current,
+        );
       }
     };
     void tick();
@@ -169,112 +168,132 @@ export function SettingsKorusCloudRouteScreen() {
   }, [approval, navigation]);
 
   const handleAuthenticate = async () => {
-    if (!cloudUrl.trim() || !email.trim() || !password) {
-      setError(gt`Enter your Korus Cloud URL, email, and password.`);
+    const effectiveCloudUrl = cloudUrl.trim() || configuredCloudUrl;
+    if (!email.trim() || !password) {
+      setError(gt`Enter your email and password.`);
       return;
     }
     setSubmitting(true);
     setError(null);
-    try {
-      await signInKorusCloud({
-        cloudUrl: cloudUrl.trim(),
-        mode,
-        email: email.trim(),
-        password,
-        ...(mode === "register" && inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}),
-      });
-      setPassword("");
-    } catch (authError) {
-      setError(
-        authError instanceof Error ? authError.message : gt`Could not connect to Korus Cloud.`,
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    await signInKorusCloud({
+      cloudUrl: effectiveCloudUrl,
+      mode,
+      email: email.trim(),
+      password,
+      ...(mode === "register" && inviteCode.trim() ? { inviteCode: inviteCode.trim() } : {}),
+    }).then(
+      () => setPassword(""),
+      (authError: unknown) =>
+        setError(
+          authError instanceof Error ? authError.message : gt`Could not connect to Korus Cloud.`,
+        ),
+    );
+    setSubmitting(false);
   };
 
   const handleRefresh = async () => {
     if (!account || refreshing) return;
     setRefreshing(true);
     setError(null);
-    try {
-      await refreshKorusCloudEnvironments();
-    } catch (refreshError) {
-      setError(
-        refreshError instanceof Error
-          ? refreshError.message
-          : gt`Could not refresh Korus Cloud environments.`,
-      );
-    } finally {
-      setRefreshing(false);
-    }
+    await refreshKorusCloudEnvironments().then(
+      () => undefined,
+      (refreshError: unknown) =>
+        setError(
+          refreshError instanceof Error
+            ? refreshError.message
+            : gt`Could not refresh Korus Cloud environments.`,
+        ),
+    );
+    setRefreshing(false);
   };
 
   const handleSignOut = async () => {
     setSubmitting(true);
     setError(null);
-    try {
-      await signOutKorusCloud();
-    } finally {
-      setSubmitting(false);
-    }
+    setApproval(null);
+    await signOutKorusCloud().catch(() => undefined);
+    setSubmitting(false);
   };
 
-  const handleOpenEnvironment = (env: KorusCloudDiscoveredEnvironment) => {
-    appAtomRegistry.set(linkedEnvironmentPrefillAtom, {
-      environmentId: env.environmentId as EnvironmentId,
-      label: env.label,
-      host: env.publicUrl,
-    });
-    navigation.navigate("SettingsEnvironmentNew", { linked: env.environmentId });
+  const handleTapMachine = (env: KorusCloudDiscoveredEnvironment) => {
+    const environmentId = env.environmentId as EnvironmentId;
+    if (savedConnectionsById[environmentId]) {
+      setError(null);
+      void onReconnectEnvironment(environmentId);
+      navigation.dispatch(StackActions.popToTop());
+      return;
+    }
+    void handleAskApproval(env);
   };
 
   const handleAskApproval = async (env: KorusCloudDiscoveredEnvironment) => {
     const stored = appAtomRegistry.get(korusCloudAccountAtom);
-    if (!stored || submitting) return;
+    if (!stored || submitting || approval?.phase === "waiting") return;
     if (!env.online) {
       setError(gt`That machine is offline. Open it and connect Korus Cloud first.`);
       return;
     }
     setSubmitting(true);
     setError(null);
-    try {
-      const keys = await createDeviceApprovalKeyPair();
-      const verificationCode = generateDeviceApprovalCode();
-      const created = await withKorusCloudAccess(stored, (accessToken) =>
-        createKorusDeviceApproval({
-          cloudUrl: stored.cloudUrl,
-          accessToken,
-          environmentId: env.environmentId,
-          deviceLabel: phoneLabel(),
-          verificationCode,
-          publicJwk: keys.publicJwk,
-        }),
+    setApproval(null);
+    const verificationCode = generateDeviceApprovalCode();
+    await createDeviceApprovalKeyPair()
+      .then((keys) =>
+        withKorusCloudAccess(stored, (accessToken) =>
+          createKorusDeviceApproval({
+            cloudUrl: stored.cloudUrl,
+            accessToken,
+            environmentId: env.environmentId,
+            deviceLabel: phoneLabel(),
+            verificationCode,
+            publicJwk: keys.publicJwk,
+          }),
+        ).then((created) => ({ created, privateJwk: keys.privateJwk })),
+      )
+      .then(
+        ({ created, privateJwk }) => {
+          setApproval({
+            environmentId: env.environmentId,
+            environmentLabel: env.label,
+            requestId: created.requestId,
+            verificationCode,
+            privateJwk,
+            expiresAt: created.expiresAt,
+            phase: "waiting",
+            error: null,
+          });
+        },
+        (approvalError: unknown) => {
+          const offline =
+            isKorusCloudApiError(approvalError) &&
+            (approvalError.status === 409 ||
+              approvalError.detail.toLowerCase().includes("offline"));
+          setError(
+            offline
+              ? gt`That machine is offline. Open it and connect Korus Cloud first.`
+              : approvalError instanceof Error
+                ? approvalError.message
+                : gt`Could not ask the computer to approve this phone.`,
+          );
+        },
       );
-      setApproval({
-        environmentId: env.environmentId,
-        requestId: created.requestId,
-        verificationCode,
-        privateJwk: keys.privateJwk,
-        expiresAt: created.expiresAt,
-        phase: "waiting",
-        error: null,
-      });
-    } catch (approvalError) {
-      const offline =
-        isKorusCloudApiError(approvalError) &&
-        (approvalError.status === 409 || approvalError.detail.toLowerCase().includes("offline"));
-      setError(
-        offline
-          ? gt`That machine is offline. Open it and connect Korus Cloud first.`
-          : approvalError instanceof Error
-            ? approvalError.message
-            : gt`Could not ask the computer to approve this phone.`,
-      );
-    } finally {
-      setSubmitting(false);
+    setSubmitting(false);
+  };
+
+  const handleRetryApproval = (target: PhoneApproval) => {
+    const env = environments.find((item) => item.environmentId === target.environmentId);
+    if (env) {
+      void handleAskApproval(env);
+    } else {
+      setApproval(null);
     }
   };
+
+  const connectedEnvironmentIds = new Set(
+    connectedEnvironments
+      .filter((item) => item.isEnabled && item.connectionState === "connected")
+      .map((item) => item.environmentId),
+  );
 
   return (
     <SettingsScreen
@@ -305,18 +324,104 @@ export function SettingsKorusCloudRouteScreen() {
       >
         {account ? (
           <>
+            {error ? (
+              <View className="rounded-xl bg-destructive/10 px-4 py-3">
+                <Text className="text-xs text-destructive">{error}</Text>
+              </View>
+            ) : null}
+
+            {approval ? (
+              <SettingsSection
+                title={
+                  approval.phase === "waiting"
+                    ? gt`Confirm on ${{ computer: approval.environmentLabel }}`
+                    : gt`Connection request`
+                }
+              >
+                <View className="gap-3 px-4 py-3.5">
+                  <Text className="text-center font-t3-medium text-3xl tracking-widest text-foreground">
+                    {formatDeviceApprovalCode(approval.verificationCode)}
+                  </Text>
+                  <Text className="text-center text-sm leading-5 text-foreground-muted">
+                    {approval.phase === "denied" ? (
+                      <T>The computer declined this request. You can ask again.</T>
+                    ) : approval.phase === "expired" ? (
+                      <T>This request expired. Ask for a new code to try again.</T>
+                    ) : approval.phase === "error" ? (
+                      (approval.error ?? gt`Could not connect this phone.`)
+                    ) : (
+                      <T>
+                        Make sure this code matches the one on your computer, then tap Approve on
+                        your computer.
+                      </T>
+                    )}
+                  </Text>
+                  <View className="flex-row gap-2">
+                    {approval.phase !== "waiting" ? (
+                      <Pressable
+                        disabled={submitting}
+                        onPress={() => handleRetryApproval(approval)}
+                        className="flex-1 items-center rounded-xl bg-primary py-2.5"
+                      >
+                        <Text className="text-sm font-t3-medium text-primary-foreground">
+                          <T>Try again</T>
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => setApproval(null)}
+                      className="flex-1 items-center rounded-xl border border-border-subtle py-2.5"
+                    >
+                      <Text className="text-sm font-t3-medium text-foreground">
+                        <T>Cancel</T>
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </SettingsSection>
+            ) : null}
+
+            <SettingsSection
+              title={gt`Your computers`}
+              footer={gt`Tap a computer to connect. The first time, confirm the code on that computer.`}
+            >
+              {environments.length === 0 ? (
+                <View className="px-4 py-3.5">
+                  <Text className="text-sm leading-5 text-foreground-muted">
+                    <T>
+                      No computers are linked to this account yet. On your computer, open Settings →
+                      Access and sign in to Korus Cloud.
+                    </T>
+                  </Text>
+                </View>
+              ) : (
+                environments.map((env) => {
+                  const environmentId = env.environmentId as EnvironmentId;
+                  const isConnected = connectedEnvironmentIds.has(environmentId);
+                  const isPaired = Boolean(savedConnectionsById[environmentId]);
+                  return (
+                    <SettingsRow
+                      key={env.environmentId}
+                      icon="desktopcomputer"
+                      label={env.label}
+                      value={isConnected ? gt`Connected` : env.online ? gt`Online` : gt`Offline`}
+                      valuePosition="trailing"
+                      disabled={
+                        submitting || approval?.phase === "waiting" || (!env.online && !isPaired)
+                      }
+                      onPress={() => handleTapMachine(env)}
+                    />
+                  );
+                })
+              )}
+            </SettingsSection>
+
             <SettingsSection title={gt`Account`}>
-              <SettingsRow
-                icon="cloud"
-                label={gt`Server`}
-                value={account.cloudUrl}
-                valuePosition="below"
-              />
               <SettingsRow
                 icon="person.crop.circle"
                 label={gt`Email`}
                 value={account.email}
-                valuePosition="below"
+                valuePosition="trailing"
               />
               <SettingsRow
                 icon="person.fill.xmark"
@@ -325,72 +430,13 @@ export function SettingsKorusCloudRouteScreen() {
                 onPress={() => void handleSignOut()}
               />
             </SettingsSection>
-
-            {approval ? (
-              <SettingsSection title={gt`Confirm this code on your computer`}>
-                <View className="gap-3 px-4 py-3.5">
-                  <Text className="text-center font-t3-medium text-3xl tracking-widest text-foreground">
-                    {formatDeviceApprovalCode(approval.verificationCode)}
-                  </Text>
-                  <Text className="text-sm text-foreground-muted">
-                    {approval.phase === "denied" ? (
-                      <T>The computer denied this phone.</T>
-                    ) : approval.phase === "expired" ? (
-                      <T>Approval expired. Try again.</T>
-                    ) : approval.phase === "error" ? (
-                      (approval.error ?? gt`Could not connect this phone.`)
-                    ) : (
-                      <T>Waiting for approval…</T>
-                    )}
-                  </Text>
-                  <Pressable
-                    onPress={() => setApproval(null)}
-                    className="items-center rounded-xl bg-card py-2.5"
-                  >
-                    <Text className="text-sm font-t3-medium text-foreground">
-                      <T>Cancel</T>
-                    </Text>
-                  </Pressable>
-                </View>
-              </SettingsSection>
-            ) : null}
-
-            <SettingsSection title={gt`Linked machines`}>
-              {environments.length === 0 ? (
-                <View className="px-4 py-3.5">
-                  <Text className="text-sm text-foreground-muted">
-                    <T>
-                      No machines are linked to this Korus Cloud account yet. Connect a desktop or
-                      server in Settings → Connections.
-                    </T>
-                  </Text>
-                </View>
-              ) : (
-                environments.map((env) => (
-                  <Fragment key={env.environmentId}>
-                    <SettingsRow
-                      icon="desktopcomputer"
-                      label={env.label}
-                      value={`${env.online ? gt`Online` : gt`Offline`} · ${env.publicUrl}`}
-                      valuePosition="below"
-                      onPress={() => handleOpenEnvironment(env)}
-                    />
-                    {env.online ? (
-                      <SettingsRow
-                        icon="iphone"
-                        label={gt`Connect this phone`}
-                        value={gt`Ask the computer to approve`}
-                        disabled={submitting || approval?.phase === "waiting"}
-                        onPress={() => void handleAskApproval(env)}
-                      />
-                    ) : null}
-                  </Fragment>
-                ))
-              )}
-            </SettingsSection>
           </>
         ) : (
-          <View className="gap-3">
+          <>
+            <Text className="px-1 text-sm leading-5 text-foreground-muted">
+              <T>Sign in to find your computers and connect with one tap.</T>
+            </Text>
+
             <View className="flex-row gap-2">
               <Pressable
                 onPress={() => {
@@ -398,7 +444,7 @@ export function SettingsKorusCloudRouteScreen() {
                   setError(null);
                 }}
                 className={`flex-1 items-center rounded-xl py-2.5 ${
-                  mode === "login" ? "bg-primary" : "bg-card"
+                  mode === "login" ? "bg-primary" : "bg-grouped-card"
                 }`}
               >
                 <Text
@@ -415,7 +461,7 @@ export function SettingsKorusCloudRouteScreen() {
                   setError(null);
                 }}
                 className={`flex-1 items-center rounded-xl py-2.5 ${
-                  mode === "register" ? "bg-primary" : "bg-card"
+                  mode === "register" ? "bg-primary" : "bg-grouped-card"
                 }`}
               >
                 <Text
@@ -428,33 +474,8 @@ export function SettingsKorusCloudRouteScreen() {
               </Pressable>
             </View>
 
-            <SettingsSection title={gt`Self-hosted Korus Cloud`}>
+            <SettingsSection title={gt`Korus Cloud`}>
               <View className="gap-3 px-4 py-3.5">
-                <View className="gap-1">
-                  <Text className="text-xs font-t3-medium text-foreground-muted">
-                    <T>Korus Cloud URL</T>
-                  </Text>
-                  {customUrl ? (
-                    <AppTextInput
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      keyboardType="url"
-                      placeholder="https://cloud.example.com"
-                      value={cloudUrl}
-                      onChangeText={setCloudUrl}
-                    />
-                  ) : (
-                    <View className="gap-2">
-                      <Text className="text-sm text-foreground">{cloudUrl}</Text>
-                      <Pressable onPress={() => setCustomUrl(true)}>
-                        <Text className="text-sm font-t3-medium text-primary">
-                          <T>Use a different server</T>
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-
                 <View className="gap-1">
                   <Text className="text-xs font-t3-medium text-foreground-muted">
                     <T>Email</T>
@@ -498,6 +519,33 @@ export function SettingsKorusCloudRouteScreen() {
                   </View>
                 ) : null}
 
+                {customUrl ? (
+                  <View className="gap-1">
+                    <Text className="text-xs font-t3-medium text-foreground-muted">
+                      <T>Korus Cloud server URL</T>
+                    </Text>
+                    <AppTextInput
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="url"
+                      placeholder="https://cloud.example.com"
+                      value={cloudUrl}
+                      onChangeText={setCloudUrl}
+                    />
+                    <Pressable
+                      onPress={() => {
+                        setCustomUrl(false);
+                        setCloudUrl(configuredCloudUrl);
+                      }}
+                      className="self-start py-1"
+                    >
+                      <Text className="text-xs font-t3-medium text-primary">
+                        <T>Use default server</T>
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
                 <Pressable
                   disabled={submitting}
                   onPress={() => void handleAuthenticate()}
@@ -511,16 +559,24 @@ export function SettingsKorusCloudRouteScreen() {
                         : gt`Sign in`}
                   </Text>
                 </Pressable>
+
+                {!customUrl ? (
+                  <Pressable onPress={() => setCustomUrl(true)} className="items-center py-1">
+                    <Text className="text-xs text-foreground-muted">
+                      <T>Use a different server</T>
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </SettingsSection>
-          </View>
-        )}
 
-        {error ? (
-          <View className="rounded-xl bg-destructive/10 px-4 py-3">
-            <Text className="text-xs text-destructive">{error}</Text>
-          </View>
-        ) : null}
+            {error ? (
+              <View className="rounded-xl bg-destructive/10 px-4 py-3">
+                <Text className="text-xs text-destructive">{error}</Text>
+              </View>
+            ) : null}
+          </>
+        )}
       </ScrollView>
     </SettingsScreen>
   );

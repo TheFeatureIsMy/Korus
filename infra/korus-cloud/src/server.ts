@@ -18,7 +18,7 @@ import {
   type TunnelWsUpgradeRequest,
   type TunnelWsUpgradeResponse,
 } from "../../../packages/shared/src/korusTunnelProtocol.ts";
-import { isDeviceApprovalPublicJwk } from "../../../packages/shared/src/korusDeviceApproval.ts";
+import type { DeviceApprovalPublicJwk } from "../../../packages/shared/src/korusDeviceApproval.ts";
 import {
   hashOpaqueToken,
   hashPassword,
@@ -148,7 +148,11 @@ function extractBearerToken(req: NodeHttp.IncomingMessage): string | null {
 function resolveTunnelRoute(
   req: NodeHttp.IncomingMessage,
   relayBaseDomain: string | undefined,
-): { readonly slug: string; readonly forwardPath: string } | null {
+): {
+  readonly slug: string;
+  readonly forwardPath: string;
+  readonly forwardPrefix: string;
+} | null {
   const rawUrl = req.url ?? "/";
   if (relayBaseDomain) {
     const hostHeader = (req.headers.host ?? "").split(":")[0]?.toLowerCase() ?? "";
@@ -156,18 +160,63 @@ function resolveTunnelRoute(
     if (hostHeader.endsWith(suffix) && hostHeader.length > suffix.length) {
       const slug = hostHeader.slice(0, -suffix.length);
       if (/^[a-z0-9-]+$/i.test(slug)) {
-        return { slug, forwardPath: rawUrl };
+        return { slug, forwardPath: rawUrl, forwardPrefix: "" };
       }
     }
   }
 
-  const pathMatch = /^\/e\/([a-z0-9-]+)(\/.*|\?.*)?$/i.exec(rawUrl);
-  if (pathMatch?.[1]) {
-    const rest = pathMatch[2] ?? "/";
+  const pathMatch = /^\/((?:k|e)\/)([a-z0-9-]+)(\/.*|\?.*)?$/i.exec(rawUrl);
+  if (pathMatch?.[1] && pathMatch[2]) {
+    const rest = pathMatch[3] ?? "/";
     const forwardPath = rest.startsWith("?") ? `/${rest}` : rest || "/";
-    return { slug: pathMatch[1], forwardPath };
+    return {
+      slug: pathMatch[2],
+      forwardPath,
+      forwardPrefix: `/${pathMatch[1]}${pathMatch[2]}`,
+    };
   }
   return null;
+}
+
+function buildTunnelForwardHeaders(
+  rawHeaders: ReadonlyArray<string>,
+  req: NodeHttp.IncomingMessage,
+  forwardPrefix: string,
+  defaultProto: string,
+  options?: { readonly preserveUpgrade?: boolean },
+): Array<readonly [string, string]> {
+  const stripped = serializeRawHeaders(rawHeaders, options).filter(([name]) => {
+    const lower = name.toLowerCase();
+    return (
+      lower !== "x-forwarded-host" &&
+      lower !== "x-forwarded-proto" &&
+      lower !== "x-forwarded-prefix"
+    );
+  });
+  const protoHeader = req.headers["x-forwarded-proto"];
+  const protoRaw = (typeof protoHeader === "string" ? protoHeader.split(",")[0]?.trim() : "") ?? "";
+  const proto = protoRaw === "https" || protoRaw === "http" ? protoRaw : defaultProto;
+  const host = req.headers.host?.trim() || "localhost";
+  stripped.push(["x-forwarded-host", host], ["x-forwarded-proto", proto]);
+  if (forwardPrefix !== "") {
+    stripped.push(["x-forwarded-prefix", forwardPrefix]);
+  }
+  return stripped;
+}
+
+// Local copy so the zero-dependency container never loads korusDeviceApproval.ts's @noble imports at runtime.
+function isDeviceApprovalPublicJwk(value: unknown): value is DeviceApprovalPublicJwk {
+  if (typeof value !== "object" || value === null) return false;
+  const jwk = value as Partial<DeviceApprovalPublicJwk> & { readonly d?: unknown };
+  return (
+    jwk.kty === "EC" &&
+    jwk.crv === "P-256" &&
+    typeof jwk.x === "string" &&
+    jwk.x.length > 0 &&
+    typeof jwk.y === "string" &&
+    jwk.y.length > 0 &&
+    jwk.d === undefined
+  );
 }
 
 function summarizeDeviceApproval(row: KorusDeviceApprovalRow) {
@@ -244,7 +293,7 @@ function formatPublicEnvironmentUrl(
     const scheme = origin.startsWith("https://") ? "https" : "http";
     return `${scheme}://${env.slug}.${relayBaseDomain}`;
   }
-  return `${origin.replace(/\/+$/, "")}/e/${env.slug}`;
+  return `${origin.replace(/\/+$/, "")}/k/${env.slug}`;
 }
 
 export async function createKorusCloudServer(
@@ -392,6 +441,7 @@ export async function createKorusCloudServer(
   const proxyHttpToTunnel = (
     session: LiveTunnelSession,
     forwardPath: string,
+    forwardPrefix: string,
     req: NodeHttp.IncomingMessage,
     res: NodeHttp.ServerResponse,
   ) => {
@@ -403,7 +453,8 @@ export async function createKorusCloudServer(
 
     const method = req.method ?? "GET";
     const hasBody = method !== "GET" && method !== "HEAD";
-    const headers = serializeRawHeaders(req.rawHeaders);
+    const defaultProto = resolvedOrigin.startsWith("https:") ? "https" : "http";
+    const headers = buildTunnelForwardHeaders(req.rawHeaders, req, forwardPrefix, defaultProto);
     session.streams.set(streamId, { kind: "http", res, headersSent: false });
 
     const head: TunnelHttpRequestHead = {
@@ -498,12 +549,6 @@ export async function createKorusCloudServer(
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.setHeader("access-control-allow-headers", "authorization, content-type, dpop");
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
-    }
-
     const tunnelRoute = resolveTunnelRoute(req, relayBaseDomain);
     if (tunnelRoute) {
       const session = liveTunnels.get(tunnelRoute.slug);
@@ -514,7 +559,13 @@ export async function createKorusCloudServer(
         });
         return;
       }
-      proxyHttpToTunnel(session, tunnelRoute.forwardPath, req, res);
+      proxyHttpToTunnel(session, tunnelRoute.forwardPath, tunnelRoute.forwardPrefix, req, res);
+      return;
+    }
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
       return;
     }
 
@@ -1081,7 +1132,13 @@ export async function createKorusCloudServer(
 
     const upgradeReq: TunnelWsUpgradeRequest = {
       path: tunnelRoute.forwardPath,
-      headers: serializeRawHeaders(req.rawHeaders, { preserveUpgrade: true }),
+      headers: buildTunnelForwardHeaders(
+        req.rawHeaders,
+        req,
+        tunnelRoute.forwardPrefix,
+        resolvedOrigin.startsWith("https:") ? "https" : "http",
+        { preserveUpgrade: true },
+      ),
     };
     session.ws.sendBinary(
       encodeTunnelJsonFrame(TunnelFrameType.WS_UPGRADE_REQ, streamId, upgradeReq),

@@ -89,7 +89,6 @@ export function KorusCloudDialog({
       toastManager.add({
         type: "success",
         title: gt`Korus Cloud connected`,
-        description: res.value.publicUrl ?? undefined,
       });
       onOpenChange(false);
     } else if (!isAtomCommandInterrupted(res)) {
@@ -141,13 +140,13 @@ export function KorusCloudDialog({
           <DialogTitle>
             <span className="flex items-center gap-2">
               <CloudIcon className="size-4 text-primary" aria-hidden />
-              <T>Korus Cloud (Self-Hosted 443 WSS)</T>
+              <T>Korus Cloud</T>
             </span>
           </DialogTitle>
           <DialogDescription>
             <T>
-              Connect this machine to your own Korus Cloud server over an outbound HTTPS/WSS tunnel.
-              Requires zero helper binaries or SSH port 22.
+              Sign in to Korus Cloud so your phone and other devices can find and connect to this
+              computer from anywhere.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -228,7 +227,7 @@ export function KorusCloudDialog({
 
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-muted-foreground">
-                  <T>Machine label (optional)</T>
+                  <T>Machine name (optional)</T>
                 </span>
                 <Input
                   value={label}
@@ -254,9 +253,13 @@ export function KorusCloudDialog({
             </div>
 
             {saved ? (
-              <div className="rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              <div className="space-y-1 rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
                 <div>
-                  <T>Linked endpoint:</T> <code className="font-mono">{saved.publicUrl}</code>
+                  <T>Machine name:</T>{" "}
+                  <span className="font-medium text-foreground">{saved.label}</span>
+                </div>
+                <div>
+                  <T>Account:</T> {saved.email}
                 </div>
               </div>
             ) : null}
@@ -299,7 +302,11 @@ export function KorusCloudDialog({
               </Button>
               <Button size="sm" disabled={!canSubmit} onClick={() => void handleConnect()}>
                 {busy === "connect" ? <Spinner className="size-3.5" /> : <PlayIcon aria-hidden />}
-                {mode === "register" ? <T>Register &amp; start</T> : <T>Connect &amp; start</T>}
+                {mode === "register" ? (
+                  <T>Create account &amp; connect</T>
+                ) : (
+                  <T>Sign in &amp; connect</T>
+                )}
               </Button>
             </div>
           </div>

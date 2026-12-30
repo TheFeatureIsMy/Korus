@@ -178,6 +178,7 @@
       }
     ]
   ],
+  "06591ae49b32ed50": "Korus",
   "f5d52ecc6e4e824d": ["Logga in på ", ["product"], " för att se agenter"],
   "48e19f09d546191b": ["Kunde inte nå ", ["product"]],
   "46031a631d8ffd36": "Läser in agenter…",
@@ -270,12 +271,12 @@
     ["reason"],
     " Du kan fortfarande använda den strömmade webbläsaren för den här fliken."
   ],
-  "dfeb121b3d5b58c6": ["Uppdatera T3 Code på ", ["environment"]],
+  "0c29570a43114b8f": ["Uppdatera Korus på ", ["environment"]],
   "75468727bc97f171": ["Inte ansluten till ", ["environment"]],
   "ef0966762e0bc8a2": ["Kan inte nå ", ["host"]],
-  "af5b12bdf2165f3d": [
+  "812d8cde6ef8b39e": [
     ["environment"],
-    " kör en version av T3 Code som inte kan öppna sina localhost-sidor på den här enheten. Uppdatera den där och försök sedan igen."
+    " kör en version av Korus som inte kan öppna sina localhost-sidor på den här enheten. Uppdatera den där och försök sedan igen."
   ],
   "e0024a2eaf9b5531": [
     "Sidor på localhost i ",
@@ -332,13 +333,13 @@
       }
     ]
   ],
-  "dc169b011b0738a6": [
+  "e06c375f002cdea1": [
     ["device"],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på den datorn."
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i Korus på den datorn."
   ],
-  "c8b9648b261cadc6": [
+  "285feb0ce8321832": [
     [
       "count",
       "plural",
@@ -349,15 +350,15 @@
     ],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på den datorn."
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i Korus på den datorn."
   ],
-  "264a434905bff2fe": [
+  "1b108db2cb21372c": [
     ["device"],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i T3 Code på varje dator."
+    ". Om det inte var du, ta bort den under Inställningar → Åtkomst i Korus på varje dator."
   ],
-  "6d9f3fb9c7f97392": [
+  "8fe9769316e3f0e9": [
     [
       "count",
       "plural",
@@ -368,7 +369,7 @@
     ],
     " anslöt via ",
     ["product"],
-    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i T3 Code på varje dator."
+    ". Om det inte var du, ta bort dem under Inställningar → Åtkomst i Korus på varje dator."
   ],
   "1b724aa461039271": "Neka",
   "24cb27df6ff1c9fc": "Godkänn",
@@ -624,9 +625,9 @@
   "20de429f218cecde": [["name"], " är överbelastad"],
   "cc68f10e6c5a1150": "Agenterna väntar hela tiden medan systemet frigör minne och kan sluta svara. Att stoppa den största agenten hjälper resten.",
   "86bfd4007360f1b2": "Agenterna misslyckas när disken är full. Ta bort worktrees du inte längre behöver.",
-  "54088d2b7b56b87b": [
+  "e49ccc4af4e6d116": [
     ["free"],
-    " kvar där T3 Code sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
+    " kvar där Korus sparar sina data och worktrees. Agenterna misslyckas när det är fullt. Ta bort worktrees du inte längre behöver."
   ],
   "79c1175191d93fb9": "Arbetet väntar på en ledig processor större delen av tiden, så agenter och byggen går långsamt.",
   "a6932d527b6e3772": "Arbetet väntar på läsningar och skrivningar till disken större delen av tiden, så agenterna går långsamt.",
@@ -876,7 +877,7 @@
   "06f372b474ad4cc7": "Miljön är offline",
   "d499607681259951": "Anslut igen för att läsa in ärenden.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
-  "129754340233135d": "Uppdatera miljöns T3 Code-server för att bläddra bland ärenden.",
+  "8559551c0b335b8c": "Uppdatera miljöns Korus-server för att bläddra bland ärenden.",
   "a20baba0c6f9c47f": "Anslut en miljö",
   "6302509a41c43566": "Lägg till en miljö i Inställningar för att bläddra bland dess ärenden.",
   "ee07a37a7d4fa36f": "Nästa sida misslyckades.",
@@ -2207,19 +2208,20 @@
   "01b45ad6a6f25940": "Ogiltig QR-kod",
   "67fd501fd7aa6a46": "Den skannade QR-koden kändes inte igen.",
   "43f4881f5172b3f8": "Tryck för att skanna",
-  "fe7ed9a799b19956": [
+  "5523902fff966396": [
     "Skanna koden från ",
     ["command"],
-    " eller inställningen Anslutningar på skrivbordet"
+    " eller skrivbordets Inställningar → Åtkomst"
   ],
   "aa07e5e83f9b1045": "Eller ange den",
   "85a52700c61c0ced": "Adress",
   "0c883e0c85fa0dc2": "Kod",
   "1beaf4a85c14844b": "Parkopplingskod",
   "db241d2806290873": "För datorer i ditt lokala nätverk eller tailnet. Datorn behåller sina egna leverantörsuppgifter.",
-  "ccefe1ea530e0d38": "Or connect via Korus Cloud",
+  "d89a527956b8149b": "Anslut var som helst",
   "a111a7184d422bb2": "Korus Cloud",
-  "ebde8cb5034dedff": "Sign in to discover your linked machines and approve this phone with one tap.",
+  "0592b2758f267ed2": "Anslut dina datorer med ett tryck. Logga in med samma konto på båda enheterna.",
+  "2c5ad3233c3687d6": "Inloggad",
   "28bf693bf7f84961": "Eller använd det hanterade reläet",
   "52e33943213027a8": ["Logga in på ", ["product"]],
   "215302adde97fdc9": "Nå dina datorer var som helst, utan nätverkskonfiguration.",
@@ -2274,7 +2276,6 @@
   "4763a31cc2958f08": "Trådar du arkiverar visas här.",
   "14e2cedff2cdec36": ["Kunde inte spara ", ["provider"], "-kontot."],
   "2b2a670d42a82cb0": "Avstängd",
-  "2c5ad3233c3687d6": "Inloggad",
   "2da10feda785e931": "Inte inloggad",
   "0ff2465b58b32b0c": "Inte installerad",
   "9b8cb359d2026cd5": ["Ta bort ", ["account"], "?"],
@@ -2433,7 +2434,7 @@
   "828eba424921c333": "Create teammate agent pull link",
   "ca2186d929e928bc": ["Ta bort ", ["name"]],
   "80671b9538677bac": ["Revoke invite ", ["label"]],
-  "85e9a9929e8e6821": "Enter your Korus Cloud URL and email first.",
+  "ea6eb8c01db5d4c6": "Ange din e-postadress först.",
   "ce0dc2406788343f": "Sign in to Korus Cloud",
   "d2c60c72dce56502": "Logga in",
   "5bc721a9059915d4": "Could not connect to Korus Cloud.",
@@ -2445,23 +2446,24 @@
   "7569ac58b109aad6": "Could not refresh Korus Cloud environments.",
   "bf5a86489ddb3ce4": "That machine is offline. Open it and connect Korus Cloud first.",
   "1d8b2ae017467e9c": "Could not ask the computer to approve this phone.",
-  "ce8db6ceedddec5b": "The computer denied this phone.",
-  "0cacf5eec8f2c0ca": "Approval expired. Try again.",
+  "5be7b26f82483b05": "Datorn nekade den här begäran. Du kan be om den igen.",
+  "51ea29697f72411b": "Begäran har gått ut. Be om en ny kod för att försöka igen.",
   "920b3d219efecd9a": "Could not connect this phone.",
-  "55deb73d09aefc3a": "Waiting for approval…",
+  "2792ce5084f4a1c9": "Kontrollera att koden stämmer överens med koden på datorn och tryck sedan på Godkänn på datorn.",
   "91d4bb5c268624f3": "Uppdatera",
+  "bb3bf251b851554c": ["Bekräfta på ", ["computer"]],
+  "43733122c4781703": "Anslutningsbegäran",
+  "10455d86a7958f3d": "Dina datorer",
+  "cc8be88c86819d4b": "Tryck på en dator för att ansluta. Första gången bekräftar du koden på den datorn.",
+  "0eb266975fce2afa": "Inga datorer ännu",
+  "0da7bb1f4c565733": "Öppna Inställningar → Åtkomst på datorn och logga in på Korus Cloud.",
+  "b700919b0b439148": "Online",
   "fc4d22d805be5987": "Konto",
-  "c147bd28217fd690": "Server",
   "5f906399845f916b": "Email",
   "505a2a9deaa8fa0e": "Logga ut",
-  "b1f09fa74e199374": "Confirm this code on your computer",
-  "d7e8ecca12b8195f": "Linked machines",
-  "7aba800d196ae50c": "No linked machines yet",
-  "1091395a8cc5604e": "Connect a desktop or server to Korus Cloud in Settings → Connections.",
-  "b700919b0b439148": "Online",
-  "2647b0054b8ca307": "Connect this phone",
-  "37d5355dbc447291": "Ask the computer to approve",
-  "f0091a84a9c954c9": "Self-hosted Korus Cloud",
+  "f68ea3cdb3ea0ee8": "Logga in för att hitta dina datorer och ansluta med ett tryck.",
+  "c147bd28217fd690": "Server",
+  "b4b9e1becf7eaae7": "Använd standardserver",
   "f33d5f086f4c0d05": "Use a different server",
   "2972f2817ea47c52": "Ansluter…",
   "30744965b7824336": "Av",
@@ -2469,7 +2471,7 @@
   "67b629d0f2dcabdb": "När jag ber om det",
   "0c642bfe7530bfda": "När du ber om det visas en kort rapport som du kan godkänna och skicka.",
   "7649181bd2173f19": "Automatisk",
-  "1c3550ca6f3e631a": "Agenter rapporterar även problem med T3 Code som de själva stöter på.",
+  "ae0a19f73ad0247d": "Agenter rapporterar även problem med Korus som de själva stöter på.",
   "6274c9c302ffafc6": "Sidofält",
   "305873990baf4738": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Snoozade och Klara ligger under mapparna.",
   "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",
@@ -3090,7 +3092,6 @@
   "d6707b91ee1c9dbe": "villkor",
   "580025218a9dbc7d": "licenser för öppen källkod",
   "851798a4c85015c2": "Kontrollerar",
-  "06591ae49b32ed50": "Korus",
   "776b57ff6b80a04d": "Sök i inställningar",
   "a2e7c3bdcb180f43": ["Inga inställningar matchar ”", ["query"], "”."],
   "92d06a062c5b5236": "Lägg till miljö",
@@ -3753,7 +3754,7 @@
   "6d49600afc9dede2": "Inga meddelanden väntar i kön.",
   "509a461bc24d0107": "Bilagor",
   "7ac271fd763812bc": "Köat meddelande",
-  "202218c66cf95127": "Skickat av T3 Code",
+  "353d13867ed38552": "Skickat av Korus",
   "79dc8f0e03d92a29": "Redigeras",
   "a4a5a4c55a65e00d": ["Åtgärder för köat meddelande ", ["number"]],
   "30acc752519ca54c": "Skicka nu",
@@ -4575,10 +4576,10 @@
   "ece7c59acc26a52f": "Löser deltan",
   "72ff7998c0bc5796": "Checkar ut filer",
   "f999afca00c8768e": "Har stannat",
-  "1c0b60942485e277": [["organization"], " hanterar uppdateringar av T3 Code."],
-  "3790963245580be2": [
+  "942da6760a0fdea0": [["organization"], " hanterar uppdateringar av Korus."],
+  "ca72f145b9d27b6f": [
     ["organization"],
-    " hanterar uppdateringar av T3 Code. Bara stabila versioner kan installeras."
+    " hanterar uppdateringar av Korus. Bara stabila versioner kan installeras."
   ],
   "78f24f0bffc911e5": [["organization"], " begränsar trådar till Övervakat."],
   "3d01047596ba4f86": [["organization"], " begränsar trådar till Godkänn ändringar automatiskt."],
@@ -4593,7 +4594,7 @@
     ["organization"],
     " tillåter inte anslutning från andra enheter."
   ],
-  "9f63780fba436eaf": ["Policyn för ", ["organization"], " tillåter inte T3 Connect."],
+  "c05a9a5247d74b02": ["Policyn för ", ["organization"], " tillåter inte Korus Cloud."],
   "ce3cd163937e0408": ["Policyn för ", ["organization"], " tillåter inte webhook-uppgifter."],
   "dd55ffa14363ed2b": [
     "Policyn för ",
@@ -4616,7 +4617,7 @@
   "173fdc5b4643db9d": "Inte installerad på den här datorn.",
   "844111bf06abda7b": "Behöver åtkomst till nyckelringen för att läsa sina cookies.",
   "5200d1e06ba2b6af": "Ingen krypteringsnyckel i nyckelringen. Logga in i webbläsaren en gång och försök sedan igen.",
-  "5ca851d41763ed6e": "Ge T3 Code Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
+  "dad18de8c4cbcb7f": "Ge Korus Full skivåtkomst i Systeminställningar → Integritet och säkerhet och försök sedan igen.",
   "0014fd338f658c7e": "Avsluta webbläsaren först så att dess cookie-databas kan läsas.",
   "a9c9b92f663fa340": "Import från den här webbläsaren går inte på den här plattformen.",
   "d8429a8868b599d8": "Systemets nyckelring kunde inte nås. Kontrollera att skrivbordets nyckelring körs och är upplåst och försök sedan igen.",
@@ -7281,9 +7282,9 @@
   "01072a167f10eb08": "Komprimerar…",
   "cd7b04b6cf312a8e": "Komprimerades automatiskt innan cachen gick ut",
   "29996e99c60908c9": "Kontexten komprimerades före sändning",
-  "b4dc01021faf4127": "Länka den här miljön till T3 Connect för en publik URL.",
-  "c197c95f5ed66584": "Bara den här datorn kan anropa den här adressen. Länka T3 Connect för en publik URL.",
-  "656bc2938fa43ab7": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka T3 Connect för en publik URL.",
+  "8d1a2f14b898043e": "Länka den här miljön till Korus Cloud för en publik URL.",
+  "9581632a60d61645": "Bara den här datorn kan anropa den här adressen. Länka Korus Cloud för en publik URL.",
+  "f882d550654cff2a": "Fungerar där den här miljöns adress kan nås, till exempel via Tailscale eller din egen proxy. Länka Korus Cloud för en publik URL.",
   "50bf2c8a1914d74d": "Inte längre registrerat på den här servern",
   "ff740b9a85183f7a": "Körs som en del av andra arbetsflöden",
   "3a22d6e521b377c5": "Startas manuellt",
@@ -7319,7 +7320,7 @@
   ],
   "f2364cf2e915fb11": "Kunde inte skapa auktoriseringsbeviset för websocket.",
   "fa218ed09d743bea": "Din molninloggning har ändrats. Logga in igen för att auktorisera miljön.",
-  "b333695edbedd54d": "Väntar på att inloggningen till T3 Connect ska laddas.",
+  "5fe8737006086b18": "Väntar på att inloggningen till Korus Cloud ska laddas.",
   "84d2e00915e85ac4": "Kunde inte skapa miljöns auktoriseringsbevis.",
   "bb92b468263bf828": "Kunde inte läsa in miljöns auktoriseringsnyckel.",
   "10a08bee0ec77b65": "Tidsgränsen nåddes när miljöns autentiseringsuppgift skulle förnyas.",
@@ -7328,42 +7329,42 @@
     ["host"],
     "."
   ],
-  "c74f5d4944999841": [
-    "Den här klienten kräver en nyare server. Uppdatera T3 Code på ",
+  "094dc658915d4fc5": [
+    "Den här klienten kräver en nyare server. Uppdatera Korus på ",
     ["host"],
     " för att ansluta."
   ],
   "061db4286660c980": "Den här enheten är offline",
-  "7ada273df5553bca": "Den här enheten läser fortfarande in sin T3 Connect-inloggning",
+  "06d00de5632b3e74": "Den här enheten läser fortfarande in sin Korus Cloud-inloggning",
   "bc1e9f13486ec3a5": [["host"], " väntar på att någon ska godkänna den här enheten"],
-  "48914c27b7c236c1": [["host"], " kör en äldre T3 Code"],
+  "546fe4cf6dbdca4e": [["host"], " kör en äldre Korus"],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
-  "7f1fbbeca06af652": [["host"], " är inte länkad till ditt T3 Connect-konto"],
-  "a74cb03733de05dd": "T3 Connect returnerade ett fel",
+  "be371f6dafa603c4": [["host"], " är inte länkad till ditt Korus Cloud-konto"],
+  "2ff0a1dfaf0fbcc1": "Korus Cloud returnerade ett fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
-  "57dea97fc7fb406f": ["T3 Connect är inte aktiverat för ", ["host"]],
+  "af1f9ef46929ca0d": ["Korus Cloud är inte aktiverat för ", ["host"]],
   "ec84381209552a7a": ["Tunneln för ", ["host"], " är offline"],
-  "ff7dd3aab2eb7853": ["Tunneln fungerar, men T3 Code på ", ["host"], " svarade inte"],
-  "d5e292bd317ce0f5": ["T3 Code på ", ["host"], " skickade ett oväntat svar"],
+  "e0299750160a819a": ["Tunneln fungerar, men Korus på ", ["host"], " svarade inte"],
+  "1a5add074cf296f8": ["Korus på ", ["host"], " skickade ett oväntat svar"],
   "1eaee247ae41504e": ["Tunneladressen för ", ["host"], " kunde inte slås upp"],
   "e10f24b8aaffb6cc": ["Den säkra anslutningen till tunneln för ", ["host"], " misslyckades"],
   "89afd6fd3f7e1da0": ["Tunneln för ", ["host"], " nekade anslutningen"],
   "b55a208cde6310e5": [["host"], " svarade inte i tid"],
   "0e7c41f9168ff3d4": "Den här enheten kunde inte förbereda anslutningen",
-  "232d79ff914c910d": "T3 Connect godtog inte den här enhetens inloggning",
-  "c987a6d0235cc6c4": "Den här enheten når inte T3 Connect",
+  "5a9074d3a46a6366": "Korus Cloud godtog inte den här enhetens inloggning",
+  "ea44a96ade982afb": "Den här enheten når inte Korus Cloud",
   "8f820ec6dbabefd2": ["Den här enheten når inte tunneln för ", ["host"]],
-  "5ec39810fe974f5c": ["T3 Connect kunde inte nå tunneln för ", ["host"]],
-  "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
-  "0bdc021cb93821d7": ["T3 Code på ", ["host"], " svarade inte"],
+  "cb9e410314e4d566": ["Korus Cloud kunde inte nå tunneln för ", ["host"]],
+  "57925ca24a9e43f8": ["Korus på ", ["host"], " godtog inte den här enheten"],
+  "c9622c22640bf207": ["Korus på ", ["host"], " svarade inte"],
   "bb54c41bcdcd711b": [
     "Öppna Inställningar > Delning och åtkomst på ",
     ["host"],
     " eller kör `t3 connect status`."
   ],
-  "b3fb340aca1c3cf1": "Anslut den här enheten till internet. T3 Code återansluter av sig själv.",
-  "6c121f1343c70355": "Vänta en stund. T3 Code försöker igen av sig själv.",
-  "50aa3d832d08ed63": "Om den fortsätter att vänta, läs in igen eller starta om T3 Code på den här enheten.",
+  "309e3760b9ad77a7": "Anslut den här enheten till internet. Korus återansluter av sig själv.",
+  "6ab8aa23d0fe9a61": "Vänta en stund. Korus försöker igen av sig själv.",
+  "f1799dee8ce36126": "Om den fortsätter att vänta, läs in igen eller starta om Korus på den här enheten.",
   "d8acbd125d2486c5": [
     "Öppna Inställningar > Delning och åtkomst på en enhet som redan är ansluten till ",
     ["host"],
@@ -7383,38 +7384,38 @@
     ["host"],
     "."
   ],
-  "2cdb53a074eaf3e2": ["Uppdatera T3 Code på ", ["host"], "."],
+  "ff00141b35680c6e": ["Uppdatera Korus på ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Aktivera automatiskt datum och tid på den här enheten och på ",
     ["host"],
     " och försök sedan igen."
   ],
-  "959db46811a67482": "Kontrollera att den här enheten är inloggad på samma T3 Connect-konto som värden.",
-  "08623649139481e8": [
+  "45fc07970fa3b741": "Kontrollera att den här enheten är inloggad på samma Korus Cloud-konto som värden.",
+  "b5c22f541a2dcad9": [
     "Öppna Inställningar > Delning och åtkomst på ",
     ["host"],
-    " och aktivera T3 Connect."
+    " och aktivera Korus Cloud."
   ],
-  "5aa542d96a0586e4": "Vänta en minut. T3 Code försöker igen av sig själv.",
-  "da20a85d67fc4a71": "Vänta några minuter. T3 Code försöker igen av sig själv.",
+  "bb08fea95abe16ec": "Vänta en minut. Korus försöker igen av sig själv.",
+  "3b5d02049366664e": "Vänta några minuter. Korus försöker igen av sig själv.",
   "e3f82d69d5f4af68": "Om det fortsätter att misslyckas, kopiera diagnostiken och rapportera det.",
-  "22c061bbf746d551": ["Se till att ", ["host"], " är vaken och att T3 Code körs på den."],
+  "fce627a7e9feb330": ["Se till att ", ["host"], " är vaken och att Korus körs på den."],
   "39eb7a38b5f05efa": [
     "Ett VPN eller en Tailscale-exitnod på ",
     ["host"],
     " kan blockera tunneln (port 7844). Stäng av det eller tillåt tunneln."
   ],
-  "3819e28f9f4791d8": ["Öppna eller starta om T3 Code på ", ["host"], "."],
+  "078b256ec721251c": ["Öppna eller starta om Korus på ", ["host"], "."],
   "9bf7e48e6694d2cf": ["Se till att ", ["host"], " är vaken och online."],
-  "66be29976146fa46": "Starta om T3 Code på den här enheten.",
+  "6b2bf51a84e89e4b": "Starta om Korus på den här enheten.",
   "a06bdd94d9a766d7": [
     "Om det fortsätter att misslyckas, ta bort ",
     ["host"],
     " från den här enheten och lägg till den igen."
   ],
-  "a300aff809415eee": "Logga ut från T3 Connect och logga in igen.",
+  "31d33164360fda2f": "Logga ut från Korus Cloud och logga in igen.",
   "e074b845dd506894": "Kontrollera den här enhetens internetanslutning.",
-  "886730f4461ac81a": "Ett VPN, en brandvägg eller en annonsblockerare på den här enheten kan blockera T3 Connect.",
+  "3f05d9f38d67afe1": "Ett VPN, en brandvägg eller en annonsblockerare på den här enheten kan blockera Korus Cloud.",
   "78e71c35396e1200": "Ett VPN, en brandvägg eller ett DNS-filter på den här enheten kan blockera tunneln.",
   "1a91e028fcc66d25": "Prova ett annat nätverk eller lägg till en direkt rutt, till exempel en Tailscale-adress.",
   "a13e24621d73dee1": [
@@ -7424,10 +7425,10 @@
     ["host"],
     "."
   ],
-  "af6e26f55b8534f4": ["Se till att T3 Code körs på ", ["host"], "."],
+  "ef4822bf2468d300": ["Se till att Korus körs på ", ["host"], "."],
   "908211dc25baaa25": "Försök igen. Om det fortsätter att misslyckas, kopiera diagnostiken.",
   "febd60fc49e52e52": ["Tunnel för ", ["host"]],
-  "77cf0dd437e97fc8": ["T3 Code på ", ["host"]],
+  "66d7ef7ecb611989": ["Korus på ", ["host"]],
   "19525502f7f9d83d": "Orsak",
   "142615b813f083e3": "HTTP-status",
   "5097e97ca9105f0b": "Försök",
@@ -7445,8 +7446,8 @@
     ["connectionId"],
     " är inte tillgänglig."
   ],
-  "14c3786a3f156c23": [
-    "Den här adressen kör nu en annan T3 Code-installation (",
+  "07e40e1423b81829": [
+    "Den här adressen kör nu en annan Korus-installation (",
     ["actual"],
     ", inte ",
     ["expected"],
@@ -7473,7 +7474,7 @@
     ],
     ")."
   ],
-  "c8b5aa11f271a13f": ["T3 Code på ", ["host"], " var för upptagen för att svara."],
+  "b65b33d790de1c79": ["Korus på ", ["host"], " var för upptagen för att svara."],
   "8abbb805af80b2a5": "Uppgifterna för parkopplingen är ogiltiga.",
   "f0d1a3ad1f6a872f": [
     "Den adressen leder till ",
@@ -7483,12 +7484,12 @@
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
-  "b621c5f18bf15dbe": [
-    "Uppdatera T3 Code på ",
+  "06cc9315c1841a9f": [
+    "Uppdatera Korus på ",
     ["host"],
     " manuellt; det kan inte uppdatera sig självt."
   ],
-  "eb5348123c451d7e": [["host"], " kom inte tillbaka med en kompatibel version av T3 Code."],
+  "87ef985db67abdb1": [["host"], " kom inte tillbaka med en kompatibel version av Korus."],
   "967e098b5f1cd486": "Tillgänglig",
   "e5178e2feb17b236": "Ansluter...",
   "fc6c336587b4276a": "Väntar på godkännande på värden",
@@ -7543,7 +7544,7 @@
   "4f334daae8d6f5fd": "Den här webbläsaren kan inte ta emot enhetens WebRTC-ström.",
   "f1b60a28c714227b": "Den här webbläsaren kan inte avkoda Android-strömmen (WebCodecs är inte tillgängligt).",
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
-  "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
+  "ed034faf84409a07": "Din DNS eller brandvägg kanske blockerar Korus Cloud. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
@@ -7578,9 +7579,9 @@
   "c0f95819f7b40c4a": "Reläet avvisade den autentiserade begäran.",
   "d97bd3895f42af39": "Reläet avvisade ett utgånget bevis för miljölänken.",
   "ef1c3cc4ca798ef0": ["Reläet avvisade beviset för miljölänken (", ["reason"], ")."],
-  "f1d9007e232392b0": "Reläet har ingen aktiv länk för den här miljön. Om den avregistrerades från T3 Connect, länka den igen på den datorn.",
-  "8589743dd6d95593": "Miljöns T3 Connect-tunnel håller fortfarande på att konfigureras.",
-  "7ce2293d65777d54": "Den här miljön är bara länkad för att publicera agentaktivitet, så den kan inte ta emot anslutningar. Öppna Inställningar > Delning och åtkomst på den datorn och aktivera T3 Connect.",
+  "1a5ac62ed3dfdd2c": "Reläet har ingen aktiv länk för den här miljön. Om den avregistrerades från Korus Cloud, länka den igen på den datorn.",
+  "1703405d42830aea": "Miljöns Korus Cloud-tunnel håller fortfarande på att konfigureras.",
+  "d229f07cd8a74a91": "Den här miljön är bara länkad för att publicera agentaktivitet, så den kan inte ta emot anslutningar. Öppna Inställningar > Delning och åtkomst på den datorn och aktivera Korus Cloud.",
   "0185144978496216": ["Reläet avvisade miljöns anslutningsbegäran (", ["reason"], ")."],
   "7862e9408c2e2094": "Reläet avvisade miljöns anslutningsbegäran.",
   "a7ae4d73f8f95762": ["Reläet kunde inte nå miljöns slutpunkt (", ["reason"], ")."],
@@ -7594,10 +7595,10 @@
     "."
   ],
   "0eb6b4d6d8d550e8": ["Reläet kan inte etablera den hanterade slutpunkten (", ["reason"], ")."],
-  "9d908d3bc33e3492": [
+  "f3fa0abd89ff737f": [
     "Reläet nekade länken: kontot har redan sitt maximala antal på ",
     ["maxTunnels"],
-    " hanterade tunnlar. Ta bort länken till en miljö, eller länka ett betalt T3 Chat-konto i kontoinställningarna för T3 Connect på webben eller i skrivbordsappen. Pro höjer standardgränsen till ",
+    " hanterade tunnlar. Ta bort länken till en miljö, eller länka ett betalt T3 Chat-konto i kontoinställningarna för Korus Cloud på webben eller i skrivbordsappen. Pro höjer standardgränsen till ",
     ["pro"],
     " och Premier till ",
     ["premier"],
@@ -7622,7 +7623,7 @@
   "95690dfe04bff138": ["Reläet råkade ut för ett internt fel (", ["reason"], ")."],
   "451052f59781a678": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "cd1b7f7fe4209f60": ["Reläet returnerade en oväntad HTTP ", ["status"], "."],
-  "9aaa21da01497d8d": "Har varit offline ett tag, så dess T3 Connect-tunnel togs bort. Starta T3 Code på den datorn och uppdatera till den senaste versionen för att återansluta.",
+  "c45d98ca52a5236f": "Har varit offline ett tag, så dess Korus Cloud-tunnel togs bort. Starta Korus på den datorn och uppdatera till den senaste versionen för att återansluta.",
   "2047a3b7ca77f365": "Kunde inte läsa in reläets DPoP-bevisnyckel.",
   "9516251633488486": "Tidsgränsen nåddes vid utbyte av reläets DPoP-åtkomsttoken.",
   "1860144bdea16f13": "Tidsgränsen nåddes vid listning av reläets miljöer.",
@@ -7682,15 +7683,15 @@
   "732a89aba392f0e2": "Reläet beviljade oväntade omfång för DPoP-åtkomsttoken.",
   "5f452876d6f22e93": "Kunde inte skapa DPoP-bevis för relätoken.",
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
-  "6901989f53524711": "Kunde inte hämta sessionstoken för T3 Connect.",
-  "33a1468c910c1c59": "Tidsgränsen nåddes när sessionstoken för T3 Connect skulle hämtas.",
-  "8d8c6560ae7c6983": "Sessionstoken för T3 Connect är inte tillgänglig.",
-  "5dcd1920bf4390e5": "Logga in på T3 Connect innan du avregistrerar en miljö.",
-  "90eecee7de5a621f": "Logga in på T3 Connect innan du länkar T3 Chat.",
-  "165d0f587b040a74": "Logga in på T3 Connect innan du tar bort länken till T3 Chat.",
-  "92ec6fee3f2afee1": "Logga in på T3 Connect innan du lägger till eller avvisar en dator.",
-  "4ab74e5b04bcbbdb": "Logga in på T3 Connect innan du läser in reläets data.",
-  "f50c2c167df8c59e": "Kunde inte läsa in data från T3 Connect.",
+  "acbcabfa9659b931": "Kunde inte hämta sessionstoken för Korus Cloud.",
+  "6a5f009b560d2840": "Tidsgränsen nåddes när sessionstoken för Korus Cloud skulle hämtas.",
+  "bb853dbcfeb2b145": "Sessionstoken för Korus Cloud är inte tillgänglig.",
+  "35f3a56bc9f085d2": "Logga in på Korus Cloud innan du avregistrerar en miljö.",
+  "8593b7e8f04d450a": "Logga in på Korus Cloud innan du länkar T3 Chat.",
+  "16830e899ccbf1f2": "Logga in på Korus Cloud innan du tar bort länken till T3 Chat.",
+  "a7da1b24376593a7": "Logga in på Korus Cloud innan du lägger till eller avvisar en dator.",
+  "6b78174dde6b3a9a": "Logga in på Korus Cloud innan du läser in reläets data.",
+  "a77ce299cc635cd9": "Kunde inte läsa in data från Korus Cloud.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
   "849d98121b8e81c5": [["host"], " är inte ansluten."],
   "0521142bfed308ba": [
@@ -7735,7 +7736,7 @@
     ]
   ],
   "5906e2d9c2a37c35": ["”", ["name"], "” överskrider gränsen på ", ["size"], " för bilagor."],
-  "7a852a806bf97a90": "Kunde inte nå den miljön via T3 Connect med det här kontot.",
+  "bfc63974e49ca2ef": "Kunde inte nå den miljön via Korus Cloud med det här kontot.",
   "2cab5cc58b8bf952": "Versionerna av enhetsverktygen har inte kontrollerats.",
   "faf9a54c3da0cfa0": "Enhetshubb",
   "dd60f32ec278b01d": "Agentverktyg",
@@ -8000,12 +8001,12 @@
   "94e485621988ab44": ["Sökväg: ", ["path"]],
   "ff56417bdb195448": ["Miljö: ", ["environment"]],
   "d4c2ae84e841347e": ["Det här tar bort ", ["count"], " grupperade projektposter."],
-  "883dcb0264d65bf1": "De trådarna och eventuella arkiverade trådar tas bort från T3 Code. Leverantörssessioner behålls.",
-  "f8991a490732b907": "Eventuella arkiverade trådar tas bort från T3 Code. Leverantörssessioner behålls.",
+  "ceb908846a699000": "De trådarna och eventuella arkiverade trådar tas bort från Korus. Leverantörssessioner behålls.",
+  "1a920327bbc115c1": "Eventuella arkiverade trådar tas bort från Korus. Leverantörssessioner behålls.",
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",
-  "fc2ffe5f298d89fa": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna T3 Code igen.",
+  "35cfa81f260beacd": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna Korus igen.",
   "f35ed412353e4761": "Miljön svarade inte på PR-begäran.",
   "fbd8f6c6e68baa18": "Miljön togs bort.",
   "d08ccb18ce9f350f": "Miljöns HTTP-anslutning är inte klar.",
@@ -8236,7 +8237,7 @@
   "86fd5e56fce46f08": "Konfigurerad hook",
   "983f531acc51c3c2": "Varför får jag den här frågan?",
   "2f74dfe54d8347e3": "Full åtkomst hoppar över godkännanden, men en fråga-regel i agentens egna inställningar matchar den här åtgärden, så den frågar ändå. Ta bort eller begränsa regeln för att slippa de här frågorna.",
-  "ec72bcb7a2beb08b": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. T3 Code kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
+  "90e1c59b4713c1f5": "Full åtkomst hoppar över godkännanden, men agenten stannar ändå för några egna säkerhetskontroller som ingen inställning kan hoppa över, till exempel en radering vars sökväg den inte kan verifiera. Korus kan inte stänga av dem, så kontrollera begäran och godkänn den om den är vad du väntar dig.",
   "1c7d050a23500052": [
     [
       "count",
@@ -10241,9 +10242,9 @@
   "db5c97ba37b447fc": "Visa relä",
   "ab1791be94df42b5": "Granska anslutningen för det hanterade reläet.",
   "c4753af3e09f2b90": "Hantera relä",
-  "33b60e0f1fb5dd0a": "Ändra reläinställningar eller koppla från T3 Connect.",
+  "426a0485fe1444b7": "Ändra reläinställningar eller koppla från Korus Cloud.",
   "131302c65dab486f": "Konfigurera relä (admin)",
-  "e1b7c11173f4c01a": "Konfigurera eller ersätt T3 Connect, inklusive dess betrodda utfärdare av parkopplingsuppgifter.",
+  "824d753c53ebcaa9": "Konfigurera eller ersätt Korus Cloud, inklusive dess betrodda utfärdare av parkopplingsuppgifter.",
   "b71c623f6b725126": "Anslut till den här miljön för att se den här sessionens behörigheter.",
   "e15223b5e89cdd51": "Den här miljön godtog inte din session. Anslut igen för att försöka på nytt.",
   "599f8a0035749616": "Kunde inte verifiera dina behörigheter. Försöker igen automatiskt.",
@@ -10267,15 +10268,15 @@
   "b6696b946a92478c": [["name"], " (installation, när klar)"],
   "28876a1af0f91aaf": [["name"], " (installation)"],
   "88cabe9d3d76aa3c": [["name"], " (när klar)"],
-  "1d532ae8b2574e59": [
+  "8eaafcc86e7da849": [
     "Den här prompten är längre än ",
     ["maxLength"],
-    " tecken, så T3 Code öppnade den inte."
+    " tecken, så Korus öppnade den inte."
   ],
-  "6c259b0d84925fb1": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. T3 Code öppnade den inte.",
-  "5ce2e1997e265e92": "Den här länken pekar på en pull request som T3 Code inte kan läsa.",
+  "4cdda29050189125": "Den här prompten innehöll bara dolda tecken, så den kan vara skadlig. Korus öppnade den inte.",
+  "a9f62447645eedf4": "Den här länken pekar på en pull request som Korus inte kan läsa.",
   "7e2a2a42f64ae9aa": "Den här länken har ingen prompt.",
-  "a1c2c8fb58478ef7": "Den här länken pekar på ett repo som T3 Code inte kan läsa.",
+  "c6c6be92ced85295": "Den här länken pekar på ett repo som Korus inte kan läsa.",
   "f6dd82054d2c8b75": [
     "När du stoppar skickar ",
     ["environment"],
@@ -10528,8 +10529,9 @@
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Förhandsversion",
   "11d80d67a8861a8c": "Beta",
+  "d9c9813376a7c811": "Korus",
   "72204cfcf2944f48": "Mobil kontrollyta för dina aktiva kodmiljöer",
-  "4dff75c6cde64b6e": "T3 Code, trådar",
+  "cf704ac3b35799fb": "Korus, trådar",
   "fef8fba3d31d6e90": ["Försök ladda upp ", ["name"], " igen"],
   "c487d01b5d9e8bf4": ["Laddar upp ", ["name"], ", ", ["percent"], " %"],
   "b7fc3c8b11777d62": ["Öppna ", ["name"]],
@@ -11249,6 +11251,7 @@
   "5ad6230195833b32": ["Lossa ", ["environment"]],
   "d386d27d93fd803a": ["Fäst ", ["environment"]],
   "607d719bf7cd6933": ["Aktivera ", ["environment"]],
+  "cb5f92e332d73b85": "Korus Cloud",
   "a35685d9ad9de747": "Läser in länkade molnmiljöer.",
   "91ca3ba7b2f9d6b6": "Inga ytterligare länkade molnmiljöer.",
   "30da3cd3e5597bc9": "Vad du kan prova",
@@ -11267,8 +11270,9 @@
     ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
   ],
   "7faad0b047fe4aa9": "Skanna QR-kod",
-  "b39cfcc77695cca9": "Eller ange den",
-  "d8e046e53e66ef25": "Or connect via Korus Cloud",
+  "29c6f50319250846": "Eller skanna en QR-kod",
+  "402e77465b01f9fe": "Eller ange manuellt",
+  "33b7e2a6dd64d702": "Anslut var som helst",
   "5aecefdf7630f733": "Tryck för att skanna",
   "230a7de3117292db": "Eller använd det hanterade reläet",
   "5883004554464d02": "Stäng miljöer",
@@ -11378,14 +11382,14 @@
   "7464b878a45eda77": "Poster om krascher vid start sparas bara i App Store- och TestFlight-versioner.",
   "b769ecfb64585798": "Kraschrapporter",
   "dc7bb245682702c3": "Skicka kraschrapporter",
-  "e98d7b1583b5057c": [
+  "da1108f29599ccb8": [
     "När appen ansluter till en dator via ",
     ["product"],
-    " skickar den hur lång tid varje steg tog, feltypen, ett ID för den här appsessionen och appversionen till T3 Code-teamet. Spårningar innehåller aldrig dina trådar, prompter eller din kod."
+    " skickar den hur lång tid varje steg tog, feltypen, ett ID för den här appsessionen och appversionen till Korus-teamet. Spårningar innehåller aldrig dina trådar, prompter eller din kod."
   ],
   "93eb8ae0bf209025": "Läser kraschloggen…",
   "4429ccae147b2b2f": "Klistra in rapporten i ett GitHub-ärende. Den innehåller appversionen, JavaScript-felmeddelandet och komponentstacken. Felmeddelanden kan citera värden från appen, så läs igenom den innan du delar den.",
-  "58df920ec2681250": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till T3 Code-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
+  "b8c9297cfc21f679": "När appen kraschar eller stöter på ett fel skickas felmeddelandet, stackspårningen, appversionen samt enhetsmodell och OS-version till Korus-teamet. Varje start skickar också starttider. Rapporterna har ett slumpmässigt id för den här installationen.",
   "1dd993097b000338": "Kunde inte visa diffen",
   "9f5803fbf9c4c9f2": "Försök läsa in diff-vyn igen.",
   "6303d25312581389": "Försök med diffen igen",
@@ -12248,6 +12252,7 @@
     }
   ],
   "d3284a7eb4a66f1b": "Uppdatera leverantören på miljöns dator.",
+  "dc3efd230fd7c520": "Fjärråtkomst",
   "c44d11fba59128ae": [
     "Tryck länge på skicka-knappen för att använda det andra alternativet för ett enskilt meddelande. Med ett fysiskt tangentbord håller du ned ",
     {
@@ -12299,21 +12304,25 @@
     "-inloggningsuppgifter till din kontopool."
   ],
   "06cd6b2977eca575": "Gäller inmatningsfältet när ett fysiskt tangentbord är anslutet.",
-  "c9699f81ed065f69": "Enter your Korus Cloud URL, email, and password.",
+  "7f8eba53d908a44c": "Ange din e-postadress och ditt lösenord.",
   "34d34e94329b1692": "Refresh Korus Cloud environments",
+  "923433741e1c10a2": "Ansluten",
   "7729a667be00613e": "Required only if your server enables invite codes",
-  "bfce723db37c4635": "The computer denied this phone.",
-  "7f0cfb82ba0065ea": "Approval expired. Try again.",
-  "1d489e6296d9c42a": "Waiting for approval…",
+  "e1cce6fd734fdedf": "Datorn nekade den här begäran. Du kan be om den igen.",
+  "f470e60bba2e7ee3": "Begäran har gått ut. Be om en ny kod för att försöka igen.",
+  "ae9929f4f6046c49": "Kontrollera att koden stämmer överens med koden på datorn och tryck sedan på Godkänn på datorn.",
+  "be1da3273ffdb5bd": "Försök igen",
   "d15d4ce9981708e9": "Cancel",
-  "a923b2ecbf0fdc3c": "No machines are linked to this Korus Cloud account yet. Connect a desktop or server in Settings → Connections.",
+  "53da195f5c652926": "Inga datorer är kopplade till det här kontot ännu. Öppna Inställningar → Åtkomst på datorn och logga in på Korus Cloud.",
+  "750fdca34304bdf7": "Logga in för att hitta dina datorer och ansluta med ett tryck.",
   "ec21b232e0eacd4a": "Logga in",
   "8450121ebdfa1dae": "Create account",
-  "8efc0895d4741084": "Korus Cloud URL",
-  "87369a6479616f93": "Use a different server",
   "effdcd633af15789": "Email",
   "81f4dd9973774d67": "Password",
   "22528d99b531b4b5": "Invite code (optional)",
+  "bb21cda2bf262546": "Korus Cloud-serverns URL",
+  "7be569f82615ca72": "Använd standardserver",
+  "87369a6479616f93": "Use a different server",
   "ce6818f804c13e77": "minnen",
   "d482055c0096cde4": "Läser in minnesstatus...",
   "00d4ce2d4c447f03": "Registrera codebase-memory-mcp",
@@ -13480,7 +13489,7 @@
   ],
   "1f8486f9b5a75976": "Kunde inte spara användningsåtkomst",
   "411d9136c9e0dae3": "Visa agenternas användning?",
-  "b8621dc367f22530": "T3 Code läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
+  "792fbb43636de427": "Korus läser det här från varje agent, i hela systemet. Välj vilka agenter du tillåter.",
   "16d1331d666983ae": "Du kan ändra detta för varje agent under Inställningar → Leverantörer på webben eller i skrivbordsappen.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "a4620bf76d66be52": "Tillåt",
@@ -13652,7 +13661,7 @@
   "c43ff42b3f7fabea": "Döljer dikteringskontroller",
   "6cd19936ba9f9f89": "Försök diktera igen",
   "136e886dfbe5951a": "Röstinspelaren är inte redo. Försök igen.",
-  "8aa3e3ac3bbc5255": "Uppdatera T3 Code för att transkribera i en miljö.",
+  "8b083f18193846e1": "Uppdatera Korus för att transkribera i en miljö.",
   "60fbd9ca94b40a70": ["Skäl för ", ["title"]],
   "5609160185fd6322": [
     "frågade",

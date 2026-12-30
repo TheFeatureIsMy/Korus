@@ -29,7 +29,7 @@ import {
   isQrShareableEndpoint,
   mergeQuickTunnelAdvertisedEndpoint,
 } from "../settings/ConnectionsSettings.logic";
-import { SshCloudRelayDialog } from "../settings/SshCloudRelayDialog";
+import { KorusCloudDialog } from "../settings/KorusCloudDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -107,7 +107,7 @@ export function GroupInviteDialog({
   const [latestInvite, setLatestInvite] = useState<GroupInviteCreateResult | null>(null);
   const [copiedKey, setCopiedKey] = useState<"url" | "cli" | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [cloudRelayOpen, setCloudRelayOpen] = useState(false);
+  const [korusCloudOpen, setKorusCloudOpen] = useState(false);
 
   const effectiveBaseUrl =
     baseUrlOverride.trim() || latestInvite?.recommendedBaseUrl || defaultBaseUrl;
@@ -239,13 +239,13 @@ export function GroupInviteDialog({
                   <label className="text-xs font-medium text-foreground">
                     <T>Reachable server address</T>
                   </label>
-                  <Button size="xs" variant="outline" onClick={() => setCloudRelayOpen(true)}>
+                  <Button size="xs" variant="outline" onClick={() => setKorusCloudOpen(true)}>
                     <CloudIcon className="size-3.5" />
-                    {quickTunnelQuery.data?.activeProvider === "ssh-relay" &&
+                    {quickTunnelQuery.data?.activeProvider === "korus-cloud" &&
                     quickTunnelQuery.data.state === "running" ? (
-                      <T>Cloud Relay active</T>
+                      <T>Korus Cloud connected</T>
                     ) : (
-                      <T>One-click Aliyun / VPS relay</T>
+                      <T>Connect via Korus Cloud</T>
                     )}
                   </Button>
                 </div>
@@ -526,13 +526,14 @@ export function GroupInviteDialog({
           </Button>
         </DialogFooter>
       </DialogPopup>
-      <SshCloudRelayDialog
-        open={cloudRelayOpen}
-        onOpenChange={setCloudRelayOpen}
+      <KorusCloudDialog
+        open={korusCloudOpen}
+        onOpenChange={setKorusCloudOpen}
         environmentId={environmentId}
         status={quickTunnelQuery.data}
         canManage={true}
         onUpdated={() => {
+          quickTunnelQuery.refresh();
           updateBaseUrlOverride("");
         }}
       />

@@ -167,6 +167,7 @@ export function AddEnvironmentScreen() {
         paddingHorizontal={16}
         background={theme.screen}
       >
+        <KorusCloudSection key="korus-cloud" />
         <Pressable
           key="scan"
           onPress={cameraActive ? () => undefined : () => void scanPress()}
@@ -211,7 +212,7 @@ export function AddEnvironmentScreen() {
               )}
             </View>
             <Text fontSize={14} color={overlay} numberOfLines={0}>
-              {m(msg`Scan the code from ${{ command: "t3 pair" }} or desktop Connections settings`)}
+              {m(msg`Scan the code from ${{ command: "t3 pair" }} or desktop Settings → Access`)}
             </Text>
           </View>
         </Pressable>
@@ -268,7 +269,6 @@ export function AddEnvironmentScreen() {
           </Text>
         </View>
 
-        <KorusCloudSection key="korus-cloud" />
         <T3ConnectSection key="connect" />
       </ScrollPage>
     </View>
@@ -283,14 +283,17 @@ function KorusCloudSection() {
   return (
     <View layout={{ gap: 8 }}>
       <Text fontSize={14} fontWeight="medium" color={theme.secondary} layout={{ paddingLeft: 16 }}>
-        {m(msg("Or connect via Korus Cloud"))}
+        {m(msg("Connect from anywhere"))}
       </Text>
       <GroupedSection>
         <GroupedRow
-          title={korusAccount ? korusAccount.email : m(msg("Korus Cloud"))}
+          title={m(msg("Korus Cloud"))}
           subtitle={m(
-            msg("Sign in to discover your linked machines and approve this phone with one tap."),
+            msg(
+              "One-tap connect to your computers. Sign in with the same account on both devices.",
+            ),
           )}
+          {...(korusAccount ? { detail: m(msg("Signed in")) } : {})}
           chevron
           onPress={() => navigation.navigate("KorusCloud")}
         />
@@ -351,7 +354,7 @@ function T3ConnectSection() {
       ) : (
         <GroupedSection>
           <GroupedRow
-            title={m(msg`Sign in to ${{ product: "T3 Connect" }}`)}
+            title={m(msg`Sign in to ${{ product: "Korus Cloud" }}`)}
             subtitle={m(msg("Reach your machines from anywhere, no network setup."))}
             {...(loaded ? { onPress: openAccount, chevron: true } : { tint: theme.tertiary })}
           />

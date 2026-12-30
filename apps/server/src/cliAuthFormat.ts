@@ -5,6 +5,7 @@ import type {
   AuthConnectDeviceRequest,
   AuthPairingLink,
 } from "@t3tools/contracts";
+import { buildDirectPairingUrl } from "@t3tools/shared/remote";
 import * as DateTime from "effect/DateTime";
 
 import type { IssuedBearerSession, IssuedPairingLink } from "./auth/EnvironmentAuth.ts";
@@ -39,12 +40,7 @@ export function formatIssuedPairingCredential(
 ): string {
   const pairUrl =
     options?.baseUrl != null && options.baseUrl.length > 0
-      ? (() => {
-          const url = new URL("/pair", options.baseUrl);
-          url.searchParams.delete("token");
-          url.hash = new URLSearchParams([["token", credential.credential]]).toString();
-          return url.toString();
-        })()
+      ? buildDirectPairingUrl(options.baseUrl, credential.credential)
       : undefined;
 
   if (options?.json) {
