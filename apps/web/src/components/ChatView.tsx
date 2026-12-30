@@ -12,9 +12,12 @@ import {
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
+  exhaustedUsageWindow,
   hasFreshUsageLimitRecovery,
   resolveNewThreadModelSelection,
   resolveUsageLimitFailoverSelection,
+  selectionQuotaExhausted,
+  type UsageLimitFailoverTarget,
 } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
 import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
@@ -51,7 +54,11 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
-import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
+import {
+  proactiveQuotaFreezeBannerItem,
+  useUsageLimitRecoveryBannerItem,
+} from "./chat/UsageLimitRecoveryBanner";
+import { resolveComposerProviderModelSelection } from "./chat/useComposerProviderModel";
 import {
   isThreadEnvironmentLocked,
   resolveDraftHeroState,
@@ -294,6 +301,7 @@ import {
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   composerTargetKey,
+  useComposerDraftModelState,
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
@@ -512,6 +520,15 @@ type ChatViewProps =
 const DismissedFallbackWindowSchema = Schema.NullOr(Schema.String);
 
 const ignoreComposerFocus = () => {};
+
+function formatUsageLimitFailoverLabel(target: UsageLimitFailoverTarget): string {
+  const providerLabel = target.provider.displayName ?? target.provider.driver;
+  if (target.reason === "sibling-account") return providerLabel;
+  const modelLabel =
+    target.provider.models.find((candidate) => candidate.slug === target.selection.model)?.name ??
+    target.selection.model;
+  return `${providerLabel} (${modelLabel})`;
+}
 
 function createPromptHistoryReader(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -3158,6 +3175,42 @@ export default function ChatView(props: ChatViewProps) {
     void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
   };
 
+  const composerDraftModelState = useComposerDraftModelState(composerDraftTarget);
+  const composerQuotaModel = resolveComposerProviderModelSelection({
+    draftModelState: composerDraftModelState,
+    providerInstanceEntries,
+    providerStatuses,
+    settings,
+    threadModelSelection: activeThread?.modelSelection,
+    projectModelSelection: activeProjectDefaultModelSelection,
+    candidateInstanceIds: [
+      activeThread?.runtime?.providerInstanceId,
+      activeThread?.modelSelection.instanceId,
+      activeProjectDefaultModelSelection?.instanceId,
+    ],
+    lockedProvider: null,
+    lockedInstanceId: null,
+    threadStarted: threadHasStarted(activeThread),
+  });
+  const quotaNowMs = Date.parse(`${nowMinute}:00Z`);
+  const composerQuotaSelection =
+    composerQuotaModel.selectedInstanceId.length > 0 &&
+    composerQuotaModel.modelState.selectedModel.length > 0
+      ? {
+          instanceId: composerQuotaModel.selectedInstanceId,
+          model: composerQuotaModel.modelState.selectedModel,
+        }
+      : null;
+  const proactiveQuotaFrozen =
+    multipleModelSelections === null &&
+    !isSendBusy &&
+    !isWorking &&
+    selectionQuotaExhausted({
+      providers: providerStatuses,
+      selection: composerQuotaSelection,
+      now: quotaNowMs,
+    });
+  const quotaFrozen = limitRecoveryRun !== null || proactiveQuotaFrozen;
   const {
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
@@ -3174,9 +3227,9 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectSettings,
     settings,
     providerStatuses,
-    lockedProvider,
+    lockedProvider: quotaFrozen ? null : lockedProvider,
     supportsProviderSwitchingViaHandoff,
-    quotaFrozen: limitRecoveryRun !== null,
+    quotaFrozen,
     multipleModelSelections,
     runtimeMode,
     isLocalDraftThread,
@@ -3224,16 +3277,7 @@ export default function ChatView(props: ChatViewProps) {
         })
       : null;
   const limitFailoverLabel = limitFailoverTarget
-    ? (() => {
-        const providerLabel =
-          limitFailoverTarget.provider.displayName ?? limitFailoverTarget.provider.driver;
-        if (limitFailoverTarget.reason === "sibling-account") return providerLabel;
-        const modelLabel =
-          limitFailoverTarget.provider.models.find(
-            (candidate) => candidate.slug === limitFailoverTarget.selection.model,
-          )?.name ?? limitFailoverTarget.selection.model;
-        return `${providerLabel} (${modelLabel})`;
-      })()
+    ? formatUsageLimitFailoverLabel(limitFailoverTarget)
     : null;
   const currentUsageLimitRecovered =
     limitRecoveryRun !== null && activeThreadShell !== null
@@ -3251,7 +3295,16 @@ export default function ChatView(props: ChatViewProps) {
       ? {
           runId: limitRecoveryRun.runId,
           errorCode: serverRuntime?.lastErrorCode ?? null,
-          resetAt: serverRuntime?.usageLimitResetAt ?? null,
+          resetAt:
+            serverRuntime?.usageLimitResetAt ??
+            (exhaustedUsageWindow(
+              providerStatuses.find(
+                (provider) => provider.instanceId === activeThreadShell.modelSelection.instanceId,
+              ),
+              Date.parse(`${nowMinute}:00Z`),
+              activeThreadShell.modelSelection.model,
+            )?.resetsAt ||
+              null),
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
           requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
@@ -3288,6 +3341,54 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
+  const proactiveFailoverTarget =
+    proactiveQuotaFrozen &&
+    limitRecoveryRun === null &&
+    composerQuotaSelection !== null &&
+    pendingApprovals.length === 0 &&
+    pendingUserInputs.length === 0 &&
+    missingWorkspace === null
+      ? resolveUsageLimitFailoverSelection({
+          currentSelection: composerQuotaSelection,
+          fallbackSelection: settings.fallbackModelSelection,
+          providers: providerStatuses,
+          now: quotaNowMs,
+          settings,
+          projectId: activeThread?.projectId ?? activeProject?.id ?? null,
+        })
+      : null;
+  const proactiveQuotaBanner =
+    proactiveQuotaFrozen && limitRecoveryRun === null
+      ? proactiveQuotaFreezeBannerItem(
+          {
+            resetsAt: composerQuotaSelection
+              ? (exhaustedUsageWindow(
+                  providerStatuses.find(
+                    (provider) => provider.instanceId === composerQuotaSelection.instanceId,
+                  ),
+                  quotaNowMs,
+                  composerQuotaSelection.model,
+                )?.resetsAt ?? null)
+              : null,
+            timestampFormat,
+            failover:
+              proactiveFailoverTarget !== null
+                ? {
+                    label: formatUsageLimitFailoverLabel(proactiveFailoverTarget),
+                    disabled: isSendBusy || isResuming || activeEnvironmentUnavailable,
+                    onFailover: async () => {
+                      onProviderModelSelectStable(
+                        proactiveFailoverTarget.selection.instanceId,
+                        proactiveFailoverTarget.selection.model,
+                      );
+                    },
+                  }
+                : null,
+            onChooseModel: () => composerRef.current?.openModelPicker(),
+          },
+          messages,
+        )
+      : null;
   // While a usage-limit freeze owns the thread, picking another account or model is the
   // continue action: apply it and resume the failed run in the same step.
   const onProviderModelSelectWithFrozenResume = async (
@@ -3295,6 +3396,10 @@ export default function ChatView(props: ChatViewProps) {
     model: string,
     options?: { focusComposer?: boolean },
   ) => {
+    if (quotaFrozen && getModelDisabledReason(instanceId, model) !== null) {
+      if (options?.focusComposer !== false) scheduleComposerFocusStable();
+      return;
+    }
     onProviderModelSelectStable(instanceId, model, options);
     if (
       limitRecoveryRun === null ||
@@ -3366,6 +3471,7 @@ export default function ChatView(props: ChatViewProps) {
           ]
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
+    const proactiveQuotaItems = proactiveQuotaBanner === null ? [] : [proactiveQuotaBanner];
     const extensionStatusBanner = extensionStatusBannerItem(
       deriveProviderExtensionStatuses(serverProjection),
     );
@@ -3389,6 +3495,7 @@ export default function ChatView(props: ChatViewProps) {
       return [
         ...feedbackBannerItems,
         ...fallbackItems,
+        ...proactiveQuotaItems,
         ...limitRecoveryItems,
         ...extensionStatusItems,
         ...usageLimitsItems,
@@ -3402,6 +3509,7 @@ export default function ChatView(props: ChatViewProps) {
     return [
       ...feedbackBannerItems,
       ...fallbackItems,
+      ...proactiveQuotaItems,
       ...limitRecoveryItems,
       ...extensionStatusItems,
       ...usageLimitsItems,
@@ -3959,6 +4067,7 @@ export default function ChatView(props: ChatViewProps) {
     setDragActive: setIsWorkspaceFileDragActive,
     addFiles: addDroppedFilesToComposer,
     addFolders: addDroppedFoldersToComposer,
+    disabled: quotaFrozen,
   });
 
   // The details fragment's compiler cache depends on these values instead of the whole thread.
@@ -4405,7 +4514,7 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThread={activeThread}
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
                                 contextWindow={freshSessionPending ? null : activeContextWindow}
-                                quotaFrozen={limitRecoveryBanner !== null}
+                                quotaFrozen={quotaFrozen}
                                 readPromptHistory={readPromptHistory}
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState
@@ -4446,7 +4555,8 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 bannerItems={
-                                  isDraftHeroState || composerBannerItems.length === 0
+                                  (isDraftHeroState && !quotaFrozen) ||
+                                  composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
                                     : composerBannerItems
                                 }
@@ -4474,7 +4584,7 @@ export default function ChatView(props: ChatViewProps) {
                                 respondingRequestIds={respondingRequestIds}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
-                                lockedProvider={modelPickerLockedProvider}
+                                lockedProvider={quotaFrozen ? null : modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
                                 activeProjectDefaultModelSelection={

@@ -1,6 +1,7 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { selectionQuotaExhausted } from "@t3tools/shared/usageLimits";
 import { msg, plural, part } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
@@ -1389,11 +1390,9 @@ export function makeModelDisabledReason(
     "nextModelSelection"
   > | null,
   resolve: MessageResolver = m,
-  allowInstanceSwitch?: (instanceId: ProviderInstanceId) => boolean,
 ) {
   return (instanceId: ProviderInstanceId, model: string): string | null => {
     if (!context) return null;
-    if (allowInstanceSwitch?.(instanceId)) return null;
     const reason = getStartedThreadModelChangeBlockReason(
       { ...context, nextModelSelection: { instanceId, model } },
       resolve,
@@ -1402,6 +1401,17 @@ export function makeModelDisabledReason(
       ? resolve(msg`${{ reason: reason.description }} Start a new thread to use this model.`)
       : null;
   };
+}
+
+/** While frozen on an exhausted account, only a selection with remaining quota can unfreeze it. */
+export function makeQuotaFrozenModelDisabledReason(
+  providers: ReadonlyArray<ServerProvider>,
+  resolve: MessageResolver = m,
+) {
+  return (instanceId: ProviderInstanceId, model: string): string | null =>
+    selectionQuotaExhausted({ providers, selection: { instanceId, model }, now: Date.now() })
+      ? resolve(msg("Account quota exhausted. Switch account or model to continue."))
+      : null;
 }
 
 /** What the composer held when the user pressed send, after a direct annotation merged in. */

@@ -30,10 +30,12 @@ import {
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import { selectionQuotaExhausted } from "@t3tools/shared/usageLimits";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
   makeModelDisabledReason,
+  makeQuotaFrozenModelDisabledReason,
 } from "../ChatView.logic";
 interface ComposerSelectionInput {
   readonly environmentId: EnvironmentId;
@@ -48,7 +50,7 @@ interface ComposerSelectionInput {
   readonly providerStatuses: ReadonlyArray<ServerProvider>;
   readonly lockedProvider: ReturnType<typeof deriveLockedProvider>;
   readonly supportsProviderSwitchingViaHandoff: boolean;
-  /** A usage-limit freeze may switch to a sibling account of the same engine. */
+  /** A usage-limit freeze may switch to any account, model, or engine that still has quota. */
   readonly quotaFrozen?: boolean;
   readonly multipleModelSelections: ReadonlyArray<ModelSelection> | null;
   readonly runtimeMode: RuntimeMode;
@@ -99,7 +101,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const applyThreadModelPick = useApplyThreadModelPick();
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
-    if (mode === runtimeMode) return;
+    if (quotaFrozen || mode === runtimeMode) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
     setComposerDraftRuntimeMode(composerDraftTarget, mode);
     if (isLocalDraftThread) {
@@ -122,30 +124,19 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const hasStartedSession = activeRuntime !== null;
   const runtimeProviderInstanceId = activeRuntime?.providerInstanceId ?? null;
   const currentModelSelection = activeThread?.modelSelection ?? null;
-  const currentDriver =
-    currentModelSelection
-      ? (providerStatuses.find(
-          (provider) =>
-            provider.instanceId ===
-            (runtimeProviderInstanceId ?? currentModelSelection.instanceId),
-        )?.driver ?? null)
-      : null;
-  const getModelDisabledReason = makeModelDisabledReason(
-    currentModelSelection
-      ? {
-          hasStartedSession,
-          supportsProviderSwitchingViaHandoff,
-          currentModelSelection,
-          currentProviderInstanceId: runtimeProviderInstanceId,
-        }
-      : null,
-    messages,
-    quotaFrozen && currentDriver !== null
-      ? (instanceId) =>
-          providerStatuses.find((provider) => provider.instanceId === instanceId)?.driver ===
-          currentDriver
-      : undefined,
-  );
+  const getModelDisabledReason = quotaFrozen
+    ? makeQuotaFrozenModelDisabledReason(providerStatuses, messages)
+    : makeModelDisabledReason(
+        currentModelSelection
+          ? {
+              hasStartedSession,
+              supportsProviderSwitchingViaHandoff,
+              currentModelSelection,
+              currentProviderInstanceId: runtimeProviderInstanceId,
+            }
+          : null,
+        messages,
+      );
 
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
@@ -157,6 +148,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     const entry = providerStatuses.find((snapshot) => snapshot.instanceId === instanceId);
     const resolvedDriverKind = entry?.driver ?? null;
     if (
+      !quotaFrozen &&
       !supportsProviderSwitchingViaHandoff &&
       lockedProvider !== null &&
       resolvedDriverKind !== null &&
@@ -166,6 +158,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       return;
     }
     if (
+      !quotaFrozen &&
       !supportsProviderSwitchingViaHandoff &&
       lockedProvider !== null &&
       activeRuntime?.providerInstanceId
@@ -190,6 +183,18 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       model,
       { preserveUnavailableSelection: true },
     );
+    if (
+      quotaFrozen &&
+      resolvedModel &&
+      selectionQuotaExhausted({
+        providers: providerStatuses,
+        selection: { instanceId, model: resolvedModel },
+        now: Date.now(),
+      })
+    ) {
+      if (options?.focusComposer !== false) scheduleComposerFocus();
+      return;
+    }
     const storedDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const draft = draftModelSelectionApplies(storedDraft, threadHasStarted(activeThread))
       ? storedDraft
@@ -207,7 +212,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.model === resolvedModel)
     ) {
       // Re-picking the shown model keeps its options and saves it again if that save failed.
-      if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
+      if (resolvedModel && !isLocalDraftThread) {
+        applyThreadModelPick(composerDraftTarget, { allowInstanceSwitch: quotaFrozen });
+      }
       if (options?.focusComposer !== false) scheduleComposerFocus();
       return;
     }
@@ -231,13 +238,15 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       pickOptions !== undefined && pickOptions.length > 0
         ? { instanceId, model: resolvedModel, options: [...pickOptions] }
         : { instanceId, model: resolvedModel };
-    const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
-      hasStartedSession: activeRuntime !== null,
-      supportsProviderSwitchingViaHandoff,
-      currentModelSelection: activeThread.modelSelection,
-      currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
-      nextModelSelection,
-    });
+    const modelChangeBlockReason = quotaFrozen
+      ? null
+      : getStartedThreadModelChangeBlockReason({
+          hasStartedSession: activeRuntime !== null,
+          supportsProviderSwitchingViaHandoff,
+          currentModelSelection: activeThread.modelSelection,
+          currentProviderInstanceId: activeRuntime?.providerInstanceId ?? null,
+          nextModelSelection,
+        });
     if (modelChangeBlockReason) {
       toastManager.add({
         type: "warning",
@@ -252,7 +261,9 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
-    if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
+    if (!isLocalDraftThread) {
+      applyThreadModelPick(composerDraftTarget, { allowInstanceSwitch: quotaFrozen });
+    }
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
   const onProviderModelSelectStable = useStableCallback(onProviderModelSelect);

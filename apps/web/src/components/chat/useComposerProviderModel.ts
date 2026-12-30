@@ -22,6 +22,55 @@ import { resolveComposerProviderSelection } from "../ChatView.logic";
 
 const NO_PROVIDER_MODELS: ServerProvider["models"] = [];
 
+export function resolveComposerProviderModelSelection(
+  input: Omit<Parameters<typeof resolveComposerProviderSelection>[0], "entries"> & {
+    readonly draftModelState: ReturnType<typeof useComposerDraftModelState>;
+    readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+    readonly providerStatuses: ReadonlyArray<ServerProvider>;
+    readonly settings: UnifiedSettings;
+    readonly threadModelSelection: ModelSelection | null | undefined;
+    readonly projectModelSelection: ModelSelection | null | undefined;
+    readonly threadStarted: boolean;
+  },
+) {
+  const {
+    draftModelState,
+    providerInstanceEntries,
+    providerStatuses,
+    settings,
+    threadModelSelection,
+    projectModelSelection,
+    threadStarted,
+  } = input;
+  const selection = resolveComposerProviderSelection({
+    entries: providerInstanceEntries,
+    candidateInstanceIds: [
+      draftModelSelectionApplies(draftModelState, threadStarted)
+        ? draftModelState.activeProvider
+        : null,
+      ...input.candidateInstanceIds,
+    ],
+    lockedProvider: input.lockedProvider,
+    lockedInstanceId: input.lockedInstanceId,
+  });
+  const selectedInstanceId =
+    selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;
+  const selectedProvider: ProviderDriverKind =
+    selection.selectedProviderEntry?.driverKind ?? selection.requestedDriverKind;
+  const modelState = deriveEffectiveComposerModelState({
+    draft: draftModelState,
+    threadStarted,
+    providers: providerStatuses,
+    selectedProvider,
+    selectedInstanceId,
+    requestedInstanceId: selection.requestedInstanceId,
+    threadModelSelection,
+    projectModelSelection,
+    settings,
+  });
+  return { ...selection, selectedInstanceId, selectedProvider, modelState };
+}
+
 /**
  * The provider instances the composer offers, which one is selected, and the model and options
  * the draft resolves to on it. The draft store is read first so every derivation follows the only
@@ -58,33 +107,20 @@ export function useComposerProviderModel(
     settings,
     activeProjectId,
   );
-  const selection = resolveComposerProviderSelection({
-    entries: providerInstanceEntries,
-    candidateInstanceIds: [
-      draftModelSelectionApplies(draftModelState, threadStarted)
-        ? draftModelState.activeProvider
-        : null,
-      ...candidateInstanceIds,
-    ],
-    lockedProvider,
-    lockedInstanceId,
-  });
-  const selectedInstanceId =
-    selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;
-  const selectedProvider: ProviderDriverKind =
-    selection.selectedProviderEntry?.driverKind ?? selection.requestedDriverKind;
-  const modelState = deriveEffectiveComposerModelState({
-    draft: draftModelState,
-    threadStarted,
-    providers: providerStatuses,
-    selectedProvider,
-    selectedInstanceId,
-    requestedInstanceId: selection.requestedInstanceId,
+  const { modelState, ...selection } = resolveComposerProviderModelSelection({
+    draftModelState,
+    providerInstanceEntries,
+    providerStatuses,
+    settings,
     threadModelSelection,
     projectModelSelection,
-    settings,
+    candidateInstanceIds,
+    lockedProvider,
+    lockedInstanceId,
+    threadStarted,
   });
-  const selectedProviderModels = selection.selectedProviderEntry?.models ?? NO_PROVIDER_MODELS;
+  const { selectedInstanceId, selectedProvider, selectedProviderEntry } = selection;
+  const selectedProviderModels = selectedProviderEntry?.models ?? NO_PROVIDER_MODELS;
   const composerProviderState = getComposerProviderState({
     provider: selectedProvider,
     model: modelState.selectedModel,

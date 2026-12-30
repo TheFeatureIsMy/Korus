@@ -77,6 +77,7 @@ export function ComposerControlsBar(props: {
   onOpenProviderSetup: ChatComposerProps["onOpenProviderSetup"];
   providerCatalogPending: boolean;
   isSendBusy: boolean;
+  quotaFrozen?: boolean;
   multipleModelsEnabled: boolean;
   multipleModelSelections: ChatComposerProps["multipleModelSelections"];
   onMultipleModelSelectionsChange: ChatComposerProps["onMultipleModelSelectionsChange"];
@@ -121,6 +122,7 @@ export function ComposerControlsBar(props: {
     onOpenProviderSetup,
     providerCatalogPending,
     isSendBusy,
+    quotaFrozen = false,
     multipleModelsEnabled,
     multipleModelSelections,
     onMultipleModelSelectionsChange,
@@ -166,9 +168,7 @@ export function ComposerControlsBar(props: {
       }
     }
     if (profile.systemPrompt) {
-      onPromptEdit((prompt) =>
-        prompt.trim().length > 0 ? prompt : `${profile.systemPrompt}\n\n`,
-      );
+      onPromptEdit((prompt) => (prompt.trim().length > 0 ? prompt : `${profile.systemPrompt}\n\n`));
     }
   };
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
@@ -204,6 +204,9 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const onRuntimeModeChange = (mode: RuntimeMode) => {
+    if (!quotaFrozen) handleRuntimeModeChange(mode);
+  };
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -216,7 +219,7 @@ export function ComposerControlsBar(props: {
               hidden={composerControlsHidden || restingHiddenBlockCount > 0}
               accessDisplay={accessDisplay}
               emphasized={!accessMatchesDefault}
-              onRuntimeModeChange={handleRuntimeModeChange}
+              onRuntimeModeChange={onRuntimeModeChange}
             />
           ),
         },
@@ -269,7 +272,7 @@ export function ComposerControlsBar(props: {
           traits={traitsInput}
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
-          onRuntimeModeChange={handleRuntimeModeChange}
+          onRuntimeModeChange={onRuntimeModeChange}
         />
       }
       terminalOpen={terminalOpen}
@@ -308,7 +311,11 @@ export function ComposerControlsBar(props: {
         <Menu>
           <MenuTrigger
             render={
-              <ComposerControl size={controlSize} aria-label={gt`Agent profiles`} disabled={isSendBusy} />
+              <ComposerControl
+                size={controlSize}
+                aria-label={gt`Agent profiles`}
+                disabled={isSendBusy || quotaFrozen}
+              />
             }
           >
             <UserCogIcon className="size-3.5" aria-hidden />
@@ -329,7 +336,7 @@ export function ComposerControlsBar(props: {
               <ComposerControl
                 size={controlSize}
                 aria-label={gt`Plugin actions`}
-                disabled={isSendBusy}
+                disabled={isSendBusy || quotaFrozen}
               />
             }
           >
@@ -358,7 +365,7 @@ export function ComposerControlsBar(props: {
       <ComposerMemoryPopover
         environmentId={environmentId}
         size={controlSize}
-        disabled={isSendBusy}
+        disabled={isSendBusy || quotaFrozen}
       />
       {composerModelPicker}
 
@@ -401,7 +408,7 @@ export function ComposerControlsBar(props: {
             hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
-            onRuntimeModeChange={handleRuntimeModeChange}
+            onRuntimeModeChange={onRuntimeModeChange}
           />
         </div>
       </>

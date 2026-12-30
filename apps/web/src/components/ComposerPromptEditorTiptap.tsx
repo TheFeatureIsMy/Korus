@@ -1373,7 +1373,8 @@ function ComposerPromptEditorTiptapInner(
         handleDOMEvents: {
           // Composer commands keep precedence; otherwise true skips the editor's keymaps without
           // preventDefault, so a bound app command still runs.
-          keydown: (_view, event) => {
+          keydown: (view, event) => {
+            if (!view.editable) return false;
             lastKeydownCodeRef.current = event.code;
             if (!isRichTextFormattingShortcut(event)) return false;
             if (readCallbacks().onCommandKeyDown?.(event.key, event)) {
@@ -1385,6 +1386,7 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          if (!view.editable) return false;
           // In a right-to-left line the start is on the right.
           const backArrow = caretLineDirection(view.state) === "rtl" ? "ArrowRight" : "ArrowLeft";
           const boundary = event.metaKey
@@ -1616,6 +1618,7 @@ function ComposerPromptEditorTiptapInner(
           return handled;
         },
         handleTextInput: (view, from, to, text) => {
+          if (!view.editable) return false;
           if (!richText || view.composing || text.length !== 1) return false;
           const closer = SURROUND_CLOSE[text];
           const { selection } = view.state;
@@ -1660,6 +1663,10 @@ function ComposerPromptEditorTiptapInner(
           return true;
         },
         handlePaste: (view, event) => {
+          if (!view.editable) {
+            event.preventDefault();
+            return true;
+          }
           const clipboardData = event.clipboardData;
           if (!clipboardData) return false;
           const captured = capturedPastes.current.get(event);
@@ -1673,6 +1680,10 @@ function ComposerPromptEditorTiptapInner(
           return true;
         },
         handleDrop: (view, event, _slice, moved) => {
+          if (!view.editable) {
+            event.preventDefault();
+            return true;
+          }
           const data = event.dataTransfer;
           // Files and drags that start inside the editor keep ProseMirror's own drop.
           if (moved || view.dragging || !data || data.files.length > 0) return false;
@@ -1728,6 +1739,10 @@ function ComposerPromptEditorTiptapInner(
   );
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
+    if (editor !== null && !editor.isEditable) {
+      event.preventDefault();
+      return;
+    }
     onPaste(event, (plainTextOnly) => {
       const paste = readPastedComposerClipboard(
         event.clipboardData,

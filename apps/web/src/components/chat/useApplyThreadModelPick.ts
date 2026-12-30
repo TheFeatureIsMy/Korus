@@ -20,7 +20,7 @@ export function useApplyThreadModelPick() {
   const setModelSelection = useOrchestrationCommand(threadEnvironment.setModelSelection, {
     label: "change model",
   });
-  return async (target: ComposerThreadTarget) => {
+  return async (target: ComposerThreadTarget, options?: { allowInstanceSwitch?: boolean }) => {
     if (typeof target === "string") return;
     const store = useComposerDraftStore.getState();
     const draft = store.draftsByThreadKey[scopedThreadKey(target)];
@@ -29,8 +29,9 @@ export function useApplyThreadModelPick() {
     const thread = registry.get(environmentThreadShells.threadShellAtom(target));
     if (!pick || !thread || store.draftThreadsByThreadKey[scopedThreadKey(target)]) return;
     // Another instance replaces the live session, which may hold an open question; that pick
-    // still waits for a sent message.
-    if (pick.instanceId !== thread.modelSelection.instanceId) return;
+    // still waits for a sent message. Quota freezes have no live session and persist immediately.
+    if (!options?.allowInstanceSwitch && pick.instanceId !== thread.modelSelection.instanceId)
+      return;
     const result = await setModelSelection({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, modelSelection: pick },

@@ -696,6 +696,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     }
     return [...available, ...disabled];
   })();
+  const siblingAccountEntries = (() => {
+    if (isSearching || selectedInstanceId === "favorites") return [];
+    const current = entryByInstanceId.get(selectedInstanceId);
+    if (!current) return [];
+    return sidebarInstanceEntries.filter((entry) => entry.driverKind === current.driverKind);
+  })();
   const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
   const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
 
@@ -1138,6 +1144,39 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onMouseDown={(e) => e.stopPropagation()}
               onTouchStart={(e) => e.stopPropagation()}
             />
+
+            {siblingAccountEntries.length > 1 ? (
+              <div
+                className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                data-model-picker-account-bar="true"
+              >
+                {siblingAccountEntries.map((entry) => {
+                  const active = entry.instanceId === selectedInstanceId;
+                  const chipDisabled =
+                    (lockedDisabledInstanceIds?.has(entry.instanceId) ?? false) ||
+                    (!isProviderInstancePickerReady(entry) &&
+                      !(selectableUnavailableInstanceIds?.has(entry.instanceId) ?? false));
+                  return (
+                    <button
+                      key={entry.instanceId}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={chipDisabled}
+                      onClick={() => handleSelectInstance(entry.instanceId)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                        active
+                          ? "bg-background text-foreground shadow-xs ring-1 ring-border"
+                          : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+                        chipDisabled && "cursor-not-allowed opacity-50 hover:bg-transparent",
+                      )}
+                    >
+                      {entry.displayName}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
 
             <ModelPickerList
               listRef={modelListRef}

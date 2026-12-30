@@ -75,38 +75,81 @@ function cursorThread(id: string) {
   return { environmentId, id: ThreadId.make(id), modelSelection: stored } as EnvironmentThreadShell;
 }
 
+function ExhaustedButton(props: {
+  target: { instanceId: ProviderInstanceId; model: string };
+  disabledReason: string | null;
+  onSelect: (instanceId: ProviderInstanceId, model: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={props.disabledReason !== null}
+      onClick={() => props.onSelect(props.target.instanceId, props.target.model)}
+    >
+      Pick exhausted target
+    </button>
+  );
+}
+
 function Picker(props: {
   thread: EnvironmentThreadShell;
   runtime: Parameters<typeof useComposerSelection>[0]["activeRuntime"];
   model?: string;
   draftTarget?: Parameters<typeof useComposerSelection>[0]["composerDraftTarget"];
+  providers?: ReadonlyArray<ServerProvider>;
+  target?: { instanceId: ProviderInstanceId; model: string };
+  exhaustedTarget?: { instanceId: ProviderInstanceId; model: string };
+  lockedProvider?: ProviderDriverKind | null;
+  supportsProviderSwitchingViaHandoff?: boolean;
+  quotaFrozen?: boolean;
 }) {
-  const { onProviderModelSelectStable } = useComposerSelection({
-    environmentId,
-    composerDraftTarget: props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id),
-    draftThread: null,
-    activeThread: props.thread,
-    activeRuntime: props.runtime,
-    activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
-    settings: DEFAULT_UNIFIED_SETTINGS,
-    providerStatuses: providers,
-    lockedProvider: null,
-    supportsProviderSwitchingViaHandoff: true,
-    multipleModelSelections: null,
-    runtimeMode: "full-access",
-    isLocalDraftThread: false,
-    canOverrideServerThreadEnvMode: false,
-    setPendingServerThreadEnvModeEntry: () => {},
-    setPendingServerThreadStartFromOriginByThreadId: () => {},
-    scheduleComposerFocus: () => {},
-  });
+  const { getModelDisabledReason, handleRuntimeModeChangeStable, onProviderModelSelectStable } =
+    useComposerSelection({
+      environmentId,
+      composerDraftTarget: props.draftTarget ?? scopeThreadRef(environmentId, props.thread.id),
+      draftThread: null,
+      activeThread: props.thread,
+      activeRuntime: props.runtime,
+      activeProjectSettings: { settings: { newWorktreesStartFromOrigin: false } },
+      settings: DEFAULT_UNIFIED_SETTINGS,
+      providerStatuses: props.providers ?? providers,
+      lockedProvider: props.lockedProvider ?? null,
+      supportsProviderSwitchingViaHandoff: props.supportsProviderSwitchingViaHandoff ?? true,
+      quotaFrozen: props.quotaFrozen ?? false,
+      multipleModelSelections: null,
+      runtimeMode: "full-access",
+      isLocalDraftThread: false,
+      canOverrideServerThreadEnvMode: false,
+      setPendingServerThreadEnvModeEntry: () => {},
+      setPendingServerThreadStartFromOriginByThreadId: () => {},
+      scheduleComposerFocus: () => {},
+    });
+  const targetInstanceId = props.target?.instanceId ?? cursor;
+  const targetModel = props.target?.model ?? props.model ?? stored.model;
   return (
-    <button
-      type="button"
-      onClick={() => onProviderModelSelectStable(cursor, props.model ?? stored.model)}
-    >
-      Pick the model
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => onProviderModelSelectStable(targetInstanceId, targetModel)}
+      >
+        Pick the model
+      </button>
+      {props.exhaustedTarget ? (
+        <ExhaustedButton
+          target={props.exhaustedTarget}
+          disabledReason={getModelDisabledReason(
+            props.exhaustedTarget.instanceId,
+            props.exhaustedTarget.model,
+          )}
+          onSelect={onProviderModelSelectStable}
+        />
+      ) : null}
+      {props.quotaFrozen ? (
+        <button type="button" onClick={() => handleRuntimeModeChangeStable("auto")}>
+          Change runtime mode
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -151,4 +194,76 @@ it("keeps a queued edit's model pick in its own draft", async () => {
   );
   expect(store.getComposerDraft(threadRef)).toBeNull();
   expect(setModelSelection).not.toHaveBeenCalled();
+});
+
+it("switches a quota-frozen started thread to another CLI while refusing exhausted targets and mode edits", async () => {
+  const { setModelSelection } = setup();
+  setModelSelection.mockResolvedValue(AsyncResult.success(undefined));
+  const codex = ProviderInstanceId.make("codex-quota-frozen");
+  const claude = ProviderInstanceId.make("claude-quota-frozen");
+  const quotaProviders: ReadonlyArray<ServerProvider> = [
+    {
+      ...providers[0]!,
+      instanceId: codex,
+      driver: ProviderDriverKind.make("codex"),
+      models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: {} }],
+      usageLimits: {
+        checkedAt: "2026-01-01T00:00:00.000Z",
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "Session",
+            usedPercent: 100,
+            resetsAt: "2099-01-01T00:00:00.000Z",
+          },
+        ],
+      },
+    },
+    {
+      ...providers[0]!,
+      instanceId: claude,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      models: [{ slug: "claude-sonnet-4-5", name: "Sonnet", isCustom: false, capabilities: {} }],
+    },
+  ];
+  const thread = {
+    environmentId,
+    id: ThreadId.make("thread-quota-frozen"),
+    modelSelection: createModelSelection(codex, "gpt-5.4"),
+  } as EnvironmentThreadShell;
+  const threadRef = scopeThreadRef(environmentId, thread.id);
+  const runtime = {
+    providerInstanceId: codex,
+  } as Parameters<typeof useComposerSelection>[0]["activeRuntime"];
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  await using _screen = await render(
+    <AppAtomRegistryProvider>
+      <Picker
+        thread={thread}
+        runtime={runtime}
+        providers={quotaProviders}
+        target={{ instanceId: claude, model: "claude-sonnet-4-5" }}
+        exhaustedTarget={{ instanceId: codex, model: "gpt-5.4" }}
+        lockedProvider={ProviderDriverKind.make("codex")}
+        supportsProviderSwitchingViaHandoff={false}
+        quotaFrozen
+      />
+    </AppAtomRegistryProvider>,
+  );
+
+  await expect.element(page.getByRole("button", { name: "Pick exhausted target" })).toBeDisabled();
+  await page.getByRole("button", { name: "Change runtime mode" }).click();
+  expect(
+    useComposerDraftStore.getState().getComposerDraft(threadRef)?.runtimeMode ?? null,
+  ).toBeNull();
+
+  await page.getByRole("button", { name: "Pick the model" }).click();
+  await vi.waitFor(() => expect(setModelSelection).toHaveBeenCalledTimes(1));
+  expect(setModelSelection.mock.calls[0]?.[0]).toMatchObject({
+    input: {
+      threadId: thread.id,
+      modelSelection: { instanceId: claude, model: "claude-sonnet-4-5" },
+    },
+  });
 });

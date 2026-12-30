@@ -75,6 +75,7 @@ export interface LocalFilePathFallbackEntry {
  */
 export function useComposerAttachmentIntake(input: {
   readonly activeThreadId: ChatComposerProps["activeThreadId"];
+  readonly quotaFrozen?: boolean;
   readonly activePendingProgress: PendingUserInputProgress | null;
   readonly activePendingIsResponding: boolean;
   readonly pendingUserInputs: ReadonlyArray<PendingUserInput>;
@@ -120,6 +121,7 @@ export function useComposerAttachmentIntake(input: {
 }) {
   const {
     activeThreadId,
+    quotaFrozen,
     activePendingProgress,
     activePendingIsResponding,
     pendingUserInputs,
@@ -160,7 +162,9 @@ export function useComposerAttachmentIntake(input: {
     },
   ): Promise<{ readonly inserted: boolean; readonly staged: number }> => {
     const notStaged = { inserted: false, staged: 0 };
-    if (!activeThreadId || files.length === 0 || isRevertingCheckpointRef.current) return notStaged;
+    if (quotaFrozen || !activeThreadId || files.length === 0 || isRevertingCheckpointRef.current) {
+      return notStaged;
+    }
     if (
       pendingUserInputs.length > 0 &&
       (!supportsQuestionAttachments ||

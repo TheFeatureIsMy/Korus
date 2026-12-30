@@ -74,7 +74,7 @@ import {
 } from "./folderDrop";
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
-import { USAGE_LIMITS_COMMAND, selectionQuotaExhausted } from "@t3tools/shared/usageLimits";
+import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import {
   memo,
   use,
@@ -1102,12 +1102,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // Called before the derivation below: a hook between it and its uses stops React Compiler
   // from caching the mode options, and the footer then re-renders on every keystroke.
   const managedPolicy = useManagedPolicy(environmentId);
-  const [quotaNow, setQuotaNow] = useState(() => Date.now());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps quota expiration checks live via a 30s clock timer while mounted
-  useEffect(() => {
-    const timer = window.setInterval(() => setQuotaNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
   const runtimeModeLimitsFor = runtimeModeLimitsTarget(
     environmentId,
     draftRuntimeModeLimitsInstance(selectedProviderEntry?.instanceId, multipleModelSelections),
@@ -1143,21 +1137,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
-  const quotaFrozen =
-    props.quotaFrozen === true ||
-    (multipleModelSelections === null &&
-      selectionQuotaExhausted({
-        providers: providerStatuses,
-        selection:
-          selectedInstanceId.length > 0 && selectedModel.length > 0
-            ? { instanceId: selectedInstanceId, model: selectedModel }
-            : null,
-        now: quotaNow,
-      }));
+  const quotaFrozen = props.quotaFrozen ?? false;
   const sendDisabledReason =
-    (quotaFrozen
-      ? gt`Account quota exhausted. Switch account or model to continue.`
-      : null) ??
+    (quotaFrozen ? gt`Account quota exhausted. Switch account or model to continue.` : null) ??
     externalSendDisabledReason ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
@@ -1414,6 +1396,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerFooterHasWideActions = activePendingProgress !== null;
 
   const editPromptFromTraits = (edit: (prompt: string) => string) => {
+    if (quotaFrozen) return;
     const currentPrompt = getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const nextPrompt = edit(currentPrompt);
     if (nextPrompt === currentPrompt) return;
@@ -2038,6 +2021,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) {
       return false;
     }
+    if (quotaFrozen) return false;
     const currentText = promptRef.current;
     const safeStart = Math.max(0, Math.min(currentText.length, rangeStart));
     const safeEnd = Math.max(safeStart, Math.min(currentText.length, rangeEnd));
@@ -2124,6 +2108,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
 
   const dictationDisabled =
+    quotaFrozen ||
     !canOperateThread ||
     environmentUnavailable !== null ||
     projectSelectionRequired ||
@@ -2727,6 +2712,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const compactThreadContext = () => {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      quotaFrozen ||
       compactDisabled ||
       noProviderAvailable ||
       activePendingApproval !== null ||
@@ -2967,6 +2953,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onOpenProviderSetup={onOpenProviderSetup}
         providerCatalogPending={providerCatalogPending}
         isSendBusy={isSendBusy}
+        quotaFrozen={quotaFrozen}
         multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
         multipleModelSelections={multipleModelSelections}
         onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
@@ -3082,6 +3069,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : bannerItems;
 
   const canInsertComposerText =
+    !quotaFrozen &&
     !activePendingIsResponding &&
     !isChoiceOnlyPendingQuestion &&
     (pendingUserInputs.length === 0 || Boolean(activePendingProgress?.activeQuestion)) &&
@@ -3345,6 +3333,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const { addComposerAttachments, stageComposerAttachments, removeComposerImage, foldPastedText } =
     useComposerAttachmentIntake({
       activeThreadId,
+      quotaFrozen,
       activePendingProgress,
       activePendingIsResponding,
       pendingUserInputs,
@@ -3371,6 +3360,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
 
   const addComposerAttachmentsAndFocus = (files: File[]) => {
+    if (!canInsertComposerText) return;
     const draftKey = attachmentTargetKeyRef.current;
     // Inserting a chip refocuses the editor after the draft renders. Intake can finish after a
     // switch to another chat; leave that chat's focus alone.
@@ -3443,6 +3433,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const addComposerFolders = (folders: File[]) => {
+    if (!canInsertComposerText) return;
     const target = resolveFolderTarget();
     if (target === "remote") {
       toastManager.add({
@@ -3482,6 +3473,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       primaryRunsInWsl: false,
     }) !== "remote";
   const pickComposerFolder = async () => {
+    if (!canInsertComposerText) return;
     const target = resolveFolderTarget();
     if (!pickFolder || target === "remote") return;
     const draftKey = attachmentTargetKeyRef.current;
@@ -3500,6 +3492,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     event: React.ClipboardEvent<HTMLElement>,
     readClipboard: (plainTextOnly: boolean) => PastedComposerClipboard,
   ) => {
+    if (!canInsertComposerText) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const { files, folders, unreadyImages } = splitTransferredFiles(event.clipboardData);
     const bypassAutoAttachment = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
     if (
@@ -3824,7 +3821,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
       addDroppedFiles: addComposerAttachmentsAndFocus,
       attachFilesToThread: (threadRef, files, options) => {
-        if (!composerBelongsToThread(threadRef)) return null;
+        if (quotaFrozen || !composerBelongsToThread(threadRef)) return null;
         const draftKey = attachmentTargetKeyRef.current;
         return stageComposerAttachments(files, options).then(({ inserted, staged }) => {
           // Intake can finish after a switch to another chat; leave that chat's caret alone.
@@ -3889,7 +3886,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
       openModelPicker: openModelPickerStable,
       stepReasoningEffort: (direction) => {
-        if (noProviderAvailable || pendingUserInputs.length > 0 || isEditingQueuedMessage) {
+        if (
+          quotaFrozen ||
+          noProviderAvailable ||
+          pendingUserInputs.length > 0 ||
+          isEditingQueuedMessage
+        ) {
           return;
         }
         const change = getComposerReasoningStep({
@@ -4090,6 +4092,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       gt,
       addComposerFoldersStable,
       canInsertComposerText,
+      quotaFrozen,
       foldPastedText,
       composerDraftTarget,
       composerModelOptions,
@@ -4188,6 +4191,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const composerAttachButton = showComposerAttachAction ? (
     <ComposerAttachButton
+      disabled={quotaFrozen}
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
     />
@@ -4264,6 +4268,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }}
       onDropCapture={(event) => {
         if (isInsideRestingComposerControlScope(event.target)) return;
+        if (!canInsertComposerText) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
         composerMentionDragHandlers.onDrop(event);
       }}
       className="mx-auto w-full min-w-0 max-w-(--chat-content-max-width)"
@@ -4331,9 +4340,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               composerProviderState.composerSurfaceClassName,
             )}
           >
-            {props.quotaFrozen !== undefined ? (
-              <ComposerFrostOverlay frozen={props.quotaFrozen} theme={resolvedTheme} />
-            ) : null}
+            <ComposerFrostOverlay frozen={quotaFrozen} theme={resolvedTheme} />
             {showCollapsedMobilePromptRow ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <button
@@ -4646,9 +4653,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {!dictationTakesFooter && !isComposerPrimaryActionsCompact ? (
                     <ComposerContextMeter
                       contextWindow={props.contextWindow}
-                      compactDisabled={props.compactDisabled || props.compactThreadUnavailable}
+                      compactDisabled={
+                        props.compactDisabled || props.compactThreadUnavailable || quotaFrozen
+                      }
                       onCompactContext={
-                        props.compactThreadUnavailable ? undefined : props.onCompactContext
+                        props.compactThreadUnavailable || quotaFrozen
+                          ? undefined
+                          : props.onCompactContext
                       }
                     />
                   ) : null}

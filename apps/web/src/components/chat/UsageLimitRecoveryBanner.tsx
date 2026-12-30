@@ -39,7 +39,7 @@ type RecoveryProps = {
     readonly disabled?: boolean;
     readonly onFailover: () => Promise<void>;
   } | null;
-  /** Opens the model/account picker when no sibling account can take over automatically. */
+  /** Opens the model/account picker so the user can choose any healthy account, CLI, or model. */
   onChooseModel?: () => void;
   /** Resumes the failed run once the account's quota has reset. */
   onResume?: () => Promise<void>;
@@ -112,7 +112,6 @@ function usageLimitRecoveryBannerItem(
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
 
-  // A frozen run offers exactly one way forward: switch to another account/model and continue.
   // Scheduling, snoozing, and cancelling auto-resume stay out of the frozen state on purpose.
   const primaryAction = resetPassed ? (
     props.onResume ? (
@@ -122,18 +121,15 @@ function usageLimitRecoveryBannerItem(
     ) : null
   ) : props.failover ? (
     <FailoverAction key={`failover:${runId}:${props.failover.label}`} {...props.failover} />
-  ) : props.onChooseModel ? (
-    <ChooseModelAction key={`choose:${runId}`} onChooseModel={props.onChooseModel} />
   ) : null;
-  const action =
-    resetPassed && props.onChooseModel ? (
-      <>
-        {primaryAction}
-        <ChooseModelAction key={`choose-recovered:${runId}`} onChooseModel={props.onChooseModel} />
-      </>
-    ) : (
-      primaryAction
-    );
+  const action = (
+    <>
+      {primaryAction}
+      {props.onChooseModel ? (
+        <ChooseModelAction key={`choose:${runId}`} onChooseModel={props.onChooseModel} />
+      ) : null}
+    </>
+  );
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -146,7 +142,7 @@ function usageLimitRecoveryBannerItem(
         : resetPassed
           ? resolve(msg`Reset ${{ time: formattedTime }}`)
           : resolve(msg`Resets ${{ time: formattedTime }}`)
-      : resolve(msg("Reset time unavailable; retry manually"));
+      : resolve(msg("Account quota exhausted. Switch account or model to continue."));
   if (!chatGptLimit) {
     return {
       id: `usage-limit-recovery:${runId}`,
@@ -185,7 +181,44 @@ function usageLimitRecoveryBannerItem(
   };
 }
 
-function FailoverAction({ label, disabled, onFailover }: NonNullable<RecoveryProps["failover"]>) {
+export function proactiveQuotaFreezeBannerItem(
+  props: {
+    readonly resetsAt: string | null;
+    readonly timestampFormat: TimestampFormat;
+    readonly failover?: NonNullable<RecoveryProps["failover"]> | null;
+    readonly onChooseModel: () => void;
+  },
+  resolve: MessageResolver = m,
+): ComposerBannerStackItem {
+  const formattedTime = props.resetsAt
+    ? formatUpcomingTimestamp(props.resetsAt, props.timestampFormat, undefined, undefined, resolve)
+    : null;
+  return {
+    id: "proactive-quota-freeze",
+    variant: "warning",
+    group: "environment",
+    icon: <GaugeIcon />,
+    title: resolve(msg("Usage limit reached")),
+    description: formattedTime
+      ? resolve(
+          msg`Account quota exhausted. Switch account or model to continue. Resets ${{ time: formattedTime }}`,
+        )
+      : resolve(msg("Account quota exhausted. Switch account or model to continue.")),
+    actions: (
+      <>
+        {props.failover ? <FailoverAction {...props.failover} switchOnly /> : null}
+        <ChooseModelAction onChooseModel={props.onChooseModel} />
+      </>
+    ),
+  };
+}
+
+function FailoverAction({
+  label,
+  disabled,
+  onFailover,
+  switchOnly,
+}: NonNullable<RecoveryProps["failover"]> & { readonly switchOnly?: boolean }) {
   const gt = useGT();
   const [pending, setPending] = useState(false);
 
@@ -213,7 +246,11 @@ function FailoverAction({ label, disabled, onFailover }: NonNullable<RecoveryPro
         onClick={() => void handleClick()}
       >
         <ArrowLeftRightIcon className="size-3.5" aria-hidden />
-        {pending ? gt`Switching...` : gt`Switch to ${{ target: label }} and continue`}
+        {pending
+          ? gt`Switching...`
+          : switchOnly
+            ? gt`Switch to ${{ target: label }}`
+            : gt`Switch to ${{ target: label }} and continue`}
       </Button>
     </span>
   );
@@ -223,7 +260,7 @@ function ChooseModelAction({ onChooseModel }: { readonly onChooseModel: () => vo
   const gt = useGT();
   return (
     <span className="px-1">
-      <Button size="xs" variant="default" onClick={onChooseModel}>
+      <Button size="xs" variant="outline" onClick={onChooseModel}>
         <ArrowLeftRightIcon className="size-3.5" aria-hidden />
         {gt`Switch to another account or model`}
       </Button>

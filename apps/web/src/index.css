@@ -3747,9 +3747,3 @@ html[data-theme-id="ember"] .chat-markdown:not(.user-message-markdown) blockquot
     animation: none;
   }
 }
-
-/* A quota-frozen composer locks every control except the account/model picker,
-   which is the one allowed way to continue the thread. */
-[data-quota-frozen="true"] * {
-  pointer-events: none;
-}
