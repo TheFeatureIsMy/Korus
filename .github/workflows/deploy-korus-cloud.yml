@@ -1,0 +1,153 @@
+name: Deploy Korus Cloud (Aliyun ECS + Existing Cloudflare Tunnel)
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_url:
+        description: "Public HTTPS URL of Korus Cloud (e.g. https://korus.novspaceai.xyz)"
+        required: false
+        default: "https://korus.novspaceai.xyz"
+        type: string
+      invite_code:
+        description: "Optional sign-up invite code override (leave empty to keep existing or secret)"
+        required: false
+        type: string
+
+concurrency:
+  group: deploy-korus-cloud
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Korus Cloud Container to Shared ECS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required ECS secrets
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+        run: |
+          if [ -z "${ECS_HOST:-}" ] || [ -z "${ECS_USER:-}" ] || [ -z "${ECS_SSH_KEY:-}" ]; then
+            echo "Missing required secrets: ECS_HOST, ECS_USER, and ECS_SSH_KEY must be configured in repository secrets." >&2
+            exit 1
+          fi
+
+      - name: Setup SSH deploy key
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_SSH_KEY: ${{ secrets.ECS_SSH_KEY }}
+          ECS_SSH_PORT: ${{ vars.ECS_SSH_PORT || '22' }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$ECS_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$ECS_SSH_PORT" -H "$ECS_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync Korus Cloud sources & compose to /opt/korus-cloud
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_SSH_PORT: ${{ vars.ECS_SSH_PORT || '22' }}
+        run: |
+          SSH_OPTS="-i ~/.ssh/id_deploy -p ${ECS_SSH_PORT} -o StrictHostKeyChecking=yes"
+          TARGET="${ECS_USER}@${ECS_HOST}"
+          ssh $SSH_OPTS "$TARGET" "mkdir -p /opt/korus-cloud/infra/korus-cloud /opt/korus-cloud/packages/shared/src"
+          rsync -az --delete -e "ssh $SSH_OPTS" \
+            infra/korus-cloud/Dockerfile \
+            infra/korus-cloud/docker-compose.ecs.yml \
+            infra/korus-cloud/src \
+            "$TARGET:/opt/korus-cloud/infra/korus-cloud/"
+          rsync -az -e "ssh $SSH_OPTS" \
+            packages/shared/src/korusTunnelProtocol.ts \
+            "$TARGET:/opt/korus-cloud/packages/shared/src/korusTunnelProtocol.ts"
+
+      - name: Start isolated Korus Cloud container & bridge to cloudflared network
+        env:
+          ECS_HOST: ${{ secrets.ECS_HOST }}
+          ECS_USER: ${{ secrets.ECS_USER }}
+          ECS_SSH_PORT: ${{ vars.ECS_SSH_PORT || '22' }}
+          PUBLIC_URL: ${{ inputs.public_url || 'https://korus.novspaceai.xyz' }}
+          INVITE_CODE: ${{ inputs.invite_code || secrets.KORUS_CLOUD_INVITE_CODE }}
+        run: |
+          SSH_OPTS="-i ~/.ssh/id_deploy -p ${ECS_SSH_PORT} -o StrictHostKeyChecking=yes"
+          TARGET="${ECS_USER}@${ECS_HOST}"
+          PUBLIC_URL_B64=$(printf '%s' "$PUBLIC_URL" | base64 | tr -d '\r\n')
+          INVITE_CODE_B64=$(printf '%s' "${INVITE_CODE:-}" | base64 | tr -d '\r\n')
+          ssh $SSH_OPTS "$TARGET" \
+            "PUBLIC_URL_B64='${PUBLIC_URL_B64}' INVITE_CODE_B64='${INVITE_CODE_B64}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          DEPLOY_DIR="/opt/korus-cloud"
+          ENV_FILE="$DEPLOY_DIR/.env"
+          cd "$DEPLOY_DIR"
+
+          PUBLIC_URL=$(printf '%s' "$PUBLIC_URL_B64" | base64 -d)
+          INVITE_CODE=$(printf '%s' "$INVITE_CODE_B64" | base64 -d)
+
+          python3 - "$ENV_FILE" "$PUBLIC_URL" "$INVITE_CODE" <<'PY'
+          import os, sys
+          env_file, public_url, invite_code = sys.argv[1:4]
+          lines = []
+          if os.path.exists(env_file):
+              with open(env_file, "r", encoding="utf-8") as f:
+                  lines = f.read().splitlines()
+          kv = {}
+          order = []
+          for line in lines:
+              if "=" in line and not line.lstrip().startswith("#"):
+                  k, v = line.split("=", 1)
+                  if k not in kv:
+                      order.append(k)
+                  kv[k] = v
+          def set_key(k, v):
+              if k not in kv:
+                  order.append(k)
+              kv[k] = v
+          set_key("KORUS_CLOUD_PUBLIC_URL", public_url)
+          if invite_code:
+              set_key("KORUS_CLOUD_INVITE_CODE", invite_code)
+          with open(env_file, "w", encoding="utf-8") as f:
+              for k in order:
+                  f.write(f"{k}={kv[k]}\n")
+          os.chmod(env_file, 0o600)
+          PY
+
+          docker compose -p korus-cloud -f infra/korus-cloud/docker-compose.ecs.yml up -d --build --remove-orphans
+
+          # Attach korus-cloud to the existing cloudflared container's Docker network so Cloudflare Tunnel
+          # can route https://korus.novspaceai.xyz -> http://korus-cloud:8787 without touching AlphaLoop.
+          CF_CONTAINER=$(docker ps --filter "name=cloudflared" --format "{{.Names}}" | head -n 1 || true)
+          if [ -n "$CF_CONTAINER" ]; then
+            CF_NET=$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$CF_CONTAINER" | awk '{print $1}')
+            if [ -n "$CF_NET" ]; then
+              docker network connect --alias korus-cloud "$CF_NET" korus-cloud 2>/dev/null || true
+              echo "Connected korus-cloud to cloudflared network: $CF_NET (origin: http://korus-cloud:8787)"
+            fi
+          else
+            echo "Warning: no running cloudflared container found; korus-cloud is listening on 127.0.0.1:8787"
+          fi
+
+          # Wait for local healthcheck
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8787/healthz; then
+              echo ""
+              echo "Korus Cloud healthz OK!"
+              break
+            fi
+            if [ "$i" -eq 20 ]; then
+              echo "Korus Cloud failed to become healthy" >&2
+              docker logs --tail 50 korus-cloud >&2 || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          echo "=== Host memory & container footprint ==="
+          free -h
+          docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}"
+          REMOTE

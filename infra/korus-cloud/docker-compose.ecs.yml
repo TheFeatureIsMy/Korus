@@ -1,0 +1,52 @@
+# Isolated Korus Cloud stack for co-hosting alongside existing Docker + Cloudflare Tunnel services
+# on a shared Linux ECS host (zero inbound ports exposed, <=128 MB RAM cap).
+services:
+  korus-cloud:
+    container_name: korus-cloud
+    build:
+      context: .
+      dockerfile: infra/korus-cloud/Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      KORUS_CLOUD_DATA_DIR: "/data"
+      KORUS_CLOUD_PUBLIC_URL: "${KORUS_CLOUD_PUBLIC_URL:-https://korus.novspaceai.xyz}"
+      KORUS_CLOUD_RELAY_DOMAIN: "${KORUS_CLOUD_RELAY_DOMAIN:-}"
+      KORUS_CLOUD_INVITE_CODE: "${KORUS_CLOUD_INVITE_CODE:-}"
+      APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
+      APNS_KEY_ID: "${APNS_KEY_ID:-}"
+      APNS_BUNDLE_ID: "${APNS_BUNDLE_ID:-com.korus.app}"
+      APNS_PRIVATE_KEY: "${APNS_PRIVATE_KEY:-}"
+      APNS_SANDBOX: "${APNS_SANDBOX:-false}"
+      FCM_PROJECT_ID: "${FCM_PROJECT_ID:-}"
+      FCM_SERVICE_ACCOUNT_JSON: "${FCM_SERVICE_ACCOUNT_JSON:-}"
+    volumes:
+      - korus_cloud_data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8787/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  korus_cloud_data:
