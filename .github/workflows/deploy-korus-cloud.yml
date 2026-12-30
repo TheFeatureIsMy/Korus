@@ -117,7 +117,7 @@ jobs:
           os.chmod(env_file, 0o600)
           PY
 
-          docker compose -p korus-cloud -f infra/korus-cloud/docker-compose.ecs.yml up -d --build --remove-orphans
+          docker compose -p korus-cloud --env-file "$ENV_FILE" -f infra/korus-cloud/docker-compose.ecs.yml up -d --build --remove-orphans
 
           # Attach korus-cloud to the existing cloudflared container's Docker network so Cloudflare Tunnel
           # can route https://korus.novspaceai.xyz -> http://korus-cloud:8787 without touching AlphaLoop.

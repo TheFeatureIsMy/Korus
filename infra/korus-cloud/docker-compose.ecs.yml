@@ -4,7 +4,7 @@ services:
   korus-cloud:
     container_name: korus-cloud
     build:
-      context: .
+      context: ../..
       dockerfile: infra/korus-cloud/Dockerfile
     restart: unless-stopped
     security_opt:
@@ -15,6 +15,7 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "8787"
+      NODE_OPTIONS: "${NODE_OPTIONS:---max-old-space-size=96}"
       KORUS_CLOUD_DATA_DIR: "/data"
       KORUS_CLOUD_PUBLIC_URL: "${KORUS_CLOUD_PUBLIC_URL:-https://korus.novspaceai.xyz}"
       KORUS_CLOUD_RELAY_DOMAIN: "${KORUS_CLOUD_RELAY_DOMAIN:-}"
