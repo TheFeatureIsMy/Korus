@@ -8,8 +8,10 @@ export const CLOUD_CONNECT_ENABLED = Boolean(
   CLERK_PUBLISHABLE_KEY && CLERK_RELAY_JWT_TEMPLATE && RELAY_URL,
 );
 
-/** Build-time address. Unset leaves the URL field open. */
-export const DEFAULT_KORUS_CLOUD_URL: string | null = (() => {
+const BUILTIN_KORUS_CLOUD_URL = "https://korus.novspaceai.xyz";
+
+/** Build-time Korus Cloud origin, defaulting to the hosted Korus Cloud instance. */
+export const DEFAULT_KORUS_CLOUD_URL: string = (() => {
   const value = import.meta.env.VITE_KORUS_CLOUD_URL?.trim();
-  return value ? value : null;
+  return value ? value : BUILTIN_KORUS_CLOUD_URL;
 })();

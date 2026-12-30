@@ -118,6 +118,7 @@ jobs:
       - name: Build macOS arm64 DMG & update metadata
         env:
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          VITE_KORUS_CLOUD_URL: ${{ vars.KORUS_CLOUD_URL || 'https://korus.novspaceai.xyz' }}
         run: |
           PATH="$PWD/node_modules/.bin:$PATH" node scripts/build-desktop-artifact.ts \
             --platform mac \

@@ -8,8 +8,9 @@ on:
         required: false
         type: string
       korus_cloud_url:
-        description: "Optional default Korus Cloud HTTPS URL baked into the IPA (e.g. https://cloud.example.com)."
+        description: "Default Korus Cloud HTTPS URL baked into the IPA."
         required: false
+        default: "https://korus.novspaceai.xyz"
         type: string
       build_mode:
         description: "auto = reuse cached native shell (~3m) when native deps are unchanged; js-only = force fast JS repack (~3m); full = force full Xcode build with ccache."
@@ -329,7 +330,7 @@ jobs:
           RCT_USE_RN_DEP: "1"
           RCT_USE_PREBUILT_RNCORE: "1"
           T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
-          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
+          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url || 'https://korus.novspaceai.xyz' }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           set -euo pipefail
@@ -367,7 +368,7 @@ jobs:
           KORUS_IOS_SIDELOAD: "1"
           USE_CCACHE: "1"
           T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
-          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
+          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url || 'https://korus.novspaceai.xyz' }}
           NODE_OPTIONS: --max-old-space-size=4096
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -470,7 +471,7 @@ jobs:
           APP_VARIANT: production
           KORUS_IOS_SIDELOAD: "1"
           T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
-          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url }}
+          EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url || 'https://korus.novspaceai.xyz' }}
           NODE_OPTIONS: --max-old-space-size=4096
           VERSION: ${{ steps.meta.outputs.version }}
           SHELL_IPA: ${{ steps.plan.outputs.shell_ipa }}

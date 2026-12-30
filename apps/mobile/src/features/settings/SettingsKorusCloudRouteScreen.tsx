@@ -54,9 +54,11 @@ interface PhoneApproval {
   readonly error: string | null;
 }
 
-function defaultKorusCloudUrl(): string | null {
+const BUILTIN_KORUS_CLOUD_URL = "https://korus.novspaceai.xyz";
+
+function defaultKorusCloudUrl(): string {
   const value = process.env.EXPO_PUBLIC_KORUS_CLOUD_URL?.trim();
-  return value ? value : null;
+  return value ? value : BUILTIN_KORUS_CLOUD_URL;
 }
 
 function shouldEditKorusCloudUrl(savedUrl: string, configured: string | null): boolean {
