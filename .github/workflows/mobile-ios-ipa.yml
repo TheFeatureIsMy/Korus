@@ -287,20 +287,23 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Install ccache for native compilation acceleration
+      - name: Detect preinstalled ccache (skip brew to avoid network stalls)
         if: ${{ steps.plan.outputs.mode == 'full' }}
+        id: ccache
         shell: bash
         run: |
           set -euo pipefail
-          if ! command -v ccache >/dev/null 2>&1; then
-            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          if command -v ccache >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+            ccache --version | head -n 1
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "ccache is not preinstalled on this runner; building without ccache."
           fi
-          CCACHE_BIN=$(command -v ccache)
-          echo "$(dirname "$CCACHE_BIN")" >> "$GITHUB_PATH"
-          ccache --version
 
       - name: Restore ccache
-        if: ${{ steps.plan.outputs.mode == 'full' }}
+        if: ${{ steps.plan.outputs.mode == 'full' && steps.ccache.outputs.available == 'true' }}
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ccache
@@ -326,7 +329,7 @@ jobs:
           KORUS_IOS_SIDELOAD: "1"
           EXPO_NO_GIT_STATUS: "1"
           EXPO_NO_TELEMETRY: "1"
-          USE_CCACHE: "1"
+          USE_CCACHE: ${{ steps.ccache.outputs.available == 'true' && '1' || '0' }}
           RCT_USE_RN_DEP: "1"
           RCT_USE_PREBUILT_RNCORE: "1"
           T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
@@ -340,15 +343,16 @@ jobs:
           fi
 
           # Ensure React Native's ccache wrapper always hits ~/Library/Caches/ccache even when Xcode sanitizes env vars.
-          mkdir -p "$HOME/Library/Caches/ccache"
-          RN_CCACHE_CONF=$(node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const rnReal = fs.realpathSync(path.dirname(require.resolve("react-native/package.json")));
-            console.log(path.join(rnReal, "scripts", "xcode", "ccache.conf"));
-          ')
-          if [ -f "$RN_CCACHE_CONF" ]; then
-            cat >> "$RN_CCACHE_CONF" <<EOF
+          if [ "$USE_CCACHE" = "1" ]; then
+            mkdir -p "$HOME/Library/Caches/ccache"
+            RN_CCACHE_CONF=$(node -e '
+              const fs = require("node:fs");
+              const path = require("node:path");
+              const rnReal = fs.realpathSync(path.dirname(require.resolve("react-native/package.json")));
+              console.log(path.join(rnReal, "scripts", "xcode", "ccache.conf"));
+            ')
+            if [ -f "$RN_CCACHE_CONF" ]; then
+              cat >> "$RN_CCACHE_CONF" <<EOF
 
           cache_dir = ${HOME}/Library/Caches/ccache
           base_dir = ${GITHUB_WORKSPACE}
@@ -356,7 +360,8 @@ jobs:
           max_size = 2G
           compression = true
           EOF
-            echo "Configured ccache at $RN_CCACHE_CONF"
+              echo "Configured ccache at $RN_CCACHE_CONF"
+            fi
           fi
 
       - name: Build unsigned Release .app & package unsigned .ipa (full native)
@@ -366,15 +371,17 @@ jobs:
         env:
           APP_VARIANT: production
           KORUS_IOS_SIDELOAD: "1"
-          USE_CCACHE: "1"
+          USE_CCACHE: ${{ steps.ccache.outputs.available == 'true' && '1' || '0' }}
           T3CODE_MOBILE_VERSION: ${{ steps.meta.outputs.version }}
           EXPO_PUBLIC_KORUS_CLOUD_URL: ${{ inputs.korus_cloud_url || 'https://korus.novspaceai.xyz' }}
           NODE_OPTIONS: --max-old-space-size=4096
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          export CCACHE_DIR="$HOME/Library/Caches/ccache"
-          ccache -z || true
+          if [ "$USE_CCACHE" = "1" ]; then
+            export CCACHE_DIR="$HOME/Library/Caches/ccache"
+            ccache -z || true
+          fi
 
           WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
           if [ -z "$WORKSPACE" ]; then
@@ -412,8 +419,10 @@ jobs:
             ENABLE_BITCODE=NO \
             build
 
-          echo "=== ccache summary ==="
-          ccache -s || true
+          if [ "$USE_CCACHE" = "1" ]; then
+            echo "=== ccache summary ==="
+            ccache -s || true
+          fi
 
           APP_PATH=$(find "$DERIVED_DATA/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' -print -quit)
           if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
@@ -447,7 +456,7 @@ jobs:
           echo "ipa_path=apps/mobile/dist-ipa/$IPA_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Save ccache immediately after native compile
-        if: ${{ steps.plan.outputs.mode == 'full' }}
+        if: ${{ steps.plan.outputs.mode == 'full' && steps.ccache.outputs.available == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

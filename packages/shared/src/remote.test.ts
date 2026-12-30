@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildDirectPairingUrl,
   buildPairingAppLink,
+  httpBaseUrlMatchesKorusCloudMachine,
   normalizeKorusCloudPublicUrl,
   normalizeRemotePathname,
   readPairingAppLink,
@@ -137,5 +138,38 @@ describe("remote", () => {
     expect(normalizeKorusCloudPublicUrl("https://demo.trycloudflare.com/")).toBe(
       "https://demo.trycloudflare.com",
     );
+  });
+
+  it("resolves sealed Korus Cloud URLs whose path is /k/<slug> without a /pair segment", () => {
+    expect(
+      resolveRemotePairingTarget({
+        pairingUrl: "https://korus.novspaceai.xyz/k/mac-a1b2#token=sealed-credential",
+      }),
+    ).toEqual({
+      credential: "sealed-credential",
+      httpBaseUrl: "https://korus.novspaceai.xyz/k/mac-a1b2/",
+      wsBaseUrl: "wss://korus.novspaceai.xyz/k/mac-a1b2/",
+    });
+  });
+
+  it("matches saved tunnel URLs to Korus Cloud machines by origin and slug", () => {
+    const machine = {
+      slug: "mac-a1b2",
+      publicUrl: "https://korus.novspaceai.xyz/e/mac-a1b2",
+    };
+    expect(
+      httpBaseUrlMatchesKorusCloudMachine("https://korus.novspaceai.xyz/k/mac-a1b2/", machine),
+    ).toBe(true);
+    expect(
+      httpBaseUrlMatchesKorusCloudMachine("https://korus.novspaceai.xyz/e/mac-a1b2/", machine),
+    ).toBe(true);
+    expect(
+      httpBaseUrlMatchesKorusCloudMachine("https://korus.novspaceai.xyz/k/other-1234/", machine),
+    ).toBe(false);
+    expect(
+      httpBaseUrlMatchesKorusCloudMachine("https://other.example.com/k/mac-a1b2/", machine),
+    ).toBe(false);
+    expect(httpBaseUrlMatchesKorusCloudMachine("http://192.168.1.5:3773/", machine)).toBe(false);
+    expect(httpBaseUrlMatchesKorusCloudMachine("not-a-url", machine)).toBe(false);
   });
 });

@@ -1675,11 +1675,11 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "quick-tunnel",
-    title: msg("Remote tunnels"),
+    title: msg("Connect your phone"),
     to: "/settings/access",
     searchTerms: [
       msg(
-        "korus cloud remote tunnel cloudflared cloudflare quick tunnel trycloudflare tailscale funnel zero account public url",
+        "connect your phone mobile qr code korus cloud remote tunnel cloudflared cloudflare quick tunnel trycloudflare tailscale funnel zero account public url",
       ),
     ],
   },

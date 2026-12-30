@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
-import type { EnvironmentId } from "@t3tools/contracts";
 import {
   createKorusDeviceApproval,
   getKorusDeviceApproval,
@@ -14,6 +13,7 @@ import {
   openSealedDeviceApproval,
   type DeviceApprovalPrivateJwk,
 } from "@t3tools/shared/korusDeviceApproval";
+import { httpBaseUrlMatchesKorusCloudMachine } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -111,8 +111,10 @@ export function SettingsKorusCloudRouteScreen() {
   useEffect(() => {
     if (!approval || approval.phase !== "waiting") return;
     let cancelled = false;
+    let approvalHandled = false;
     const requestId = approval.requestId;
     const tick = async () => {
+      if (cancelled || approvalHandled) return;
       if (Date.parse(approval.expiresAt) <= Date.now()) {
         if (!cancelled) {
           setApproval((current) =>
@@ -133,12 +135,18 @@ export function SettingsKorusCloudRouteScreen() {
       ).catch(() => null);
       if (cancelled || !record) return;
       if (record.status === "approved" && record.sealedCredential) {
+        approvalHandled = true;
         const pairingUrl = await openSealedDeviceApproval({
           privateJwk: approval.privateJwk,
           sealed: record.sealedCredential,
         }).catch(() => null);
-        if (cancelled || !pairingUrl) return;
-        const outcome = await pairEnvironment(pairingUrl, approval.environmentId as EnvironmentId);
+        if (cancelled) return;
+        if (!pairingUrl) {
+          approvalHandled = false;
+          return;
+        }
+        // The sealed URL's descriptor carries the server's UUID EnvironmentId, not Korus Cloud's env_ registry id.
+        const outcome = await pairEnvironment(pairingUrl);
         if (cancelled) return;
         if (!outcome.ok) {
           setApproval((current) =>
@@ -215,11 +223,16 @@ export function SettingsKorusCloudRouteScreen() {
     setSubmitting(false);
   };
 
+  const findSavedConnectionForMachine = (machine: KorusCloudDiscoveredEnvironment) =>
+    Object.values(savedConnectionsById).find((saved) =>
+      httpBaseUrlMatchesKorusCloudMachine(saved.httpBaseUrl, machine),
+    );
+
   const handleTapMachine = (env: KorusCloudDiscoveredEnvironment) => {
-    const environmentId = env.environmentId as EnvironmentId;
-    if (savedConnectionsById[environmentId]) {
+    const saved = findSavedConnectionForMachine(env);
+    if (saved) {
       setError(null);
-      void onReconnectEnvironment(environmentId);
+      void onReconnectEnvironment(saved.environmentId);
       navigation.dispatch(StackActions.popToTop());
       return;
     }
@@ -396,15 +409,24 @@ export function SettingsKorusCloudRouteScreen() {
                 </View>
               ) : (
                 environments.map((env) => {
-                  const environmentId = env.environmentId as EnvironmentId;
-                  const isConnected = connectedEnvironmentIds.has(environmentId);
-                  const isPaired = Boolean(savedConnectionsById[environmentId]);
+                  const saved = findSavedConnectionForMachine(env);
+                  const isPaired = saved !== undefined;
+                  const isConnected =
+                    saved !== undefined && connectedEnvironmentIds.has(saved.environmentId);
                   return (
                     <SettingsRow
                       key={env.environmentId}
                       icon="desktopcomputer"
                       label={env.label}
-                      value={isConnected ? gt`Connected` : env.online ? gt`Online` : gt`Offline`}
+                      value={
+                        isConnected
+                          ? gt`Connected`
+                          : isPaired
+                            ? gt`Paired`
+                            : env.online
+                              ? gt`Online`
+                              : gt`Offline`
+                      }
                       valuePosition="trailing"
                       disabled={
                         submitting || approval?.phase === "waiting" || (!env.online && !isPaired)

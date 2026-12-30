@@ -17,7 +17,7 @@ export const normalizeRemotePathname = (pathname: string): string => {
   return match?.[1] ? `${match[1]}/` : "/";
 };
 
-/** Rewrites legacy `/e/<slug>` public URLs to `/k/<slug>` because `/e/` is intercepted in front of Korus Cloud. */
+/** Rewrites legacy `/e/<slug>` public URLs to canonical `/k/<slug>`; Korus Cloud routes both. */
 export const normalizeKorusCloudPublicUrl = (rawUrl: string): string => {
   try {
     const url = new URL(rawUrl);
@@ -199,6 +199,29 @@ export const buildDirectPairingUrl = (baseUrl: string | URL, credential: string)
   const basePath = normalizeRemotePathname(url.pathname).replace(/\/+$/, "");
   url.pathname = `${basePath}/pair`;
   return setPairingTokenOnUrl(url, credential).toString();
+};
+
+/** Korus Cloud registry IDs (`env_...`) differ from server `EnvironmentId` UUIDs, so match by origin + tunnel slug. */
+export const httpBaseUrlMatchesKorusCloudMachine = (
+  httpBaseUrl: string,
+  machine: { readonly slug: string; readonly publicUrl: string },
+): boolean => {
+  try {
+    const saved = new URL(httpBaseUrl);
+    const discovered = new URL(machine.publicUrl);
+    if (saved.origin !== discovered.origin) return false;
+    const savedSlug = KORUS_CLOUD_ENV_PATH_PREFIX.exec(saved.pathname)?.[1]
+      ?.split("/")[2]
+      ?.toLowerCase();
+    const discoveredSlug = (
+      machine.slug.trim() ||
+      KORUS_CLOUD_ENV_PATH_PREFIX.exec(discovered.pathname)?.[1]?.split("/")[2] ||
+      ""
+    ).toLowerCase();
+    return Boolean(savedSlug && discoveredSlug && savedSlug === discoveredSlug);
+  } catch {
+    return false;
+  }
 };
 
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {

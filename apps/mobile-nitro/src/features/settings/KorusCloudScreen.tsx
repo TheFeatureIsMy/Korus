@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts";
 import {
   createKorusDeviceApproval,
   getKorusDeviceApproval,
@@ -14,7 +13,9 @@ import {
   openSealedDeviceApproval,
   type DeviceApprovalPrivateJwk,
 } from "@t3tools/shared/korusDeviceApproval";
+import { httpBaseUrlMatchesKorusCloudMachine } from "@t3tools/shared/remote";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-i18n";
 import { useEffect, useState } from "react";
@@ -27,7 +28,7 @@ import { DEFAULT_KORUS_CLOUD_URL } from "../../cloud/config.ts";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import type { SettingsRoutes } from "../../routes.ts";
 import { environmentCatalog } from "../../state/environmentCatalog.ts";
-import { connectExpectedPairingUrl } from "../../state/environments.ts";
+import { connectPairingUrl } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import {
   korusCloudAccountAtom,
@@ -101,8 +102,10 @@ export function KorusCloudScreen() {
   useEffect(() => {
     if (!approval || approval.phase !== "waiting") return;
     let cancelled = false;
+    let approvalHandled = false;
     const requestId = approval.requestId;
     const tick = async () => {
+      if (cancelled || approvalHandled) return;
       if (Date.parse(approval.expiresAt) <= Date.now()) {
         if (!cancelled) {
           setApproval((current) =>
@@ -124,15 +127,14 @@ export function KorusCloudScreen() {
         );
         if (cancelled) return;
         if (record.status === "approved" && record.sealedCredential) {
+          approvalHandled = true;
           const pairingUrl = await openSealedDeviceApproval({
             privateJwk: approval.privateJwk,
             sealed: record.sealedCredential,
           });
           if (cancelled) return;
-          const connected = await runAtomCommand(appAtomRegistry, connectExpectedPairingUrl, {
-            pairingUrl,
-            expectedEnvironmentId: approval.environmentId as EnvironmentId,
-          });
+          // Match against the server UUID from the descriptor, not Korus Cloud's env_ registry id.
+          const connected = await runAtomCommand(appAtomRegistry, connectPairingUrl, pairingUrl);
           if (cancelled) return;
           if (connected._tag !== "Success") {
             setApproval((current) =>
@@ -266,12 +268,29 @@ export function KorusCloudScreen() {
     }
   };
 
+  const findEntryForMachine = (machine: KorusCloudDiscoveredEnvironment) => {
+    for (const entry of catalog.entries.values()) {
+      const profiles = [
+        Option.getOrNull(entry.profile),
+        ...(entry.alternateRoutes ?? []).map((route) => Option.getOrNull(route.profile)),
+      ];
+      const matched = profiles.some(
+        (profile) =>
+          profile !== null &&
+          profile._tag === "BearerConnectionProfile" &&
+          httpBaseUrlMatchesKorusCloudMachine(profile.httpBaseUrl, machine),
+      );
+      if (matched) return entry;
+    }
+    return undefined;
+  };
+
   const handleTapMachine = (env: KorusCloudDiscoveredEnvironment) => {
-    const environmentId = env.environmentId as EnvironmentId;
-    if (catalog.entries.has(environmentId)) {
+    const entry = findEntryForMachine(env);
+    if (entry) {
       setError(null);
       setApproval(null);
-      reconnectEnvironment(environmentId);
+      reconnectEnvironment(entry.target.environmentId);
       if (navigation.isFocused()) navigation.goBack();
       return;
     }
@@ -451,14 +470,19 @@ export function KorusCloudScreen() {
                 />
               ) : (
                 environments.map((env) => {
-                  const environmentId = env.environmentId as EnvironmentId;
-                  const isPaired = catalog.entries.has(environmentId);
+                  const isPaired = findEntryForMachine(env) !== undefined;
                   return (
                     <GroupedRow
                       key={env.environmentId}
                       icon="desktopcomputer"
                       title={env.label}
-                      detail={env.online ? m(msg("Online")) : m(msg("Offline"))}
+                      detail={
+                        isPaired
+                          ? m(msg("Paired"))
+                          : env.online
+                            ? m(msg("Online"))
+                            : m(msg("Offline"))
+                      }
                       chevron
                       {...(busy || approval?.phase === "waiting" || (!env.online && !isPaired)
                         ? { disabled: true }

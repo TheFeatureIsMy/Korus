@@ -19,6 +19,7 @@ import {
   GlobeIcon,
   PlayIcon,
   RefreshCwIcon,
+  SmartphoneIcon,
   SquareIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -64,6 +65,7 @@ export function QuickTunnelSection({
   isPending = false,
   error = null,
   onRefresh,
+  onConnectMobile,
 }: {
   readonly environmentId: EnvironmentId;
   readonly canManage: boolean;
@@ -71,6 +73,7 @@ export function QuickTunnelSection({
   readonly isPending?: boolean;
   readonly error?: string | null;
   readonly onRefresh: () => void;
+  readonly onConnectMobile: () => void;
 }) {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
@@ -190,38 +193,25 @@ export function QuickTunnelSection({
   const tailscaleProvider = status?.providers.find((item) => item.provider === "tailscale-funnel");
   const savedKorusCloudConfig = status?.korusCloudConfig ?? null;
 
+  const isKorusActiveOrStarting =
+    isKorusRunning || (status?.state === "starting" && status.activeProvider === "korus-cloud");
+
   return (
     <SettingsSection
       id="quick-tunnel"
+      icon={<SmartphoneIcon aria-hidden className="size-4" />}
       title={searchableSetting("quick-tunnel").title}
-      description={gt`Korus Cloud connects your devices securely from anywhere. You can also use advanced tunnel options below.`}
+      description={gt`Pair the Korus mobile app from anywhere with Korus Cloud, or directly over Wi-Fi.`}
       headerAction={
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={isBusy}
-            aria-label={gt`Refresh connection status`}
-            onClick={() => onRefresh()}
-          >
-            <RefreshCwIcon aria-hidden />
-          </Button>
-          {status?.state === "running" || status?.state === "starting" ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!canManage || isBusy}
-              onClick={() => void handleStop()}
-            >
-              {busyAction === "stop" ? (
-                <RefreshCwIcon aria-hidden className="animate-spin" />
-              ) : (
-                <SquareIcon aria-hidden />
-              )}
-              <T>Stop</T>
-            </Button>
-          ) : null}
-        </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={isBusy}
+          aria-label={gt`Refresh connection status`}
+          onClick={() => onRefresh()}
+        >
+          <RefreshCwIcon aria-hidden />
+        </Button>
       }
     >
       <SettingsRow
@@ -234,12 +224,46 @@ export function QuickTunnelSection({
         description={
           savedKorusCloudConfig
             ? isKorusRunning
-              ? gt`Signed in as ${{ email: savedKorusCloudConfig.email }}. Your phone can connect from anywhere.`
+              ? gt`Signed in as ${{ email: savedKorusCloudConfig.email }}. Open Korus on your phone and tap this computer, or tap Connect phone.`
               : gt`Signed in as ${{ email: savedKorusCloudConfig.email }}. Start Korus Cloud so your phone can reach this computer.`
             : gt`Recommended. Sign in once and connect your phone from anywhere. No network setup needed.`
         }
         control={
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="default" onClick={onConnectMobile}>
+              <SmartphoneIcon aria-hidden />
+              <T>Connect phone</T>
+            </Button>
+            {savedKorusCloudConfig && !isKorusActiveOrStarting ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canManage || isBusy}
+                onClick={() => void handleStart("korus-cloud")}
+              >
+                {busyAction === "korus-cloud" ? (
+                  <RefreshCwIcon aria-hidden className="animate-spin" />
+                ) : (
+                  <PlayIcon aria-hidden />
+                )}
+                {busyAction === "korus-cloud" ? <T>Connecting…</T> : <T>Connect</T>}
+              </Button>
+            ) : null}
+            {isKorusActiveOrStarting ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!canManage || isBusy}
+                onClick={() => void handleStop()}
+              >
+                {busyAction === "stop" ? (
+                  <RefreshCwIcon aria-hidden className="animate-spin" />
+                ) : (
+                  <SquareIcon aria-hidden />
+                )}
+                <T>Disconnect</T>
+              </Button>
+            ) : null}
             <Button
               size="sm"
               variant="outline"
@@ -249,20 +273,6 @@ export function QuickTunnelSection({
               <CloudIcon aria-hidden />
               {savedKorusCloudConfig ? <T>Account</T> : <T>Sign in</T>}
             </Button>
-            {savedKorusCloudConfig && !isKorusRunning ? (
-              <Button
-                size="sm"
-                disabled={!canManage || isBusy}
-                onClick={() => void handleStart("korus-cloud")}
-              >
-                {busyAction === "korus-cloud" ? (
-                  <RefreshCwIcon className="animate-spin" />
-                ) : (
-                  <PlayIcon />
-                )}
-                {busyAction === "korus-cloud" ? <T>Connecting…</T> : <T>Connect</T>}
-              </Button>
-            ) : null}
           </div>
         }
       />
@@ -338,29 +348,43 @@ export function QuickTunnelSection({
                   : gt`Install cloudflared locally (brew install cloudflared) to create a temporary HTTPS address.`
             }
             control={
-              <Button
-                size="sm"
-                variant={status?.activeProvider === "cloudflared" ? "secondary" : "outline"}
-                disabled={
-                  !canManage ||
-                  isBusy ||
-                  (!cloudflareProvider?.installed && !cloudflareProvider?.autoInstallSupported)
-                }
-                onClick={() => void handleStart("cloudflared")}
-              >
-                <PlayIcon aria-hidden />
-                {busyAction === "cloudflared" ? (
-                  (installStageText ?? <T>Starting...</T>)
-                ) : status?.activeProvider === "cloudflared" ? (
-                  <T>Restart</T>
-                ) : cloudflareProvider?.installed ? (
-                  <T>Start</T>
-                ) : cloudflareProvider?.autoInstallSupported ? (
-                  <T>Download &amp; start</T>
-                ) : (
-                  <T>Start</T>
-                )}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant={status?.activeProvider === "cloudflared" ? "secondary" : "outline"}
+                  disabled={
+                    !canManage ||
+                    isBusy ||
+                    (!cloudflareProvider?.installed && !cloudflareProvider?.autoInstallSupported)
+                  }
+                  onClick={() => void handleStart("cloudflared")}
+                >
+                  <PlayIcon aria-hidden />
+                  {busyAction === "cloudflared" ? (
+                    (installStageText ?? <T>Starting...</T>)
+                  ) : status?.activeProvider === "cloudflared" ? (
+                    <T>Restart</T>
+                  ) : cloudflareProvider?.installed ? (
+                    <T>Start</T>
+                  ) : cloudflareProvider?.autoInstallSupported ? (
+                    <T>Download &amp; start</T>
+                  ) : (
+                    <T>Start</T>
+                  )}
+                </Button>
+                {status?.activeProvider === "cloudflared" &&
+                (status.state === "running" || status.state === "starting") ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canManage || isBusy}
+                    onClick={() => void handleStop()}
+                  >
+                    <SquareIcon aria-hidden />
+                    <T>Stop</T>
+                  </Button>
+                ) : null}
+              </div>
             }
           />
 
@@ -379,21 +403,35 @@ export function QuickTunnelSection({
                 : gt`Install Tailscale and enable Funnel in your tailnet to use Tailscale HTTPS.`
             }
             control={
-              <Button
-                size="sm"
-                variant={status?.activeProvider === "tailscale-funnel" ? "secondary" : "outline"}
-                disabled={!canManage || isBusy || !tailscaleProvider?.installed}
-                onClick={() => void handleStart("tailscale-funnel")}
-              >
-                <GlobeIcon aria-hidden />
-                {busyAction === "tailscale-funnel" ? (
-                  <T>Starting...</T>
-                ) : status?.activeProvider === "tailscale-funnel" ? (
-                  <T>Restart</T>
-                ) : (
-                  <T>Enable Funnel</T>
-                )}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant={status?.activeProvider === "tailscale-funnel" ? "secondary" : "outline"}
+                  disabled={!canManage || isBusy || !tailscaleProvider?.installed}
+                  onClick={() => void handleStart("tailscale-funnel")}
+                >
+                  <GlobeIcon aria-hidden />
+                  {busyAction === "tailscale-funnel" ? (
+                    <T>Starting...</T>
+                  ) : status?.activeProvider === "tailscale-funnel" ? (
+                    <T>Restart</T>
+                  ) : (
+                    <T>Enable Funnel</T>
+                  )}
+                </Button>
+                {status?.activeProvider === "tailscale-funnel" &&
+                (status.state === "running" || status.state === "starting") ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!canManage || isBusy}
+                    onClick={() => void handleStop()}
+                  >
+                    <SquareIcon aria-hidden />
+                    <T>Stop</T>
+                  </Button>
+                ) : null}
+              </div>
             }
           />
         </div>

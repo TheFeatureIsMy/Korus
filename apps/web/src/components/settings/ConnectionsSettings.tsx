@@ -3,14 +3,7 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { useSearch } from "@tanstack/react-router";
-import {
-  ChevronRightIcon,
-  EllipsisIcon,
-  PencilIcon,
-  PinIcon,
-  PinOffIcon,
-  SmartphoneIcon,
-} from "lucide-react";
+import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -1412,42 +1405,6 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
       {renameDialog}
       {accessEnvironmentId !== null ? (
         <>
-          {canReadAccess || canWriteAccess ? (
-            <SettingsSection
-              id="connect-mobile"
-              title={gt`Connect your phone`}
-              icon={<SmartphoneIcon aria-hidden className="size-4" />}
-              description={gt`Pair the Korus mobile app from anywhere with Korus Cloud, or directly over Wi-Fi.`}
-            >
-              <SettingsRow
-                title={
-                  quickTunnelQuery.data?.state === "running" &&
-                  quickTunnelQuery.data.activeProvider === "korus-cloud"
-                    ? gt`Korus Cloud connected`
-                    : quickTunnelQuery.data?.korusCloudConfig
-                      ? gt`Ready to connect with Korus Cloud`
-                      : gt`Ready to connect your phone`
-                }
-                description={
-                  quickTunnelQuery.data?.state === "running" &&
-                  quickTunnelQuery.data.activeProvider === "korus-cloud"
-                    ? gt`Open Korus on your phone and tap this computer, or scan a QR code.`
-                    : gt`Sign in to Korus Cloud once and your phone can find this computer from anywhere.`
-                }
-                control={
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="default"
-                    onClick={() => void handleOpenConnectMobile()}
-                  >
-                    <SmartphoneIcon aria-hidden />
-                    <T>Connect phone</T>
-                  </Button>
-                }
-              />
-            </SettingsSection>
-          ) : null}
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
@@ -1641,6 +1598,7 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
             isPending={quickTunnelQuery.isPending && quickTunnelQuery.data === null}
             error={quickTunnelQuery.error}
             onRefresh={() => quickTunnelQuery.refresh()}
+            onConnectMobile={() => void handleOpenConnectMobile()}
           />
           <RemotePrivacyAccessSection
             environmentId={accessEnvironmentId}
