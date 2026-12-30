@@ -9,6 +9,7 @@ import {
   type KorusCloudSession,
   type KorusCloudStoredAccount,
 } from "@t3tools/shared/korusCloudApi";
+import { setDeviceApprovalRandomSource } from "@t3tools/shared/korusDeviceApproval";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as Notifications from "expo-notifications";
@@ -21,6 +22,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 
 const KORUS_CLOUD_ACCOUNT_KEY = "korus.cloud.account.v1";
 const KORUS_CLOUD_DEVICE_ID_KEY = "korus.cloud.device-id.v1";
+
+setDeviceApprovalRandomSource((length) => Crypto.getRandomBytes(length));
 
 export const korusCloudAccountAtom = Atom.make<KorusCloudStoredAccount | null>(null).pipe(
   Atom.keepAlive,
