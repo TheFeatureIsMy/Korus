@@ -8,6 +8,12 @@ import CallChip, { type CallChipIcon } from "../reactbits/CallChip";
 import StatusMark from "../reactbits/StatusMark";
 import ThoughtLine from "../reactbits/ThoughtLine";
 import { AgentIdentityMedallion, type TimelineActiveProvider } from "./AgentIdentityMedallion";
+import { ThinkingEcg } from "./ThinkingEcg";
+import {
+  buildEcgActivity,
+  sumEcgThoughtLength,
+  type EcgActivity,
+} from "@t3tools/shared/thinkingEcg";
 import type { TimelineWorkEntry } from "./timelineRowContext";
 import {
   deriveCockpitSteps,
@@ -32,6 +38,7 @@ export interface LiveThoughtCockpitProps {
   readonly expanded?: boolean | undefined;
   readonly onToggleExpanded?: (() => void) | undefined;
   readonly timerNode?: ReactNode;
+  readonly ecgActivity?: EcgActivity | undefined;
   readonly resolveStepLabel: (entry: TimelineWorkEntry) => string;
   readonly resolveStepDetail?: ((entry: TimelineWorkEntry) => string | undefined) | undefined;
   readonly isStepFailed?: ((entry: TimelineWorkEntry) => boolean) | undefined;
@@ -118,12 +125,26 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const showLiveMotion = props.isLive && !props.failed;
   const isStarting = Boolean(props.isStarting);
-  const { taskKind, visibleSteps, completedCount, totalCount } = deriveCockpitSteps({
+  const { taskKind, steps, visibleSteps, completedCount, totalCount } = deriveCockpitSteps({
     entries: props.entries,
     isLive: props.isLive,
     resolveLabel: props.resolveStepLabel,
     ...(props.isStepFailed ? { isFailed: props.isStepFailed } : {}),
   });
+  const ecgActivity =
+    props.ecgActivity ??
+    buildEcgActivity({
+      steps,
+      isLive: props.isLive,
+      failed: Boolean(props.failed),
+      taskKind,
+      thoughtLength: sumEcgThoughtLength(
+        props.entries,
+        props.entries.length === 0 ? props.streamText.length : 0,
+      ),
+    });
+  const ecgState = props.isLive ? "thinking" : props.failed ? "failed" : "done";
+  const ecgSeedKey = props.entries[0]?.id ?? props.statusLabel;
 
   const pillSummary = buildPillSummary(gt, {
     taskKind,
@@ -179,36 +200,56 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
     (distinctStream !== "" ||
       ((taskKind === "thinking" || taskKind === "explore") && previousDistinct !== ""));
   const hasPeekContent =
-    props.isLive &&
-    (showThinkingPeek || showToolChips || showCommandPeek || showSubagentPeek);
+    props.isLive && (showThinkingPeek || showToolChips || showCommandPeek || showSubagentPeek);
   const isLocallyToggleable = props.onToggleExpanded === undefined && hasPeekContent;
   const effectiveExpanded = props.onToggleExpanded ? props.expanded === true : !localCollapsed;
   // External toggle rows expand via ExpandedWorkGroupEntries; keep peek off so collapsed stays collapsed.
   const showPeek = hasPeekContent && props.onToggleExpanded === undefined && !localCollapsed;
 
+  const showEcg = (taskKind === "thinking" || props.isLive) && !isStarting;
   const pillInner = (
     <>
-      {props.leadingIcon ?? (
-        <AgentIdentityMedallion
-          state={isStarting ? "wake" : showLiveMotion ? "think" : "settled"}
-          provider={props.provider}
-          environmentId={props.environmentId}
-          failed={Boolean(props.failed)}
+      {showEcg ? (
+        <ThoughtLine
+          glyph="none"
+          collapsible={false}
+          showTimer={false}
+          working={showLiveMotion}
+          label={pillLabel}
+          doneLabel={pillLabel}
+          shimmer={showLiveMotion}
+          fontSize={13}
+          color="var(--foreground)"
+          className="w-32 shrink-0 sm:w-44"
+          renderLabel={(text) => <span className="block max-w-full truncate">{text}</span>}
+        />
+      ) : (
+        (props.leadingIcon ?? (
+          <AgentIdentityMedallion
+            state={isStarting ? "wake" : showLiveMotion ? "think" : "settled"}
+            provider={props.provider}
+            environmentId={props.environmentId}
+            failed={Boolean(props.failed)}
+          />
+        ))
+      )}
+      {showEcg ? (
+        <ThinkingEcg state={ecgState} activity={ecgActivity} seedKey={ecgSeedKey} />
+      ) : (
+        <ThoughtLine
+          glyph="none"
+          collapsible={false}
+          showTimer={false}
+          working={showLiveMotion}
+          label={pillLabel}
+          doneLabel={pillLabel}
+          shimmer={showLiveMotion}
+          fontSize={13}
+          color="var(--foreground)"
+          className="max-w-80 min-w-0"
+          renderLabel={(text) => <span className="block max-w-80 truncate">{text}</span>}
         />
       )}
-      <ThoughtLine
-        glyph="none"
-        collapsible={false}
-        showTimer={false}
-        working={showLiveMotion}
-        label={pillLabel}
-        doneLabel={pillLabel}
-        shimmer={showLiveMotion}
-        fontSize={13}
-        color="var(--foreground)"
-        className="min-w-0 max-w-80"
-        renderLabel={(text) => <span className="block max-w-80 truncate">{text}</span>}
-      />
       {props.failed || !showLiveMotion ? (
         <span aria-hidden="true" className="inline-flex shrink-0">
           <StatusMark
@@ -243,8 +284,10 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
     </>
   );
 
-  const pillSurfaceClassName =
-    "inline-flex max-w-full items-center gap-2 rounded-lg px-2 py-1 text-xs";
+  const pillSurfaceClassName = cn(
+    "max-w-full items-center rounded-lg px-2 py-1 text-xs",
+    showEcg ? "flex w-full gap-3" : "inline-flex gap-2",
+  );
   const interactivePillClassName =
     "cursor-pointer text-left transition-[background-color,box-shadow] duration-150 hover:bg-muted/60 hover:ring-1 hover:ring-inset hover:ring-border/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
@@ -308,13 +351,11 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
 
   return (
     <div data-slot="live-thought-cockpit" className="w-full max-w-full">
-      <div className="inline-flex max-w-full items-center">
+      <div className={cn("max-w-full items-center", showEcg ? "flex w-full" : "inline-flex")}>
         {props.onToggleExpanded || isLocallyToggleable ? (
           <button
             type="button"
-            onClick={
-              props.onToggleExpanded ?? (() => setLocalCollapsed((current) => !current))
-            }
+            onClick={props.onToggleExpanded ?? (() => setLocalCollapsed((current) => !current))}
             aria-expanded={effectiveExpanded}
             aria-label={effectiveExpanded ? gt`Hide thinking details` : gt`Show thinking details`}
             className={cn(pillSurfaceClassName, interactivePillClassName)}

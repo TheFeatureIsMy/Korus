@@ -121,6 +121,7 @@ export interface TimelineRowActivityState {
   latestRunId: RunId | null;
   backgroundWorktreeSetup: WorktreeSetupSnapshot | null;
   liveAnswerPreview: string | null;
+  liveWorkEntries: ReadonlyArray<TimelineWorkEntry>;
   activeTurnStartedAt: string | null;
   workingHeaderOwnedByCard: boolean;
 }

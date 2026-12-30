@@ -789,6 +789,34 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+.thinking-ecg-stage {
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 28px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0px, #000 28px, #000 100%);
+}
+
+.thinking-ecg-pen-halo {
+  opacity: 0;
+}
+
+.thinking-ecg[data-state="thinking"] .thinking-ecg-pen-halo {
+  opacity: 0.16;
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .thinking-ecg-stage {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .thinking-ecg-guide {
+    display: none;
+  }
+
+  .thinking-ecg .thinking-ecg-pen-halo {
+    opacity: 0;
+  }
+}
+
 @utility reasoning-live-viewport {
   -webkit-mask-image: linear-gradient(
     to bottom,

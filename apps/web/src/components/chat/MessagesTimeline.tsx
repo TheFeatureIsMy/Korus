@@ -124,6 +124,7 @@ import {
   type TimelineRowActivityState,
   TimelineRowCtx,
   TimelineRowActivityCtx,
+  type TimelineWorkEntry,
   type WorkGroupViewState,
   type TimelineRow,
 } from "./timelineRowContext";
@@ -132,8 +133,7 @@ import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts
 import {
   WorkGroupSection,
   WorkingTimelineRow,
-  ThinkingTimelineRow,
-  LiveWorkEntryTimelineRow,
+  LiveThoughtTimelineRow,
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
@@ -665,12 +665,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
         const overflow = targetRect.bottom - safeBottom;
         const anchorRect = anchorEl ? anchorEl.getBoundingClientRect() : targetRect;
         const headerGuard =
-          options?.expandedRowId === undefined && !options?.matchTurnTailAfterAnchor && anchorEl === targetEl
+          options?.expandedRowId === undefined &&
+          !options?.matchTurnTailAfterAnchor &&
+          anchorEl === targetEl
             ? 52
             : 12;
         const maxUpward = Math.max(0, anchorRect.top - scrollerRect.top - headerGuard);
         const delta = Math.min(overflow, maxUpward);
-        const remaining = targetScrollTop >= 0 ? Math.max(0, targetScrollTop - scroller.scrollTop) : 0;
+        const remaining =
+          targetScrollTop >= 0 ? Math.max(0, targetScrollTop - scroller.scrollTop) : 0;
         const nextDelta = Math.max(0, delta - remaining);
         if (nextDelta > 1) {
           targetScrollTop = Math.min(
@@ -729,9 +732,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const onToggleTurnFold = (runId: RunId) => {
     const expanding = !expandedRunIds.has(runId);
     if (expanding) {
-      const turnEntries = timelineEntries.filter(
-        (entry) => timelineEntryRunId(entry) === runId,
-      );
+      const turnEntries = timelineEntries.filter((entry) => timelineEntryRunId(entry) === runId);
       const reasoningEntries = turnEntries.filter(
         (entry): entry is Extract<TimelineEntry, { kind: "work" }> =>
           entry.kind === "work" &&
@@ -1552,6 +1553,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
         (row.kind === "thinking" && pendingApprovalsByRequestId.size === 0) ||
         (row.kind === "work-live" && row.active),
     );
+  const liveWorkEntries: TimelineWorkEntry[] = [];
+  if (isWorking) {
+    for (let i = timelineEntries.length - 1; i >= 0 && liveWorkEntries.length < 80; i -= 1) {
+      const item = timelineEntries[i]!;
+      if (item.kind === "work") {
+        liveWorkEntries.push(item.entry);
+        continue;
+      }
+      if (item.kind === "message") break;
+    }
+    liveWorkEntries.reverse();
+  }
   const activityState: TimelineRowActivityState = {
     isWorking,
     isCompacting: compactionAwaitingRow,
@@ -1564,6 +1577,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     latestRunId: latestRun?.runId ?? null,
     liveAnswerPreview:
       isWorking && toolCallVisibility === "zen" ? liveAnswerPreview(timelineEntries) : null,
+    liveWorkEntries,
     activeTurnStartedAt,
     workingHeaderOwnedByCard,
   };
@@ -2088,6 +2102,10 @@ function keyExtractor(item: MessagesTimelineRow) {
 // LegendList estimates unmeasured rows from their type's average. Long messages of equal length
 // can differ in height by orders of magnitude, so each gets its own type to avoid nested-update loops.
 function getItemType(item: MessagesTimelineRow) {
+  // Active thinking and tool rows share one pool key so phase switches never recycle the live ECG view.
+  if (item.kind === "thinking" || (item.kind === "work-live" && item.id === "live-activity-row")) {
+    return "thinking";
+  }
   if (item.kind !== "message") return item.kind;
   const lengthBucket = Math.max(0, Math.floor(Math.log2(item.message.text.length / 1000)));
   return lengthBucket < 2
@@ -2159,9 +2177,10 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
               displayLabel={row.displayLabel}
             />
           ) : null}
-          {row.kind === "work-live" ? <LiveWorkEntryTimelineRow row={row} /> : null}
+          {row.kind === "work-live" || row.kind === "thinking" ? (
+            <LiveThoughtTimelineRow row={row} />
+          ) : null}
           {row.kind === "work-toggle" ? <WorkGroupToggleTimelineRow row={row} /> : null}
-          {row.kind === "thinking" ? <ThinkingTimelineRow row={row} /> : null}
         </WorkLogBlock>
       ) : null}
       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}

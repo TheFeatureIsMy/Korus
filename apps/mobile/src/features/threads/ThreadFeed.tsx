@@ -2197,6 +2197,7 @@ function renderFeedEntry(
         label={entry.label}
         providerStartingLabel={entry.providerStartingLabel}
         providerStartingDriver={entry.providerStartingDriver}
+        seedKey={entry.runId ?? entry.createdAt}
       />
     );
   }
@@ -2288,6 +2289,7 @@ function renderFeedEntry(
         hasFailure={entry.hasFailure}
         shimmer={entry.shimmer}
         thought={entry.thought}
+        seedKey={entry.groupId}
         onToggle={() => props.onToggleWorkGroup(entry.groupId, entry.id)}
       />
     );

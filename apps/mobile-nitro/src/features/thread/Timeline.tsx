@@ -57,10 +57,16 @@ import {
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
+import {
+  buildEcgActivityFromEntries,
+  defaultEcgActivity,
+  type EcgActivity,
+  type EcgTaskKind,
+} from "@t3tools/shared/thinkingEcg";
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
-import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Image, Text, View } from "nitro-ui-renderer";
@@ -95,6 +101,7 @@ import { TimelineHtmlRender } from "./HtmlRender.tsx";
 import { TimelineMcpApp } from "./McpApp.tsx";
 import { useMcpSignIn } from "./McpSignInSheet.tsx";
 import { ThreadGuestPendingMessage } from "./ThreadGuestShareBar.tsx";
+import { ThinkingEcg } from "./ThinkingEcg.tsx";
 import {
   ThreadHandoffRow,
   ThreadModelSwitchDivider,
@@ -239,6 +246,7 @@ const COPY_LAYOUT_30 = {
   justifyContent: "center",
 } as const;
 const FLEX_ONE = { flex: 1 } as const;
+const ECG_LABEL_LAYOUT = { width: 112, flexShrink: 0 } as const;
 const FLEX_SHRINK = { flexShrink: 1 } as const;
 const ICON_SLOT = { width: 20 } as const;
 const ICON_SLOT_TOP = { width: 20, paddingTop: 3 } as const;
@@ -707,10 +715,76 @@ const RunFold = memo(function RunFold(props: {
   );
 });
 
+const ThinkingRowEcg = memo(function ThinkingRowEcg(props: {
+  readonly label: string;
+  readonly seedKey: string;
+}) {
+  const activity = useMemo<EcgActivity>(
+    () => ({ ...defaultEcgActivity("thinking"), thoughtLength: props.label.length }),
+    [props.label],
+  );
+  return <ThinkingEcg state="thinking" activity={activity} seedKey={props.seedKey} />;
+});
+
+function WorkRowEcg(props: {
+  readonly entry: ThreadFeedActivity["workEntry"];
+  readonly live: boolean;
+  readonly failed: boolean;
+  readonly seedKey: string;
+}) {
+  const activity = useMemo(
+    () => buildEcgActivityFromEntries([props.entry], { isLive: props.live, failed: props.failed }),
+    [props.entry, props.live, props.failed],
+  );
+  return (
+    <ThinkingEcg
+      state={props.live ? "thinking" : props.failed ? "failed" : "done"}
+      activity={activity}
+      seedKey={props.seedKey}
+    />
+  );
+}
+
+function groupEcgTaskKind(summaryKind: ToolGroupSummaryKind): EcgTaskKind {
+  if (summaryKind === "reasoning") return "thinking";
+  if (summaryKind === "edit") return "edit";
+  if (summaryKind === "command") return "command";
+  if (summaryKind === "agent-tool") return "subagent";
+  return "explore";
+}
+
+function GroupSummaryEcg(props: {
+  readonly summaryKind: ToolGroupSummaryKind;
+  readonly live: boolean;
+  readonly failed: boolean;
+  readonly thoughtLength: number;
+  readonly seedKey: string;
+}) {
+  const { summaryKind, live, failed, thoughtLength, seedKey } = props;
+  const activity = useMemo<EcgActivity>(() => {
+    const taskKind = groupEcgTaskKind(summaryKind);
+    return {
+      ...defaultEcgActivity(live ? "thinking" : failed ? "failed" : "done"),
+      taskKind,
+      thoughtLength,
+      activeToolCount: live && taskKind !== "thinking" ? 1 : 0,
+      toolCount: taskKind === "thinking" ? 0 : 1,
+    };
+  }, [summaryKind, live, failed, thoughtLength]);
+  return (
+    <ThinkingEcg
+      state={live ? "thinking" : failed ? "failed" : "done"}
+      activity={activity}
+      seedKey={seedKey}
+    />
+  );
+}
+
 function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "thinking" }> }) {
   const theme = useTheme();
   const m = useMessages();
   const label = props.entry.providerStartingLabel ?? props.entry.label ?? m(msg("Thinking"));
+  const showEcg = props.entry.providerStartingDriver === undefined;
   return (
     <View
       layout={{
@@ -723,9 +797,17 @@ function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "
       }}
     >
       <Icon name="brain" size={14} color={theme.iconSubtle} />
-      <Text fontSize={14} color={theme.working} numberOfLines={1}>
+      <Text
+        fontSize={14}
+        color={theme.working}
+        numberOfLines={1}
+        layout={showEcg ? ECG_LABEL_LAYOUT : undefined}
+      >
         {label}
       </Text>
+      {showEcg ? (
+        <ThinkingRowEcg label={label} seedKey={props.entry.runId ?? props.entry.createdAt} />
+      ) : null}
     </View>
   );
 }
@@ -740,6 +822,7 @@ const WorkToggle = memo(function WorkToggle(props: {
     ? (ACTIVITY_SYMBOL[entry.toolSurface as ThreadFeedActivity["icon"]] ??
       summarySymbol(entry.summaryKind))
     : summarySymbol(entry.summaryKind);
+  const showEcg = entry.shimmer || entry.summaryKind === "reasoning";
   return (
     <View layout={WORK_TOGGLE_OUTER}>
       {entry.thought ? (
@@ -764,10 +847,19 @@ const WorkToggle = memo(function WorkToggle(props: {
           fontSize={14}
           color={entry.shimmer ? theme.working : theme.secondary}
           numberOfLines={1}
-          layout={FLEX_ONE}
+          layout={showEcg ? ECG_LABEL_LAYOUT : FLEX_ONE}
         >
           {entry.summary}
         </Text>
+        {showEcg ? (
+          <GroupSummaryEcg
+            summaryKind={entry.summaryKind}
+            live={entry.shimmer}
+            failed={entry.hasFailure}
+            thoughtLength={entry.thought?.length ?? entry.summary.length}
+            seedKey={entry.groupId}
+          />
+        ) : null}
         <Chevron expanded={entry.expanded} collapsed="down" size={11} />
       </Pressable>
     </View>
@@ -1051,6 +1143,10 @@ const WorkRow = memo(function WorkRow(props: {
     !usageLimit &&
     (row.icon === "alert" || row.icon === "warning");
   const failed = row.status === "failure";
+  const showLiveEcg = row.live === true && !expanded;
+  const showStaticEcg =
+    !row.live && item.type === "reasoning" && !(readTarget !== null && readTitle);
+  const showEcg = showLiveEcg || showStaticEcg;
   const toolIcon = tool?.icon;
   const icon = item.type === "reasoning" ? "brain" : (toolIcon ?? ACTIVITY_SYMBOL[row.icon]);
   const tone = usageLimit ? theme.warningForeground : destructive ? theme.danger : undefined;
@@ -1111,11 +1207,14 @@ const WorkRow = memo(function WorkRow(props: {
       <Text
         fontSize={14}
         color={tone ?? (row.live && !expanded ? theme.working : theme.secondary)}
-        numberOfLines={expanded ? 0 : 1}
-        layout={FLEX_ONE}
+        numberOfLines={showEcg ? 1 : expanded ? 0 : 1}
+        layout={showEcg ? ECG_LABEL_LAYOUT : FLEX_ONE}
       >
         {label}
       </Text>
+      {showEcg ? (
+        <WorkRowEcg entry={row.workEntry} live={showLiveEcg} failed={failed} seedKey={row.id} />
+      ) : null}
       {copied ? (
         <Text fontSize={10} fontWeight="medium" color={theme.done}>
           {m(msg("Copied"))}

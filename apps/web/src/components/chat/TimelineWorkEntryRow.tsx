@@ -54,7 +54,7 @@ import {
 } from "lucide-react";
 import CallChip, { type CallChipIcon } from "../reactbits/CallChip";
 import StatusMark from "../reactbits/StatusMark";
-import ThoughtLine from "../reactbits/ThoughtLine";
+import { ThinkingEcg } from "./ThinkingEcg";
 import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
@@ -360,9 +360,7 @@ export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<Time
                       doneColor="var(--success)"
                     />
                   </span>
-                  {hasNext ? (
-                    <span aria-hidden className="mt-1 w-px flex-1 bg-border/60" />
-                  ) : null}
+                  {hasNext ? <span aria-hidden className="mt-1 w-px flex-1 bg-border/60" /> : null}
                 </div>
                 <div className="min-w-0 flex-1 pb-0.5">
                   <div className="mb-1 flex items-center gap-1.5 text-2xs font-medium text-muted-foreground/85">
@@ -787,7 +785,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? "running"
       : "done";
 
-  if (isReasoning && groupView === null) {
+  if (isReasoning) {
     const live = workEntry.toolLifecycleStatus === "inProgress";
     const pillLabel = live
       ? gt`Thinking`
@@ -796,30 +794,30 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           ? gt`Hide thinking`
           : gt`Show thinking`
         : gt`Thought`;
+    const leftText =
+      groupView !== null && !live && workEntry.detail
+        ? sliceThoughtPreviewSource(workEntry.detail)
+        : pillLabel;
     const headerInner = (
       <>
-        <span aria-hidden="true" className="inline-flex shrink-0">
-          <StatusMark
-            status={showFailedIndicator ? "failed" : live ? "running" : "done"}
-            size={13}
-            strokeWidth={2}
-            color="var(--muted-foreground)"
-            doneColor="var(--muted-foreground)"
-            errorColor="var(--destructive)"
-          />
+        <span className="max-w-[38%] min-w-0 shrink-0">
+          <span className="relative block max-w-full truncate text-xs text-muted-foreground">
+            {leftText}
+          </span>
         </span>
-        <ThoughtLine
-          glyph="none"
-          collapsible={false}
-          showTimer={false}
-          working={live}
-          label={pillLabel}
-          doneLabel={pillLabel}
-          shimmer={live}
-          fontSize={12.5}
-          color="var(--muted-foreground)"
-          className="min-w-0"
-          renderLabel={(text) => <span className="relative block truncate">{text}</span>}
+        <ThinkingEcg
+          state={showFailedIndicator ? "failed" : live ? "thinking" : "done"}
+          activity={{
+            isLive: live,
+            failed: showFailedIndicator,
+            taskKind: "thinking",
+            thoughtLength: workEntry.detail?.length ?? 0,
+            activeToolCount: 0,
+            toolCount: 0,
+            completedToolCount: 0,
+            failedToolCount: 0,
+          }}
+          seedKey={workEntry.id}
         />
         {canExpandProjectedItem ? (
           <ChevronDownIcon
@@ -846,12 +844,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               aria-label={accessibleDisplayText}
               aria-expanded={expanded}
               onClick={toggleExpanded}
-              className="inline-flex max-w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+              className="flex max-w-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors select-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset focus-visible:outline-none"
             >
               {headerInner}
             </button>
           ) : (
-            <div className="inline-flex max-w-full items-center gap-2 px-2 py-1 text-xs font-medium text-muted-foreground">
+            <div className="flex max-w-full min-w-0 flex-1 items-center gap-3 px-2 py-1 text-xs font-medium text-muted-foreground">
               {headerInner}
             </div>
           )}

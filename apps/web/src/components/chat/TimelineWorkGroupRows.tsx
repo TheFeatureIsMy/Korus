@@ -19,8 +19,9 @@ import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
 import { ChevronDownIcon, Minimize2Icon, XIcon } from "lucide-react";
-import StatusMark from "../reactbits/StatusMark";
 import ThoughtLine from "../reactbits/ThoughtLine";
+import { ThinkingEcg } from "./ThinkingEcg";
+import { buildEcgActivityFromEntries } from "@t3tools/shared/thinkingEcg";
 import { AgentIdentityMedallion } from "./AgentIdentityMedallion";
 import { LiveThoughtCockpit } from "./LiveThoughtCockpit";
 import { Button } from "../ui/button";
@@ -454,54 +455,128 @@ function CompactingLabel({ createdAt }: { createdAt: string | null }) {
   );
 }
 
-export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "thinking" }> }) {
+const PLACEHOLDER_THREAD_READ_ENTRY: TimelineWorkEntry = {
+  id: "live-thought-placeholder",
+  createdAt: "",
+  label: "",
+  tone: "tool",
+};
+
+export function LiveThoughtTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "work-live" | "thinking" }>;
+}) {
   const ctx = use(TimelineRowCtx);
-  const gt = useGT();
-  const m = useMessages();
   const {
     isCompacting,
     isPreparingWorktree,
     liveAnswerPreview,
+    liveWorkEntries,
     providerStartingLabel,
     providerStarting,
     activeTurnStartedAt,
   } = use(TimelineRowActivityCtx);
-  if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
-  // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
-  const live = ctx.pendingApprovals.size === 0;
-  const providerStartingText = providerStartingLabel === null ? null : m(providerStartingLabel);
-  const isStarting = providerStarting !== null && providerStartingText !== null;
-  const statusText = providerStartingText ?? row.label ?? gt`Thinking`;
-  const streamText = isStarting ? "" : (liveAnswerPreview ?? "");
-  const turnStartedAt = activeTurnStartedAt ?? row.createdAt;
-  const timerNode = live ? (
-    turnStartedAt ? (
-      <T>
-        Working for <WorkingTimer createdAt={turnStartedAt} />
-      </T>
-    ) : (
-      <T>Working...</T>
-    )
-  ) : undefined;
-  const { groupId } = row;
+  const gt = useGT();
+  const m = useMessages();
+  const activeWorkRow = row.kind === "work-live" && row.active ? row : null;
+  const threadTarget = useThreadReadTarget(
+    activeWorkRow ? activeWorkRow.entry : PLACEHOLDER_THREAD_READ_ENTRY,
+    ctx.activeThreadEnvironmentId,
+    activeWorkRow !== null && ctx.threadRef !== null,
+  );
+
+  if (row.kind === "work-live" && !row.active) {
+    return <LiveWorkEntryTimelineRow row={row} />;
+  }
+
+  const live = row.kind === "work-live" ? row.active : ctx.pendingApprovals.size === 0;
+  const ecgActivity = buildEcgActivityFromEntries(liveWorkEntries, {
+    isLive: live,
+    isFailed: workEntryDisplayIndicatesToolFailure,
+  });
+
+  if (row.kind === "thinking") {
+    if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
+    const providerStartingText = providerStartingLabel === null ? null : m(providerStartingLabel);
+    const isStarting = providerStarting !== null && providerStartingText !== null;
+    const statusText = providerStartingText ?? row.label ?? gt`Thinking`;
+    const streamText = isStarting ? "" : (liveAnswerPreview ?? "");
+    const turnStartedAt = activeTurnStartedAt ?? row.createdAt;
+    const timerNode = live ? (
+      turnStartedAt ? (
+        <T>
+          Working for <WorkingTimer createdAt={turnStartedAt} />
+        </T>
+      ) : (
+        <T>Working...</T>
+      )
+    ) : undefined;
+    const { groupId } = row;
+    return (
+      <LiveThoughtCockpit
+        isLive={live}
+        isStarting={isStarting}
+        provider={providerStarting ?? ctx.activeProvider}
+        environmentId={ctx.activeThreadEnvironmentId}
+        statusLabel={statusText}
+        placeholderStepLabel={row.label ?? undefined}
+        streamText={streamText}
+        entries={[]}
+        ecgActivity={ecgActivity}
+        timerNode={timerNode}
+        resolveStepLabel={() => ""}
+        {...(groupId !== undefined
+          ? {
+              expanded: row.expanded === true,
+              onToggleExpanded: () => ctx.onToggleWorkGroup(groupId, row.id),
+            }
+          : {})}
+      />
+    );
+  }
+
+  if (!activeWorkRow) return null;
+  const item = activeWorkRow.entry.projectedItem?.item;
+  const pendingApproval =
+    item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
+  if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
+
+  const label = liveWorkEntryLabel(activeWorkRow.entry, ctx.workspaceRoot, true, m);
+  const threadLabel = threadReadLabel(label, activeWorkRow.entry, threadTarget, m);
+  const rawThoughtLine = activeWorkRow.thought
+    ? extractLatestThoughtLine(activeWorkRow.thought.detail ?? "")
+    : "";
+  const thoughtLine = !activeWorkRow.expanded ? rawThoughtLine : "";
+  const thoughtIsStatus = thoughtLine !== "" && activeWorkRow.entry === activeWorkRow.thought;
+  const timerStart = activeTurnStartedAt ?? activeWorkRow.createdAt;
   return (
     <LiveThoughtCockpit
-      isLive={live}
-      isStarting={isStarting}
-      provider={providerStarting ?? ctx.activeProvider}
+      isLive={true}
+      failed={workEntryDisplayIndicatesToolFailure(activeWorkRow.entry)}
+      provider={ctx.activeProvider}
       environmentId={ctx.activeThreadEnvironmentId}
-      statusLabel={statusText}
-      placeholderStepLabel={row.label ?? undefined}
-      streamText={streamText}
-      entries={[]}
-      timerNode={timerNode}
-      resolveStepLabel={() => ""}
-      {...(groupId !== undefined
-        ? {
-            expanded: row.expanded === true,
-            onToggleExpanded: () => ctx.onToggleWorkGroup(groupId, row.id),
-          }
-        : {})}
+      statusLabel={thoughtIsStatus ? gt`Thinking` : (threadLabel?.text ?? label)}
+      streamText={rawThoughtLine}
+      entries={activeWorkRow.groupedEntries}
+      ecgActivity={ecgActivity}
+      expanded={activeWorkRow.expanded}
+      onToggleExpanded={() => ctx.onToggleWorkGroup(activeWorkRow.groupId, activeWorkRow.id)}
+      timerNode={
+        <T>
+          Working for <WorkingTimer createdAt={timerStart} />
+        </T>
+      }
+      resolveStepLabel={(entry) =>
+        liveWorkEntryLabel(
+          entry,
+          ctx.workspaceRoot,
+          entry.toolLifecycleStatus === "inProgress" || entry.id === activeWorkRow.entry.id,
+          m,
+        )
+      }
+      resolveStepDetail={(entry) => entry.command?.trim() || entry.detail?.trim() || undefined}
+      isStepFailed={(entry) => workEntryDisplayIndicatesToolFailure(entry)}
     />
   );
 }
@@ -761,6 +836,7 @@ export function WorkGroupToggleTimelineRow({
       expanded={row.expanded}
       hiddenCount={row.hiddenCount}
       isReasoning={row.summaryKind === "reasoning"}
+      seedKey={row.id}
       onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     />
   );
@@ -774,6 +850,7 @@ function WorkGroupHeader(props: {
   expanded: boolean;
   hiddenCount: number;
   isReasoning: boolean;
+  seedKey?: string | undefined;
   onToggle: () => void;
 }) {
   const gt = useGT();
@@ -790,18 +867,8 @@ function WorkGroupHeader(props: {
         aria-label={props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label}
         aria-expanded={props.expanded}
         onClick={props.onToggle}
-        className="group/timeline-row inline-flex max-w-full cursor-pointer select-none items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        className="group/timeline-row flex w-full max-w-full cursor-pointer select-none items-center gap-3 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        <span aria-hidden="true" className="inline-flex shrink-0">
-          <StatusMark
-            status={props.failed ? "failed" : "done"}
-            size={13}
-            strokeWidth={2}
-            color="var(--muted-foreground)"
-            doneColor="var(--muted-foreground)"
-            errorColor="var(--destructive)"
-          />
-        </span>
         <ThoughtLine
           glyph="none"
           collapsible={false}
@@ -810,8 +877,22 @@ function WorkGroupHeader(props: {
           doneLabel={labelText}
           fontSize={12.5}
           color="var(--muted-foreground)"
-          className="min-w-0"
-          renderLabel={(text) => <span className="relative block truncate">{text}</span>}
+          className="max-w-[38%] min-w-0 shrink-0"
+          renderLabel={(text) => <span className="relative block max-w-full truncate">{text}</span>}
+        />
+        <ThinkingEcg
+          state={props.failed ? "failed" : "done"}
+          activity={{
+            isLive: false,
+            failed: Boolean(props.failed),
+            taskKind: "thinking",
+            thoughtLength: props.label.length * Math.max(1, props.hiddenCount),
+            activeToolCount: 0,
+            toolCount: 0,
+            completedToolCount: 0,
+            failedToolCount: props.failed ? 1 : 0,
+          }}
+          seedKey={props.seedKey ?? props.label}
         />
         {props.hiddenCount > 1 ? (
           <span className="relative shrink-0 font-mono text-2xs tabular-nums text-muted-foreground/80">

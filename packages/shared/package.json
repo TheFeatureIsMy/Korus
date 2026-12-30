@@ -766,6 +766,10 @@
     "./builtInCollaborationSkills": {
       "types": "./src/builtInCollaborationSkills.ts",
       "import": "./src/builtInCollaborationSkills.ts"
+    },
+    "./thinkingEcg": {
+      "types": "./src/thinkingEcg.ts",
+      "import": "./src/thinkingEcg.ts"
     }
   },
   "scripts": {

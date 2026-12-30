@@ -61,9 +61,11 @@ export function WorkLogPressable({
 export function WorkLogLabel({
   children,
   tone = "default",
+  className,
 }: {
   children: ReactNode;
   tone?: "default" | "danger" | "warning";
+  className?: string;
 }) {
   return (
     <Text
@@ -74,6 +76,7 @@ export function WorkLogLabel({
         "min-w-0 flex-1 text-sm text-foreground-muted",
         tone === "danger" && "font-t3-medium text-adaptive-rose-600-400",
         tone === "warning" && "font-t3-medium text-warning-foreground",
+        className,
       )}
     >
       {children}
