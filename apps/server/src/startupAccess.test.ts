@@ -183,7 +183,7 @@ describe("headlessServeOutput", () => {
         [
           "Korus server is ready.",
           "Connection string: http://127.0.0.1:3773",
-          "Run `t3 pair` on this machine to connect a device.",
+          "Run `korus pair` on this machine to connect a device.",
           "",
         ].join("\n"),
       );

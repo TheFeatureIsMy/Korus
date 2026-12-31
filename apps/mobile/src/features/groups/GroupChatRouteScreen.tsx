@@ -1529,8 +1529,8 @@ function EnvironmentGroupSection({
                     ) : (
                       <Text className="text-xs text-foreground-muted">
                         <T>
-                          Enter your reachable HTTPS host URL above (e.g. https://t3.example.com) to
-                          generate the QR code and full share link.
+                          Enter your reachable HTTPS host URL above (e.g. https://korus.example.com)
+                          to generate the QR code and full share link.
                         </T>
                       </Text>
                     )}

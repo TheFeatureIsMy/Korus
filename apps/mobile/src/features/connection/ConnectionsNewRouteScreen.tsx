@@ -294,7 +294,7 @@ function PairingForm({
             >
               {pairingConnectionError ??
                 (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
+                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`korus auth pairing create\`, and enter it here.`
                   : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
             </Text>
           </View>
@@ -410,7 +410,7 @@ function PairingScanCard(props: {
           )}
         </View>
         <Text className={cn("text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt`Scan the code from ${{ command: "t3 pair" }} or desktop Settings → Access`}
+          {gt`Scan the code from ${{ command: "korus pair" }} or desktop Settings → Access`}
         </Text>
       </View>
     </Pressable>

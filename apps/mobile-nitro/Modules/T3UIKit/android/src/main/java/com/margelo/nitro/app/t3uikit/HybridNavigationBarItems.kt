@@ -3,6 +3,7 @@ package com.margelo.nitro.app.t3uikit
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -12,6 +13,7 @@ import android.view.Gravity
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.EditText
@@ -345,23 +347,28 @@ private constructor(
       tag = CUSTOM_TITLE_TAG
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      contentDescription = "T3 Code"
+      contentDescription = "Korus"
     }
-    val wordmarkId = context.resources.getIdentifier("ic_t3_wordmark", "drawable", context.packageName)
-    if (wordmarkId != 0) {
+    val markId = context.resources.getIdentifier("korus_mark", "drawable", context.packageName)
+    if (markId != 0) {
       val mark = ImageView(context).apply {
-        setImageResource(wordmarkId)
-        setColorFilter(palette.headerFg)
+        setImageResource(markId)
         scaleType = ImageView.ScaleType.FIT_CENTER
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+          override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, dp(context, 4.5f).toFloat())
+          }
+        }
       }
-      row.addView(mark, LinearLayout.LayoutParams(dp(context, 25f), dp(context, 15f)))
+      row.addView(mark, LinearLayout.LayoutParams(dp(context, 20f), dp(context, 20f)))
     }
     val codeLabel = TextView(context).apply {
-      text = "Code"
-      setTextColor(palette.headerMuted)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+      text = "Korus"
+      setTextColor(palette.headerFg)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
       typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-      letterSpacing = -0.024f
+      letterSpacing = -0.02f
       maxLines = 1
     }
     row.addView(

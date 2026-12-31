@@ -3,7 +3,7 @@ import * as DateTime from "effect/DateTime";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg, plural, part as gtPart } from "gt-react";
 
-import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+import { resolveDesktopPairingUrl } from "./pairingUrls";
 import {
   getPairingTokenFromUrl,
   normalizeRemotePathname,
@@ -528,15 +528,6 @@ export function resolveAdvertisedEndpointPairingUrl(
   endpoint: AdvertisedEndpoint,
   credential: string,
 ): string {
-  if (isQuickTunnelEndpoint(endpoint)) {
-    return resolveDesktopPairingUrl(endpoint.httpBaseUrl, credential);
-  }
-  if (endpoint.compatibility.hostedHttpsApp === "compatible") {
-    return (
-      resolveHostedPairingUrl(endpoint.httpBaseUrl, credential) ??
-      resolveDesktopPairingUrl(endpoint.httpBaseUrl, credential)
-    );
-  }
   return resolveDesktopPairingUrl(endpoint.httpBaseUrl, credential);
 }
 
@@ -566,9 +557,6 @@ export function endpointShareHint(
   url: string,
   resolve: MessageResolver = m,
 ): string {
-  if (isHostedAppPairingUrl(url)) {
-    return resolve(msg("Opens the hosted app, no install needed"));
-  }
   switch (endpoint.reachability) {
     case "lan":
       return resolve(msg("Devices on the same network"));

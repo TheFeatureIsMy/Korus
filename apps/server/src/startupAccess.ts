@@ -299,7 +299,7 @@ export const headlessServeOutput = Effect.fn("headlessServeOutput")(function* (o
   return [
     "Korus server is ready.",
     `Connection string: ${yield* resolveServeConnectionString}`,
-    "Run `t3 pair` on this machine to connect a device.",
+    "Run `korus pair` on this machine to connect a device.",
     "",
   ].join("\n");
 });

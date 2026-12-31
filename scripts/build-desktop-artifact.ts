@@ -3028,11 +3028,11 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       icon: "icons",
       category: "Development",
       synopsis: "Desktop GUI for coding agents",
-      maintainer: "XCode",
+      maintainer: "Korus",
       protocols: [
         {
-          name: "XCode",
-          schemes: ["t3code", "t3code-dev"],
+          name: "Korus",
+          schemes: ["korus", "korus-dev", "t3code", "t3code-dev"],
         },
       ],
       desktop: {
@@ -3085,6 +3085,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       signExts: [".node", ".dll"],
       // Resource editing sets product icons even when code signing is disabled.
       signAndEditExecutable: true,
+      protocols: [
+        {
+          name: "Korus",
+          schemes: ["korus", "korus-dev", "t3code", "t3code-dev"],
+        },
+      ],
     };
     if (signed && (yield* HostProcess.Platform) === "win32") {
       winConfig.azureSignOptions = yield* AzureTrustedSigningOptionsConfig;
@@ -4148,9 +4154,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     private: true,
     packageManager: rootPackageJson.packageManager,
     description:
-      "XCode is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects.",
+      "Korus is a desktop app for coding agents. Work with your existing agent subscriptions, review code changes, and run commands in your projects.",
     license: "MIT",
-    author: "XCode",
+    author: "Korus",
     main: "apps/desktop/dist-electron/boot.cjs",
     build: yield* createBuildConfig(
       options.platform,

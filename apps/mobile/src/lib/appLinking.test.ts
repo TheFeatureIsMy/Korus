@@ -12,20 +12,25 @@ import {
 } from "./appLinking";
 
 describe("shouldHandleAppLink", () => {
-  it.each(["t3code://"])("ignores scheme-only URL %s", (url) => {
+  it.each(["t3code://", "korus://", "korus-dev://"])("ignores scheme-only URL %s", (url) => {
     expect(shouldHandleAppLink(url, true)).toBe(false);
   });
 
-  it.each(["t3code://threads/env-1/thread-1", "t3code://pair?pairingUrl=x"])(
-    "handles path-bearing URL %s",
+  it.each([
+    "t3code://threads/env-1/thread-1",
+    "t3code://pair?pairingUrl=x",
+    "korus://threads/env-1/thread-1",
+    "korus://pair?pairingUrl=x",
+  ])("handles path-bearing URL %s", (url) => {
+    expect(shouldHandleAppLink(url, true)).toBe(true);
+  });
+
+  it.each(["t3code://expo-sharing/anything", "korus://expo-sharing/anything"])(
+    "ignores lifecycle URL %s",
     (url) => {
-      expect(shouldHandleAppLink(url, true)).toBe(true);
+      expect(shouldHandleAppLink(url, true)).toBe(false);
     },
   );
-
-  it.each(["t3code://expo-sharing/anything"])("ignores lifecycle URL %s", (url) => {
-    expect(shouldHandleAppLink(url, true)).toBe(false);
-  });
 });
 
 describe("file deep links", () => {
@@ -55,14 +60,20 @@ describe("file deep links", () => {
 });
 
 describe("cloud-only deep links", () => {
-  it.each(["t3code://connect-onboarding"])("ignores %s without cloud config", (url) => {
-    expect(shouldHandleAppLink(url, false)).toBe(false);
-    expect(shouldHandleAppLink(url, true)).toBe(true);
-  });
+  it.each(["t3code://connect-onboarding", "korus://connect-onboarding"])(
+    "ignores %s without cloud config",
+    (url) => {
+      expect(shouldHandleAppLink(url, false)).toBe(false);
+      expect(shouldHandleAppLink(url, true)).toBe(true);
+    },
+  );
 
-  it.each(["t3code://settings"])("still handles %s without cloud config", (url) => {
-    expect(shouldHandleAppLink(url, false)).toBe(true);
-  });
+  it.each(["t3code://settings", "korus://settings"])(
+    "still handles %s without cloud config",
+    (url) => {
+      expect(shouldHandleAppLink(url, false)).toBe(true);
+    },
+  );
 });
 
 describe("draft deep links", () => {

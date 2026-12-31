@@ -176,7 +176,7 @@ function FastWorktreeCheckoutRow() {
       serverScoped
       {...searchableSetting("worktree-fast-checkout")}
       settingKeys={["fastWorktreeCheckout"]}
-      description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
+      description={gt`On a Mac, clone new worktrees from a checkout cached in the Korus home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
       control={
         <ScopedSwitch
           settingKeys={["fastWorktreeCheckout"]}
@@ -197,12 +197,12 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
   auto: msg("Automatic"),
 };
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
-  off: msg("Agents send no feedback to the T3 team."),
+  off: msg("Agents send no feedback to the Korus team."),
   "on-request": msg(
-    "When you ask, agents show you a short report about Korus and send it to the T3 team if you approve.",
+    "When you ask, agents show you a short report about Korus and send it to the Korus team if you approve.",
   ),
   auto: msg(
-    "Agents also report Korus problems they hit on their own, such as a T3 tool that failed.",
+    "Agents also report Korus problems they hit on their own, such as a Korus tool that failed.",
   ),
 };
 

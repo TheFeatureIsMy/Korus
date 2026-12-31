@@ -38,7 +38,7 @@ if (
     !IOS_BUNDLE_IDENTIFIER_PATTERN.test(personalTeamBundleIdentifier))
 ) {
   throw new Error(
-    "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.t3code when T3CODE_IOS_PERSONAL_TEAM=1.",
+    "T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID must be a reverse-DNS identifier such as com.example.korus when T3CODE_IOS_PERSONAL_TEAM=1.",
   );
 }
 
@@ -316,6 +316,20 @@ const config: ExpoConfig = {
         }
       : {}),
     infoPlist: {
+      CFBundleURLTypes: [
+        {
+          CFBundleURLName: "$(PRODUCT_BUNDLE_IDENTIFIER)",
+          CFBundleURLSchemes: [
+            ...new Set([
+              variant.scheme,
+              "korus",
+              "t3code",
+              ...(variant.scheme === "korus-dev" ? ["korus-dev", "t3code-dev"] : []),
+              ...(variant.scheme === "korus-preview" ? ["korus-preview", "t3code-preview"] : []),
+            ]),
+          ],
+        },
+      ],
       UISupportedInterfaceOrientations: [
         "UIInterfaceOrientationPortrait",
         "UIInterfaceOrientationLandscapeLeft",

@@ -212,7 +212,7 @@ export function AddEnvironmentScreen() {
               )}
             </View>
             <Text fontSize={14} color={overlay} numberOfLines={0}>
-              {m(msg`Scan the code from ${{ command: "t3 pair" }} or desktop Settings → Access`)}
+              {m(msg`Scan the code from ${{ command: "korus pair" }} or desktop Settings → Access`)}
             </Text>
           </View>
         </Pressable>

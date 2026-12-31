@@ -30,6 +30,8 @@
         <category android:name="android.intent.category.BROWSABLE" />
         <data android:scheme="korus" />
         <data android:scheme="korus-dev" />
+        <data android:scheme="t3code" />
+        <data android:scheme="t3code-dev" />
         <data android:scheme="t3nitro" />
         <data android:scheme="t3nitro-dev" />
       </intent-filter>

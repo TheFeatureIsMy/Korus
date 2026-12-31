@@ -14,7 +14,8 @@ import { T3ConnectProfilePage } from "../cloud/T3ConnectProfilePage";
 const USER_PROFILE_CUSTOM_PAGES = [
   {
     path: "t3-connect",
-    label: "T3 Connect",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+    label: "Korus Cloud",
     icon: "globe",
     content: <T3ConnectProfilePage />,
   },

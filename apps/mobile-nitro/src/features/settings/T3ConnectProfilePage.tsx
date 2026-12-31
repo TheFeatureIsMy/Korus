@@ -167,7 +167,7 @@ function HostRequestRows() {
               {muted(
                 "reported",
                 m(
-                  msg`Reported: ${{ platform }} ${{ arch }}, ${{ product: "T3 Code" }} ${{ version }}`,
+                  msg`Reported: ${{ platform }} ${{ arch }}, ${{ product: "Korus" }} ${{ version }}`,
                 ),
               )}
               {observed ? muted("observed", m(msg`Seen from ${{ observed }}`)) : null}
@@ -289,7 +289,7 @@ Trace ID: ${{ traceId }}`)
     const confirmed = await confirmAlert({
       title: mNow(msg("Deregister server?")),
       message: mNow(
-        msg`“${{ environment: environment.label }}” will be removed from this account. ${{ product: "T3 Connect" }} access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`,
+        msg`“${{ environment: environment.label }}” will be removed from this account. ${{ product: "Korus Cloud" }} access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.`,
       ),
       confirmTitle: mNow(msg("Deregister")),
       destructive: true,
@@ -314,7 +314,7 @@ Trace ID: ${{ traceId }}`)
     rows.push(
       <ClerkRow
         key="error"
-        title={m(msg`Could not load ${{ product: "T3 Connect" }} environments`)}
+        title={m(msg`Could not load ${{ product: "Korus Cloud" }} environments`)}
         subtitle={environmentsState.error}
       />,
     );
@@ -343,7 +343,7 @@ Trace ID: ${{ traceId }}`)
         key="empty"
         title={m(msg("No servers registered"))}
         subtitle={m(
-          msg`Link a server from its local Settings to reach it through ${{ product: "T3 Connect" }}.`,
+          msg`Link a server from its local Settings to reach it through ${{ product: "Korus Cloud" }}.`,
         )}
       />,
     );

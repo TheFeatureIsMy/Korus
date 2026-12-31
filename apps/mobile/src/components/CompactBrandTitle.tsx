@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Platform, View } from "react-native";
 
 import { AppText as Text } from "./ui/AppText";
-import { T3_CODE_BRAND_MARK_SOURCE } from "./brandAssets";
+import { KORUS_BRAND_MARK_SOURCE } from "./brandAssets";
 import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
 import { resolveMobileStageLabel } from "../lib/mobileBranding";
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
@@ -53,7 +53,7 @@ export function CompactBrandTitle(
       ]}
     >
       <Image
-        source={T3_CODE_BRAND_MARK_SOURCE}
+        source={KORUS_BRAND_MARK_SOURCE}
         accessibilityIgnoresInvertColors
         style={{
           width: Math.round(18 * scale),

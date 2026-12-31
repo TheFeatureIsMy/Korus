@@ -347,14 +347,12 @@ export function LicenseDetailScreen() {
   );
 }
 
-const LEGAL_URL = "https://t3.codes/legal";
+const LEGAL_URL = "https://github.com/TheFeatureIsMy/Korus/blob/main/LICENSE";
 
-// apps/mobile's legal-document-url allow list: the legal index and the pages it links to.
+// apps/mobile's legal-document-url allow list: the legal pages shown in the WebView.
 const LEGAL_DOCUMENT_URLS = [
   LEGAL_URL,
-  "https://t3.codes/privacy-policy",
-  "https://t3.codes/terms-of-service",
-  "https://t3.codes/security-policy",
+  "https://github.com/TheFeatureIsMy/Korus/blob/main/SECURITY.md",
 ];
 
 function isLegalDocumentUrl(value: string): boolean {

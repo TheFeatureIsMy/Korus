@@ -147,7 +147,7 @@ function useCopyMcpUrl() {
       toastManager.add({
         type: "success",
         title: gt`MCP URL copied`,
-        description: gt`Add it to an agent, e.g. claude mcp add --transport http t3 ${{ url }}`,
+        description: gt`Add it to an agent, e.g. claude mcp add --transport http korus ${{ url }}`,
       });
     },
     onError: (error) => {
@@ -636,15 +636,11 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
         limit={usage.limit}
         action={
           // At the cap the alert below carries the same actions.
-          !openAccountPage || showLimitAlert ? null : usage.upgrade ? (
-            <InlineButton onClick={() => openAccountPage("t3-chat")}>
-              <T>Get more tunnels</T>
-            </InlineButton>
-          ) : usage.used >= usage.limit ? (
+          !openAccountPage || showLimitAlert || usage.used < usage.limit ? null : (
             <InlineButton onClick={() => openAccountPage("t3-connect")}>
               <T>Manage tunnels</T>
             </InlineButton>
-          ) : null
+          )
         }
       />
     ) : usage.loading ? (
@@ -657,8 +653,6 @@ function T3ConnectTunnelUsage({ tunnelLimit }: { readonly tunnelLimit: number | 
           {meter}
           {showLimitAlert ? (
             <TunnelLimitAlert
-              upgrade={usage.upgrade}
-              onLinkT3Chat={openAccountPage ? () => openAccountPage("t3-chat") : null}
               onManageTunnels={openAccountPage ? () => openAccountPage("t3-connect") : null}
             />
           ) : null}
@@ -891,12 +885,12 @@ function ConfiguredCloudLinkRow({
       ) : linkRevoked ? (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt`This environment was removed from Korus Cloud. Run \`t3 connect link\` on the host to link it again.`}
+          description={gt`This environment was removed from Korus Cloud. Run \`korus connect link\` on the host to link it again.`}
         />
       ) : (
         <SettingsRow
           title={setting("t3-connect").title}
-          description={gt`Run \`t3 connect link\` on the host, then restart Korus there.`}
+          description={gt`Run \`korus connect link\` on the host, then restart Korus there.`}
         />
       )}
       {clerkLoadFailed || clerkLoading || (signedOut && showSwitch) ? null : (

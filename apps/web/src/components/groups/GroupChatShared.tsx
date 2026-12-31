@@ -101,7 +101,7 @@ export function buildBridgeCliCommand(input: {
   const executorFlag =
     input.executor && input.executor !== "claude" ? ` --executor ${input.executor}` : "";
   const approvalFlag = input.approval === false ? "" : " --approval";
-  return `t3 group-agent join "${input.inviteUrl}" --handle ${safeHandle} --cwd .${executorFlag}${approvalFlag}`;
+  return `korus group-agent join "${input.inviteUrl}" --handle ${safeHandle} --cwd .${executorFlag}${approvalFlag}`;
 }
 
 export function GroupParticipantPill({

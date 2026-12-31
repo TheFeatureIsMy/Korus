@@ -234,7 +234,10 @@ describe("DesktopLinuxUrlHandler", () => {
           "/home/alice/.local/share/applications/com.t3tools.T3Code.desktop",
         );
         assert.include(recorded.files[0]?.content, `Exec=${HANDLER_PATH} %U`);
-        assert.include(recorded.files[0]?.content, "MimeType=x-scheme-handler/t3code;");
+        assert.include(
+          recorded.files[0]?.content,
+          "MimeType=x-scheme-handler/t3code;x-scheme-handler/korus;",
+        );
         assert.deepEqual(recorded.commands, [
           {
             command: "update-desktop-database",
@@ -243,6 +246,10 @@ describe("DesktopLinuxUrlHandler", () => {
           {
             command: "xdg-mime",
             args: ["default", "com.t3tools.T3Code.desktop", "x-scheme-handler/t3code"],
+          },
+          {
+            command: "xdg-mime",
+            args: ["default", "com.t3tools.T3Code.desktop", "x-scheme-handler/korus"],
           },
         ]);
       });
@@ -273,6 +280,7 @@ describe("DesktopLinuxUrlHandler", () => {
           displayName: "T3 Code (Alpha)",
           execTarget: process.execPath,
           scheme: "t3code",
+          extraSchemes: ["korus"],
           iconPath: "/home/alice/.local/share/icons/com.t3tools.T3Code.desktop.png",
         }),
       );
@@ -299,7 +307,7 @@ describe("DesktopLinuxUrlHandler", () => {
 
       assert.deepEqual(
         desktopDatabaseFailed.commands.map(({ command }) => command),
-        ["update-desktop-database", "xdg-mime"],
+        ["update-desktop-database", "xdg-mime", "xdg-mime"],
       );
       assert.equal(xdgMimeFailed.files.length, 1);
       assert.deepEqual(writeFailed.commands, []);

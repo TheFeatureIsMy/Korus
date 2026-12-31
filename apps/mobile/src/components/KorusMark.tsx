@@ -4,7 +4,7 @@ import { withUniwind } from "uniwind";
 
 const ThemedPath = withUniwind(Path);
 
-export function T3Wordmark(props: {
+export function KorusMark(props: {
   readonly height: number;
   readonly color?: ColorValue;
   readonly colorClassName?: string;

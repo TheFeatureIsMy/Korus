@@ -405,7 +405,7 @@ function EnvironmentGroupsSection(props: { readonly target: SettingsTarget }) {
             m(msg("Set reachable host URL")),
             m(
               msg(
-                "Enter your reachable HTTPS host URL (for example https://t3.example.com) first so the invite link includes your domain.",
+                "Enter your reachable HTTPS host URL (for example https://korus.example.com) first so the invite link includes your domain.",
               ),
             ),
             [{ title: m(msg("Done")) }],

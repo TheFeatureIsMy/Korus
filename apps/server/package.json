@@ -3,6 +3,7 @@
   "version": "0.1.14",
   "license": "MIT",
   "bin": {
+    "korus": "./dist/bin.mjs",
     "t3": "./dist/bin.mjs",
     "xcode": "./dist/bin.mjs"
   },

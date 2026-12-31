@@ -19,8 +19,9 @@ export function InstallT3Commands({
       <CommandBlock command={command} />
       <p className="text-xs text-muted-foreground">
         <T>
-          Run this on the computer hosting your workspace. If <code className="font-mono">t3</code>{" "}
-          is not on your PATH, add <code className="font-mono">~/.local/bin</code> or use{" "}
+          Run this on the computer hosting your workspace. If{" "}
+          <code className="font-mono">korus</code> is not on your PATH, add{" "}
+          <code className="font-mono">~/.local/bin</code> or use{" "}
           <code className="font-mono">npx t3@latest</code>.
         </T>
       </p>

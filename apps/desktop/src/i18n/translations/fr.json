@@ -1,368 +1,188 @@
 {
-  "7a34a7d1bc90c5d5": "Échec du démarrage de Korus",
-  "eb7a98801da6a8d7": "Ce home T3 n’est pas disponible",
-  "0d4569fb5cff90e0": "Recherche d’une version plus récente…",
-  "be924a534cb8ecc5": [
-    "La version ",
-    [
-      "version"
-    ],
-    " est disponible. Elle peut contenir un correctif."
-  ],
-  "72dea87608e4858d": [
-    "Mettre à jour vers ",
-    [
-      "version"
-    ]
-  ],
-  "4d0a943be3648f0e": [
-    "Téléchargement de ",
-    [
-      "version"
-    ],
-    ". Korus redémarrera une fois le téléchargement terminé."
-  ],
+  "7a34a7d1bc90c5d5": "Korus failed to start",
+  "14235bf52c79b8bb": "Ce home Korus n’est pas disponible",
+  "0d4569fb5cff90e0": "Checking for a newer version…",
+  "be924a534cb8ecc5": ["Version ", ["version"], " is available. It can contain a fix."],
+  "72dea87608e4858d": ["Update to ", ["version"]],
+  "4d0a943be3648f0e": ["Downloading ", ["version"], ". Korus restarts when the download is done."],
   "19510506a882d1b3": [
-    "Téléchargement de ",
-    [
-      "version"
-    ],
+    "Downloading ",
+    ["version"],
     " (",
-    [
-      "percent"
-    ],
-    " %). Korus redémarrera une fois le téléchargement terminé."
+    ["percent"],
+    "%). Korus restarts when the download is done."
   ],
   "bf2b26aeee1552f1": [
-    "La version ",
-    [
-      "version"
-    ],
-    " a démarré correctement sur cet ordinateur. Téléchargez-la et installez-la pour y revenir."
+    "Version ",
+    ["version"],
+    " started correctly on this computer. Download it and install it to go back."
   ],
-  "518893f91e445430": [
-    "Télécharger ",
-    [
-      "version"
-    ]
-  ],
-  "60372d4553a730fd": "Obtenez une autre version depuis la page des versions.",
-  "c53bda742e62e95f": "Ouvrir les versions",
-  "4b4f289337b19e8c": "Consultez les journaux ci-dessous ou copiez les détails pour diagnostiquer l’échec du démarrage.",
-  "583e76b74029604a": "La politique gérée de votre organisation a empêché Korus de démarrer. Envoyez les détails ci-dessous à votre administrateur informatique.",
-  "d957dc8ddc1d94b8": "Korus n’a pas pu démarrer",
-  "2a1bb6d6e945a5e9": "Copier les détails",
-  "36376190a4b2e0fa": "Quitter",
-  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "518893f91e445430": ["Download ", ["version"]],
+  "60372d4553a730fd": "Get a different version from the releases page.",
+  "c53bda742e62e95f": "Open releases",
+  "4b4f289337b19e8c": "Check the logs below or copy details to diagnose the startup failure.",
+  "583e76b74029604a": "Your organization's managed policy stopped Korus from starting. Send the details below to your IT administrator.",
+  "d957dc8ddc1d94b8": "Korus could not start",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "36376190a4b2e0fa": "Quit",
+  "8ac85f6f6b935f15": "The server wrote no output.",
   "b93c08636be37942": [
     "Version ",
-    [
-      "version"
-    ],
-    ". Korus réessaie en arrière-plan. Journaux : ",
-    [
-      "logDir"
-    ]
+    ["version"],
+    ". Korus tries again in the background. Logs: ",
+    ["logDir"]
   ],
-  "4f12f349194f1c68": "Le backend WSL est toujours indisponible",
-  "0f1c04dce7560db0": "Korus utilisera le backend Windows pour ce lancement et réessaiera WSL au prochain démarrage de l’app.",
-  "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
-  "3ca3653f1b2cd6f8": "Retour au backend Windows pour que Korus puisse s’ouvrir. Réactivez le backend WSL depuis Paramètres > Partage et accès une fois la distribution WSL réparée.",
-  "1f564cbc8f7f39dc": "Un autre serveur Korus, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `t3 update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `t3 service uninstall` puis, si besoin, réinstallez avec `t3 service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `t3` est absent ou obsolète, et passez `--base-dir` avec le home T3 du service à chaque commande. Rouvrez ensuite Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
-  "312e341e694afe62": [
-    "Le service en arrière-plan de Korus utilise ce home T3 (PID ",
-    [
-      "pid"
-    ],
+  "4f12f349194f1c68": "WSL backend is still unavailable",
+  "0f1c04dce7560db0": "Korus will use the Windows backend for this launch and retry WSL the next time the app starts.",
+  "1d2cdba7f33a334f": "WSL backend couldn't start",
+  "3ca3653f1b2cd6f8": "Falling back to the Windows backend so Korus can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
+  "007cb14dd0b1fbb4": "Un autre serveur Korus, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou essayez `korus update`. Si l’ancien lanceur ne peut pas se mettre à jour, exécutez `korus service uninstall` puis, si besoin, réinstallez avec `korus service install` depuis une CLI à jour. Utilisez `npx t3@latest` si `korus` est absent ou obsolète, et passez `--base-dir` avec le home Korus du service à chaque commande. Rouvrez ensuite Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
+  "b34a078a282c8675": [
+    "Le service en arrière-plan de Korus utilise ce home Korus (PID ",
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     ", version ",
-    [
-      "version"
-    ],
-    "). Arrêtez-le avec `t3 service uninstall` en passant `--base-dir` avec ce home T3, puis rouvrez Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    ["version"],
+    "). Arrêtez-le avec `korus service uninstall` en passant `--base-dir` avec ce home Korus, puis rouvrez Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "fa2e881d866e600e": [
-    "Le service en arrière-plan de Korus utilise ce home T3 (PID ",
-    [
-      "pid"
-    ],
+  "75e3f9c635700b3d": [
+    "Le service en arrière-plan de Korus utilise ce home Korus (PID ",
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
-    "). Arrêtez-le avec `t3 service uninstall` en passant `--base-dir` avec ce home T3, puis rouvrez Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+    ["port"],
+    "). Arrêtez-le avec `korus service uninstall` en passant `--base-dir` avec ce home Korus, puis rouvrez Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "2aa9cb8069e0bb5c": [
-    "Un autre serveur Korus (par exemple `t3 serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
-    [
-      "pid"
-    ],
+  "ad141e505e0ebd5a": [
+    "Un autre serveur Korus (par exemple `korus serve`, ou un serveur démarré via SSH) utilise ce home Korus (PID ",
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     ", version ",
-    [
-      "version"
-    ],
+    ["version"],
     "). Si une app Korus sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "3aa8d058c4de9516": [
-    "Un autre serveur Korus (par exemple `t3 serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
-    [
-      "pid"
-    ],
+  "2e755984a8718bac": [
+    "Un autre serveur Korus (par exemple `korus serve`, ou un serveur démarré via SSH) utilise ce home Korus (PID ",
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     "). Si une app Korus sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Korus. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
-  "bec9cd92b8557fb9": "Configurer l’accessibilité",
-  "b4083a48aa3b4572": "Configurer l’accès complet au disque",
-  "399c67c8d01fcfa7": "Fermer l’assistant d’autorisations",
-  "6fddd68bcd800f6b": "↑ Faites glisser Korus dans la liste ci-dessus",
-  "84179a2cd9134b49": "Faites glisser Korus vers Réglages Système, ou cliquez pour l’afficher dans le Finder",
-  "8930286b4c6e67d8": "Aucune autorité de confiance n’a émis ce certificat.",
-  "fafa28a9a0c86ad8": "Ce certificat ne correspond pas à cette adresse.",
-  "534feb3050ddeb82": "Ce certificat a expiré ou n’est pas encore valide.",
-  "b5c3a0e2519a5be0": [
-    [
-      "origin"
-    ],
-    " veut utiliser votre caméra et votre micro"
-  ],
-  "b1ae3d5ae4066f18": [
-    [
-      "origin"
-    ],
-    " veut utiliser votre micro"
-  ],
-  "fae6dfa023d0a4a4": [
-    [
-      "origin"
-    ],
-    " veut utiliser votre caméra"
-  ],
-  "a9f268a15acae393": "macOS a empêché Korus d’utiliser votre caméra et votre micro",
-  "b1f39834b6c618c1": "macOS a empêché Korus d’utiliser votre micro",
-  "581687d8b190d6c0": "macOS a empêché Korus d’utiliser votre caméra",
-  "c345d00924a92be1": "Ouvrir",
-  "744985ab3a0d1e4e": "Annuler",
-  "7fbe6d61df6b59b8": [
-    "Ouvrir ce lien ",
-    [
-      "protocol"
-    ],
-    " ?"
-  ],
-  "e2bde7802b0fb8b2": [
-    "Une page du navigateur veut ouvrir une autre application :\n\n",
-    [
-      "url"
-    ]
-  ],
-  "c4e4ae0b8fe1b147": "Faire confiance et mémoriser",
-  "1c99bdb4ea717497": [
-    [
-      "host"
-    ],
-    " a un certificat non fiable"
-  ],
-  "cf80c5ce72c27154": [
-    "Délivré à : ",
-    [
-      "name"
-    ]
-  ],
-  "b6276c40af82225c": [
-    "Délivré par : ",
-    [
-      "name"
-    ]
-  ],
-  "d6aea91e5a2a33c0": [
-    "Valide : ",
-    [
-      "start"
-    ],
-    " – ",
-    [
-      "end"
-    ]
-  ],
-  "b6885e2f5a4dda1a": [
-    "Empreinte : ",
-    [
-      "fingerprint"
-    ]
-  ],
-  "adb80c5e0028772a": "Faites-lui confiance uniquement si vous savez que ce certificat appartient au site. Effacer les cookies de ce profil de navigateur l’oublie.",
-  "08b5d738539b7463": [
-    "Impossible de faire confiance au certificat de ",
-    [
-      "host"
-    ]
-  ],
-  "baaf3ec4a49de1d0": "Korus n’a pas pu enregistrer cette approbation, la page reste donc bloquée. Vérifiez que le disque n’est pas plein et que son dossier de données est accessible en écriture, puis réessayez.",
-  "68efd8afc5acda41": "Autoriser",
-  "b99b41c2bbd45a69": "Bloquer",
-  "50f30c68d9047924": [
-    [
-      "origin"
-    ],
-    " souhaite connaître votre position"
-  ],
-  "d2531b5fc19c58b3": [
-    [
-      "origin"
-    ],
-    " veut voir le texte et les images copiés dans le presse-papiers"
-  ],
+  "90ccaf218f2b1927": "Set up Screen Recording",
+  "bec9cd92b8557fb9": "Set up Accessibility",
+  "b4083a48aa3b4572": "Set up Full Disk Access",
+  "399c67c8d01fcfa7": "Close permission helper",
+  "6fddd68bcd800f6b": "↑ Drag Korus into the list above",
+  "84179a2cd9134b49": "Drag Korus to System Settings, or click to reveal in Finder",
+  "8930286b4c6e67d8": "No trusted authority issued this certificate.",
+  "fafa28a9a0c86ad8": "This certificate is not for this address.",
+  "534feb3050ddeb82": "This certificate has expired or is not valid yet.",
+  "b5c3a0e2519a5be0": [["origin"], " wants to use your camera and microphone"],
+  "b1ae3d5ae4066f18": [["origin"], " wants to use your microphone"],
+  "fae6dfa023d0a4a4": [["origin"], " wants to use your camera"],
+  "a9f268a15acae393": "macOS blocked Korus from using your camera and microphone",
+  "b1f39834b6c618c1": "macOS blocked Korus from using your microphone",
+  "581687d8b190d6c0": "macOS blocked Korus from using your camera",
+  "c345d00924a92be1": "Open",
+  "744985ab3a0d1e4e": "Cancel",
+  "7fbe6d61df6b59b8": ["Open this ", ["protocol"], " link?"],
+  "e2bde7802b0fb8b2": ["A page in the browser wants to open another application:\n\n", ["url"]],
+  "c4e4ae0b8fe1b147": "Trust and Remember",
+  "1c99bdb4ea717497": [["host"], " has an untrusted certificate"],
+  "cf80c5ce72c27154": ["Issued to: ", ["name"]],
+  "b6276c40af82225c": ["Issued by: ", ["name"]],
+  "d6aea91e5a2a33c0": ["Valid: ", ["start"], " – ", ["end"]],
+  "b6885e2f5a4dda1a": ["Fingerprint: ", ["fingerprint"]],
+  "adb80c5e0028772a": "Trust it only if you know this certificate belongs to the site. Clearing this browser profile's cookies forgets it.",
+  "08b5d738539b7463": ["Could not trust the certificate for ", ["host"]],
+  "baaf3ec4a49de1d0": "Korus could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
+  "68efd8afc5acda41": "Allow",
+  "b99b41c2bbd45a69": "Block",
+  "50f30c68d9047924": [["origin"], " wants to know your location"],
+  "d2531b5fc19c58b3": [["origin"], " wants to see text and images copied to the clipboard"],
   "e65bbe9fcd576a10": "OK",
-  "42fb6c5e91eee0da": "Autorisez Korus dans Réglages Système › Confidentialité et sécurité, puis redémarrez Korus.",
-  "2605288cfd106cc8": [
-    "Aperçu · ",
-    [
-      "title"
-    ]
-  ],
-  "5fc83e63e028cfed": "Aperçu du navigateur",
-  "9a977b37cce7d9ea": "Clé d’accès sans nom",
-  "8cfcc2b2943aae3e": "Choisir une clé d’accès",
+  "42fb6c5e91eee0da": "Allow Korus in System Settings › Privacy & Security, then restart Korus.",
+  "2605288cfd106cc8": ["Preview · ", ["title"]],
+  "5fc83e63e028cfed": "Browser preview",
+  "9a977b37cce7d9ea": "Unnamed passkey",
+  "8cfcc2b2943aae3e": "Choose a passkey",
   "936b24e87270b744": "Nightly",
   "e0b83984bb26f730": "Stable",
-  "401d077e95c45668": "Vous êtes à jour !",
-  "fe63105e473e8074": [
-    "Korus ",
-    [
-      "version"
-    ],
-    " est actuellement la version la plus récente."
-  ],
-  "bc180ba81f137d59": "Mise à jour disponible",
-  "49cfaee07fb95f4e": "Une nouvelle version de Korus est disponible.",
-  "c8b0d72be14570d4": [
-    "Korus ",
-    [
-      "version"
-    ],
-    " est disponible."
-  ],
-  "dc1c0eb62bf76f13": [
-    "Vous utilisez Korus ",
-    [
-      "version"
-    ],
-    "."
-  ],
-  "716c7a6c7bba40ad": "Télécharger",
-  "e821adbeb7085e2f": "Plus tard",
-  "6b1b0f96f8c91702": "Téléchargement de la mise à jour",
-  "0756008f50e59459": "Une nouvelle version de Korus est déjà en cours de téléchargement.",
-  "ce2f45766ddec812": [
-    "Korus ",
-    [
-      "version"
-    ],
-    " est déjà en cours de téléchargement."
-  ],
-  "e53efea34895f488": "Mise à jour prête",
-  "4d593f0fb0297f85": "Une nouvelle version de Korus est prête à être installée.",
-  "434973c36bc18df2": [
-    "Korus ",
-    [
-      "version"
-    ],
-    " est prêt à être installé."
-  ],
-  "2c465fe62cfc522c": "Korus va redémarrer pour l’installer. Les tâches en cours seront interrompues.",
-  "2a756fa33474e953": "Redémarrer",
-  "ff98238d55935e08": "Échec de la recherche de mises à jour",
-  "fd5639b545281ae6": "Impossible de rechercher des mises à jour.",
+  "401d077e95c45668": "You're up to date!",
+  "fe63105e473e8074": ["Korus ", ["version"], " is currently the newest version available."],
+  "bc180ba81f137d59": "Update available",
+  "49cfaee07fb95f4e": "A new version of Korus is available.",
+  "c8b0d72be14570d4": ["Korus ", ["version"], " is available."],
+  "dc1c0eb62bf76f13": ["You're running Korus ", ["version"], "."],
+  "716c7a6c7bba40ad": "Download",
+  "e821adbeb7085e2f": "Later",
+  "6b1b0f96f8c91702": "Update downloading",
+  "0756008f50e59459": "A new version of Korus is already downloading.",
+  "ce2f45766ddec812": ["Korus ", ["version"], " is already downloading."],
+  "e53efea34895f488": "Update ready",
+  "4d593f0fb0297f85": "A new version of Korus is ready to install.",
+  "434973c36bc18df2": ["Korus ", ["version"], " is ready to install."],
+  "2c465fe62cfc522c": "Korus will restart to install it. Any running tasks will be interrupted.",
+  "2a756fa33474e953": "Restart",
+  "ff98238d55935e08": "Update check failed",
+  "fd5639b545281ae6": "Could not check for updates.",
   "e370358afa225f8f": [
-    "Cette version ",
-    [
-      "build"
-    ],
-    " ne peut pas se mettre à jour seule depuis le canal ",
-    [
-      "saved"
-    ],
-    ". Remettez le canal de mise à jour sur ",
-    [
-      "build"
-    ],
-    ", ou utilisez Consulter à côté de Canal de mise à jour pour relancer le passage à ",
-    [
-      "saved"
-    ],
+    "This ",
+    ["build"],
+    " build can't update from the ",
+    ["saved"],
+    " track on its own. Switch the update track back to ",
+    ["build"],
+    ", or use Review beside Update track to retry the switch to ",
+    ["saved"],
     "."
   ],
-  "1f5f812f6dfbddce": "Une erreur inconnue s’est produite. Veuillez réessayer plus tard.",
-  "21f3082feec7a4a3": "Mises à jour indisponibles",
-  "f50c240922fc42a6": "Les mises à jour automatiques ne sont pas disponibles pour le moment.",
-  "461d2709ee66419a": [
-    "À propos de ",
-    [
-      "appName"
-    ]
-  ],
-  "7899be6b2ab267c9": "Rechercher des mises à jour...",
-  "87111169e6f002e4": "Paramètres...",
+  "1f5f812f6dfbddce": "An unknown error occurred. Please try again later.",
+  "21f3082feec7a4a3": "Updates unavailable",
+  "f50c240922fc42a6": "Automatic updates are not available right now.",
+  "461d2709ee66419a": ["About ", ["appName"]],
+  "7899be6b2ab267c9": "Check for Updates...",
+  "87111169e6f002e4": "Settings...",
   "4a68edd86ac8138e": "Services",
-  "ea5807311cde5ccb": [
-    "Masquer ",
-    [
-      "appName"
-    ]
-  ],
-  "ed6261c81e85b1be": "Masquer les autres",
-  "683ee862a8f20cb3": "Tout afficher",
-  "3b81d07d6c446645": [
-    "Quitter ",
-    [
-      "appName"
-    ]
-  ],
-  "0d91c5bf1f88e860": "Fichier",
-  "3d4f5cfdfbc1ee83": "Fermer les outils de développement",
-  "2fc9e196cf9b50a6": "Fermer la fenêtre",
-  "e0475c1e40e72822": "Quitter",
-  "f0a4283faf8a9b3e": "Quitter",
-  "77e5b4caff8b68af": "Édition",
-  "cb7c384358c99ef5": "Annuler",
-  "8b7c108f4c450ea9": "Rétablir",
-  "6b66a40eb1b6de36": "Couper",
-  "f1c4123bdda8f587": "Copier",
-  "0b59c01867047580": "Coller",
-  "875c75f97723efa8": "Coller en texte brut",
-  "2d865f0f73e3358d": "Supprimer",
-  "063d52948fe3de2b": "Tout sélectionner",
-  "48b3cd9af32266c7": "Parole",
-  "1314a9133a4e95ce": "Démarrer la lecture",
-  "bfea98a52f6d0ffa": "Arrêter la lecture",
-  "4590a513415c6cef": "Présentation",
-  "cc423ba542c74378": "Recharger",
-  "f3ff0e3448460f67": "Forcer le rechargement",
-  "27887a295c8c4ffa": "Afficher/masquer les outils de développement",
-  "3f9808d216329e7f": "Taille réelle",
-  "02adc8412a6aa3bf": "Zoom avant",
-  "5cba23e34a00dd4f": "Zoom arrière",
-  "f2a4757041c347dd": "Activer/désactiver le plein écran",
-  "9729883c44cfa502": "Fenêtre",
-  "8a377dbaf8e3aa33": "Réduire",
+  "ea5807311cde5ccb": ["Hide ", ["appName"]],
+  "ed6261c81e85b1be": "Hide Others",
+  "683ee862a8f20cb3": "Show All",
+  "3b81d07d6c446645": ["Quit ", ["appName"]],
+  "0d91c5bf1f88e860": "File",
+  "3d4f5cfdfbc1ee83": "Close Developer Tools",
+  "2fc9e196cf9b50a6": "Close Window",
+  "e0475c1e40e72822": "Exit",
+  "f0a4283faf8a9b3e": "Quit",
+  "77e5b4caff8b68af": "Edit",
+  "cb7c384358c99ef5": "Undo",
+  "8b7c108f4c450ea9": "Redo",
+  "6b66a40eb1b6de36": "Cut",
+  "f1c4123bdda8f587": "Copy",
+  "0b59c01867047580": "Paste",
+  "875c75f97723efa8": "Paste as Text",
+  "2d865f0f73e3358d": "Delete",
+  "063d52948fe3de2b": "Select All",
+  "48b3cd9af32266c7": "Speech",
+  "1314a9133a4e95ce": "Start Speaking",
+  "bfea98a52f6d0ffa": "Stop Speaking",
+  "4590a513415c6cef": "View",
+  "cc423ba542c74378": "Reload",
+  "f3ff0e3448460f67": "Force Reload",
+  "27887a295c8c4ffa": "Toggle Developer Tools",
+  "3f9808d216329e7f": "Actual Size",
+  "02adc8412a6aa3bf": "Zoom In",
+  "5cba23e34a00dd4f": "Zoom Out",
+  "f2a4757041c347dd": "Toggle Full Screen",
+  "9729883c44cfa502": "Window",
+  "8a377dbaf8e3aa33": "Minimize",
   "e70c04e71faf3b55": "Zoom",
-  "212f81a832f97856": "Tout ramener au premier plan",
-  "b6cdad5a66a21f36": "Aide",
-  "45e4a6de6b15817b": "Aucune suggestion",
-  "65f3b974446a77d7": "Copier le lien",
-  "699e785bd8e7ccee": "Copier l’adresse e-mail",
-  "7b82ecc522028dbb": "Copier l’image",
-  "a99041bf11de0677": "Configuration du bureau",
+  "212f81a832f97856": "Bring All to Front",
+  "b6cdad5a66a21f36": "Help",
+  "45e4a6de6b15817b": "No suggestions",
+  "65f3b974446a77d7": "Copy Link",
+  "699e785bd8e7ccee": "Copy Email Address",
+  "7b82ecc522028dbb": "Copy Image",
+  "a99041bf11de0677": "Desktop config",
   "4188ef53a7b02ef1": "Images"
 }

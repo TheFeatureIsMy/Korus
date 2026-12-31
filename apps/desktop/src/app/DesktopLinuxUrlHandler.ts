@@ -80,6 +80,7 @@ export function renderUrlHandlerDesktopEntry(input: {
   readonly displayName: string;
   readonly execTarget: string;
   readonly scheme: string;
+  readonly extraSchemes?: ReadonlyArray<string>;
   readonly iconPath?: string;
 }): string {
   return [
@@ -91,7 +92,7 @@ export function renderUrlHandlerDesktopEntry(input: {
     "Terminal=false",
     "NoDisplay=true",
     "StartupNotify=false",
-    `MimeType=x-scheme-handler/${input.scheme};`,
+    `MimeType=${[input.scheme, ...(input.extraSchemes ?? [])].map((s) => `x-scheme-handler/${s}`).join(";")};`,
     "",
   ].join("\n");
 }
@@ -196,6 +197,7 @@ export const make = Effect.gen(function* () {
   const assets = yield* DesktopAssets.DesktopAssets;
 
   const scheme = ElectronProtocol.getDesktopScheme(environment.isDevelopment);
+  const extraSchemes = environment.isDevelopment ? ["korus-dev"] : ["korus"];
   const desktopEntryPath = environment.path.join(
     environment.linuxApplicationsDir,
     environment.linuxDesktopEntryName,
@@ -242,6 +244,7 @@ export const make = Effect.gen(function* () {
       displayName: environment.displayName,
       execTarget,
       scheme,
+      extraSchemes,
       ...(environment.isPackaged ? { iconPath } : {}),
     });
     // Avoid truncating the pre-ready entry while the portal may be reading it.
@@ -350,39 +353,40 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  const setDefaultHandler = Effect.scoped(
-    Effect.gen(function* () {
-      const command = ChildProcess.make(
-        "xdg-mime",
-        ["default", environment.linuxDesktopEntryName, `x-scheme-handler/${scheme}`],
-        {
-          stdin: "ignore",
-          stdout: "ignore",
-          stderr: "ignore",
-          forceKillAfter: "1 second",
-        },
-      );
-      const handle = yield* spawner.spawn(command);
-      const exitCode = yield* handle.exitCode.pipe(Effect.timeout("5 seconds"));
-      if (exitCode !== 0) {
-        return yield* new DesktopLinuxUrlHandlerRegistrationError({
-          step: "set-default-handler",
-          scheme,
-          exitCode,
-        });
-      }
-    }),
-  ).pipe(
-    Effect.mapError((error) =>
-      isRegistrationError(error)
-        ? error
-        : new DesktopLinuxUrlHandlerRegistrationError({
+  const setDefaultHandlerFor = (targetScheme: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const command = ChildProcess.make(
+          "xdg-mime",
+          ["default", environment.linuxDesktopEntryName, `x-scheme-handler/${targetScheme}`],
+          {
+            stdin: "ignore",
+            stdout: "ignore",
+            stderr: "ignore",
+            forceKillAfter: "1 second",
+          },
+        );
+        const handle = yield* spawner.spawn(command);
+        const exitCode = yield* handle.exitCode.pipe(Effect.timeout("5 seconds"));
+        if (exitCode !== 0) {
+          return yield* new DesktopLinuxUrlHandlerRegistrationError({
             step: "set-default-handler",
-            scheme,
-            cause: error,
-          }),
-    ),
-  );
+            scheme: targetScheme,
+            exitCode,
+          });
+        }
+      }),
+    ).pipe(
+      Effect.mapError((error) =>
+        isRegistrationError(error)
+          ? error
+          : new DesktopLinuxUrlHandlerRegistrationError({
+              step: "set-default-handler",
+              scheme: targetScheme,
+              cause: error,
+            }),
+      ),
+    );
 
   const register = Effect.gen(function* () {
     if (environment.platform !== "linux") {
@@ -417,7 +421,18 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-    yield* setDefaultHandler;
+    yield* Effect.forEach([scheme, ...extraSchemes], (targetScheme) =>
+      setDefaultHandlerFor(targetScheme).pipe(
+        Effect.catch((error) =>
+          logWarning("URL scheme handler registration failed", {
+            scheme: targetScheme,
+            step: error.step,
+            message: error.message,
+            ...(error.exitCode === undefined ? {} : { exitCode: error.exitCode }),
+          }),
+        ),
+      ),
+    );
     yield* logInfo("registered URL scheme handler", { scheme });
   }).pipe(
     Effect.catch((error) =>

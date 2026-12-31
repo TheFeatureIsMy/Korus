@@ -2778,10 +2778,10 @@
   "cb9e410314e4d566": ["Korus Cloud could not reach ", ["host"], "'s tunnel"],
   "57925ca24a9e43f8": ["Korus on ", ["host"], " did not accept this device"],
   "c9622c22640bf207": ["Korus on ", ["host"], " did not answer"],
-  "bb54c41bcdcd711b": [
+  "c04d9fff629ecdd3": [
     "On ",
     ["host"],
-    ", check Settings > Sharing & access or run `t3 connect status`."
+    ", check Settings > Sharing & access or run `korus connect status`."
   ],
   "309e3760b9ad77a7": "Connect this device to the internet. Korus reconnects on its own.",
   "6ab8aa23d0fe9a61": "Wait a moment. Korus retries on its own.",
@@ -2798,7 +2798,13 @@
     ["host"],
     ", open Settings > Sharing & access and approve this device."
   ],
-  "f3e316ff9ac84c8f": ["Or run `t3 auth connect-device approve ", ["code"], "` on ", ["host"], "."],
+  "6ce156b8307c61c4": [
+    "Or run `korus auth connect-device approve ",
+    ["code"],
+    "` on ",
+    ["host"],
+    "."
+  ],
   "ff00141b35680c6e": ["Update Korus on ", ["host"], "."],
   "1bac9f2b328d0f1a": [
     "Turn on automatic date and time on this device and on ",
@@ -3003,15 +3009,6 @@
     "."
   ],
   "0eb6b4d6d8d550e8": ["Relay cannot provision the managed endpoint (", ["reason"], ")."],
-  "f3fa0abd89ff737f": [
-    "Relay refused the link: this account already has its maximum of ",
-    ["maxTunnels"],
-    " managed tunnels. Unlink an environment, or link a paid T3 Chat account in your Korus Cloud account settings on web or desktop. Pro raises the default limit to ",
-    ["pro"],
-    " and Premier to ",
-    ["premier"],
-    "."
-  ],
   "393dd3ea657c1ffd": [
     "Relay refused the link: this account already has its maximum of ",
     ["maxTunnels"],
@@ -3041,9 +3038,9 @@
   "fb761922741fe1c4": "Relay mobile device unregistration timed out.",
   "3f2f592f75954336": "Relay Live Activity registration timed out.",
   "0cf612f686bb2491": "Relay agent activity snapshot timed out.",
-  "aac81e62cf8cd19b": "Relay T3 Chat link lookup timed out.",
-  "fd16edb8e14be650": "Relay T3 Chat link request timed out.",
-  "3757a7e7e6614061": "Relay T3 Chat unlinking timed out.",
+  "bbcf078af7cadc5a": "Relay account link lookup timed out.",
+  "f69c7ff85712e1e3": "Relay account link request timed out.",
+  "dcd2426fa1a25821": "Relay account unlink timed out.",
   "ee5ae0984a30bebf": "Loading machine requests timed out.",
   "d9496b9763a7f3b3": "Adding the machine timed out.",
   "54466884913fc9fd": "Rejecting the machine timed out.",
@@ -3072,12 +3069,12 @@
   "ec24a20f52d9a3a9": "Could not register relay live activity:",
   "3b970dd08cd01ad7": "Could not read relay agent activity snapshot.",
   "07e22f29bc10acdc": "Could not read relay agent activity snapshot:",
-  "63e5559bcec057a3": "Could not read linked T3 Chat account.",
-  "023665709a4a8cce": "Could not read linked T3 Chat account:",
-  "95d4efeeb910db27": "Could not start T3 Chat linking.",
-  "2a84feba2a5a0f50": "Could not start T3 Chat linking:",
-  "2574c185a04794cc": "Could not unlink T3 Chat account.",
-  "9aede2e3f482a399": "Could not unlink T3 Chat account:",
+  "8150e37180bf323d": "Could not read linked account.",
+  "175040112f010511": "Could not read linked account:",
+  "9bb12c7ed12d71a0": "Could not start account linking.",
+  "8f9b50bc11bf0f4a": "Could not start account linking:",
+  "5ff780e85adb5bab": "Could not unlink account.",
+  "e9bbc6aca4a29e95": "Could not unlink account:",
   "3fee85a44fb6e14e": "Could not load machine requests.",
   "56aab9a5adf8bd92": "Could not load machine requests:",
   "64d07c90396d11ae": "Could not add the machine.",
@@ -3091,8 +3088,8 @@
   "6a5f009b560d2840": "Timed out obtaining the Korus Cloud session token.",
   "bb853dbcfeb2b145": "The Korus Cloud session token is unavailable.",
   "35f3a56bc9f085d2": "Sign in to Korus Cloud before deregistering an environment.",
-  "8593b7e8f04d450a": "Sign in to Korus Cloud before linking T3 Chat.",
-  "16830e899ccbf1f2": "Sign in to Korus Cloud before unlinking T3 Chat.",
+  "83dc78898c085ab2": "Sign in to Korus Cloud before linking an account.",
+  "2cc009f5d598f653": "Sign in to Korus Cloud before unlinking an account.",
   "a7da1b24376593a7": "Sign in to Korus Cloud before adding or rejecting a machine.",
   "6b78174dde6b3a9a": "Sign in to Korus Cloud before loading relay data.",
   "a77ce299cc635cd9": "Could not load Korus Cloud data.",
@@ -3166,7 +3163,7 @@
   "805d4132c9755233": "Versions have not been checked. Reconnect the host and check versions.",
   "ee8f10f9673d9aa2": "Update pending. Required tools will install automatically when next used. The host needs network access; an older install is not used as a fallback.",
   "97ecf466ac79272d": "Required tools are installed automatically when needed. Checking versions does not install or start anything.",
-  "6f99299bcc321604": "This environment's T3 server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.",
+  "365f890826a40c6a": "This environment's Korus server chooses device tool versions for itself and its SSH hosts. Update that server to receive newer tool versions; updating only your browser or mobile app does not update a remote server.",
   "eb6ece736b73c30b": "No DPoP signer is available to authorize the environment request.",
   "1cc3606699b32265": "Could not create the environment request authorization proof.",
   "80f2e896f90df81a": "The environment is not connected.",
@@ -3422,20 +3419,20 @@
   "bc5b3e98befaf0e5": ["Environment ", ["environmentId"], " is offline."],
   "a73d2c3ed489108b": ["Environment ", ["environmentId"], " is blocked."],
   "c1600e511e771dce": ["Environment ", ["environmentId"], " is not connected."],
-  "90164b8a5bf68c9f": [
-    "Could not confirm that the server resumed on t3@",
+  "11664695a85e0dd8": [
+    "Could not confirm that the server resumed on korus@",
     ["version"],
     ". Reconnect to check the update outcome."
   ],
-  "0c081aa150cccda2": [
-    "The t3@",
+  "f10eef77a5051063": [
+    "The korus@",
     ["version"],
     " update ended before the server accepted the restart."
   ],
   "a21dc78925a16ea3": "The desktop app resumed without installing the prepared update.",
-  "a39fc2719a7760d6": ["The t3@", ["version"], " update committed."],
-  "94a4108f41bb9fa7": ["The t3@", ["version"], " update rolled-back."],
-  "b0e78051d0f50f7d": ["The t3@", ["version"], " update failed."],
+  "e09674dca7e06c73": ["The korus@", ["version"], " update committed."],
+  "976f59a50fc4c8f6": ["The korus@", ["version"], " update rolled-back."],
+  "e08f32dfeaf19c1b": ["The korus@", ["version"], " update failed."],
   "271334d88b8554f9": "Server update failed.",
   "65a0c52354e19a48": [
     "This ",
@@ -4440,87 +4437,87 @@
       }
     ]
   ],
-  "f07ed192005ff2e7": [
+  "cc54f610aa6c0689": [
     [
       "status",
       "select",
       {
-        "completed": "Created T3 threads",
-        "declined": "Declined to create T3 threads",
-        "failed": "Failed to create T3 threads",
-        "inProgress": "Creating T3 threads",
-        "other": "Creating T3 threads",
-        "stopped": "Stopped creating T3 threads"
+        "completed": "Created Korus threads",
+        "declined": "Declined to create Korus threads",
+        "failed": "Failed to create Korus threads",
+        "inProgress": "Creating Korus threads",
+        "other": "Creating Korus threads",
+        "stopped": "Stopped creating Korus threads"
       }
     ]
   ],
-  "8cba2374c6af2325": [
+  "fca240bf150b8e0c": [
     [
       "status",
       "select",
       {
-        "completed": "Started a T3 thread",
-        "declined": "Declined to start a T3 thread",
-        "failed": "Failed to start a T3 thread",
-        "inProgress": "Starting a T3 thread",
-        "other": "Starting a T3 thread",
-        "stopped": "Stopped starting a T3 thread"
+        "completed": "Started a Korus thread",
+        "declined": "Declined to start a Korus thread",
+        "failed": "Failed to start a Korus thread",
+        "inProgress": "Starting a Korus thread",
+        "other": "Starting a Korus thread",
+        "stopped": "Stopped starting a Korus thread"
       }
     ]
   ],
-  "7143e444132a8d5a": [
+  "ab52623239e5a1c2": [
     [
       "status",
       "select",
       {
-        "completed": "Listed T3 threads",
-        "declined": "Declined to list T3 threads",
-        "failed": "Failed to list T3 threads",
-        "inProgress": "Listing T3 threads",
-        "other": "Listing T3 threads",
-        "stopped": "Stopped listing T3 threads"
+        "completed": "Listed Korus threads",
+        "declined": "Declined to list Korus threads",
+        "failed": "Failed to list Korus threads",
+        "inProgress": "Listing Korus threads",
+        "other": "Listing Korus threads",
+        "stopped": "Stopped listing Korus threads"
       }
     ]
   ],
-  "9361a5a94ab1a281": [
+  "ea3ee6ad8aacfa5e": [
     [
       "status",
       "select",
       {
-        "completed": "Read a T3 thread",
-        "declined": "Declined to read a T3 thread",
-        "failed": "Failed to read a T3 thread",
-        "inProgress": "Reading a T3 thread",
-        "other": "Reading a T3 thread",
-        "stopped": "Stopped reading a T3 thread"
+        "completed": "Read a Korus thread",
+        "declined": "Declined to read a Korus thread",
+        "failed": "Failed to read a Korus thread",
+        "inProgress": "Reading a Korus thread",
+        "other": "Reading a Korus thread",
+        "stopped": "Stopped reading a Korus thread"
       }
     ]
   ],
-  "6a0a61799496d235": [
+  "7adbd16ea2cb0d9f": [
     [
       "status",
       "select",
       {
-        "completed": "Sent to a T3 thread",
-        "declined": "Declined to send to a T3 thread",
-        "failed": "Failed to send to a T3 thread",
-        "inProgress": "Sending to a T3 thread",
-        "other": "Sending to a T3 thread",
-        "stopped": "Stopped sending to a T3 thread"
+        "completed": "Sent to a Korus thread",
+        "declined": "Declined to send to a Korus thread",
+        "failed": "Failed to send to a Korus thread",
+        "inProgress": "Sending to a Korus thread",
+        "other": "Sending to a Korus thread",
+        "stopped": "Stopped sending to a Korus thread"
       }
     ]
   ],
-  "3632732db1ce1416": [
+  "52f1fd44a1c567b0": [
     [
       "status",
       "select",
       {
-        "completed": "Waited for a T3 thread",
-        "declined": "Declined to wait for a T3 thread",
-        "failed": "Failed to wait for a T3 thread",
-        "inProgress": "Waiting for a T3 thread",
-        "other": "Waiting for a T3 thread",
-        "stopped": "Stopped waiting for a T3 thread"
+        "completed": "Waited for a Korus thread",
+        "declined": "Declined to wait for a Korus thread",
+        "failed": "Failed to wait for a Korus thread",
+        "inProgress": "Waiting for a Korus thread",
+        "other": "Waiting for a Korus thread",
+        "stopped": "Stopped waiting for a Korus thread"
       }
     ]
   ],
@@ -4552,17 +4549,17 @@
       }
     ]
   ],
-  "0f51af35ebc9e0b0": [
+  "166ddc64fc2a1d0d": [
     [
       "status",
       "select",
       {
-        "completed": "Requested an interrupt of a T3 thread",
-        "declined": "Declined to interrupt a T3 thread",
-        "failed": "Failed to interrupt a T3 thread",
-        "inProgress": "Interrupting a T3 thread",
-        "other": "Interrupting a T3 thread",
-        "stopped": "Stopped interrupting a T3 thread"
+        "completed": "Requested an interrupt of a Korus thread",
+        "declined": "Declined to interrupt a Korus thread",
+        "failed": "Failed to interrupt a Korus thread",
+        "inProgress": "Interrupting a Korus thread",
+        "other": "Interrupting a Korus thread",
+        "stopped": "Stopped interrupting a Korus thread"
       }
     ]
   ],
@@ -5210,17 +5207,17 @@
       }
     ]
   ],
-  "8b317df13b514c87": [
+  "afbf957dffdb85d8": [
     [
       "status",
       "select",
       {
-        "completed": "Updated T3 thread metadata",
-        "declined": "Declined to update T3 thread metadata",
-        "failed": "Failed to update T3 thread metadata",
-        "inProgress": "Updating T3 thread metadata",
-        "other": "Updating T3 thread metadata",
-        "stopped": "Stopped updating T3 thread metadata"
+        "completed": "Updated Korus thread metadata",
+        "declined": "Declined to update Korus thread metadata",
+        "failed": "Failed to update Korus thread metadata",
+        "inProgress": "Updating Korus thread metadata",
+        "other": "Updating Korus thread metadata",
+        "stopped": "Stopped updating Korus thread metadata"
       }
     ]
   ],
@@ -5607,7 +5604,7 @@
   "dd4c9171aa1932db": "Context handed off",
   "93518930036bf744": "Thread forked",
   "680804065f42e3a9": "Thread created",
-  "40a7e6fe2f6fce24": "Feedback for the T3 team",
+  "7de6dac786c06567": "Feedback for the Korus team",
   "fd895c390f33d87d": "Move this thread",
   "804788512db53b4b": ["Link ", ["target"]],
   "3731506899160dae": "Tool call",
@@ -5721,10 +5718,10 @@
   "a9f62447645eedf4": "This link names a pull request Korus cannot read.",
   "7e2a2a42f64ae9aa": "This link has no prompt.",
   "c6c6be92ced85295": "This link names a repository Korus cannot read.",
-  "f6dd82054d2c8b75": [
+  "691dceeac4e84bdb": [
     "After you stop, ",
     ["environment"],
-    " sends the recording to OpenRouter. OpenRouter chooses who runs your model. T3 requests zero data retention; your OpenRouter account may allow safety retention."
+    " sends the recording to OpenRouter. OpenRouter chooses who runs your model. Korus requests zero data retention; your OpenRouter account may allow safety retention."
   ],
   "3dddfb8a85fbfab9": [
     "After you stop, ",
@@ -5769,15 +5766,15 @@
   "40c8e225eed10ca7": "Update a scheduled task",
   "0e50139ae52e8574": "Delete a scheduled task",
   "426e688beafeafb5": "Ask for a secret",
-  "65c6ae1b8c479bd9": "Create T3 threads",
-  "0bf893cf81f4d690": "Start a T3 thread",
-  "991645bf3b64de7e": "List T3 threads",
-  "fd3ad10da61be23e": "Read a T3 thread",
-  "a4ec28193a956093": "Send to a T3 thread",
-  "aff5dac41c1f2c66": "Wait for a T3 thread",
+  "ad2b467fbe6f9eec": "Create Korus threads",
+  "1a9b42343a05b158": "Start a Korus thread",
+  "1df6fb88c0576e1a": "List Korus threads",
+  "7d2b4b29305c3cb4": "Read a Korus thread",
+  "fd294f10f504f90f": "Send to a Korus thread",
+  "c1cebfe3b1bcdb0d": "Wait for a Korus thread",
   "6c0f36e93d8e8707": "Stop a workflow",
   "ad9eee7524568002": "Update background waits",
-  "19b48fcc52328f1a": "Interrupt a T3 thread",
+  "7b4482447a9a5c9d": "Interrupt a Korus thread",
   "c2df5bdda884d8bc": "Hand off thread to a git worktree",
   "d27ed5407327d529": "Get thread worktree status",
   "fc504215ae399b8d": "Get preview browser status",
@@ -5824,7 +5821,7 @@
   "b8f026420851a65e": "Search thread content",
   "5f92fd5ae0997594": "Read thread transfers",
   "51dba0dc3fafe4af": "Organize a thread",
-  "aabc7679b1936396": "Update T3 thread metadata",
+  "87b49d6d19b813ce": "Update Korus thread metadata",
   "bfe15d7f26aa7012": "List workspace branches",
   "509b376752a0aaac": "List preview tabs",
   "289a225a6b746ff3": "Close a preview tab",
@@ -7314,15 +7311,16 @@
   "c65de112b48a66ed": "Add pairing link",
   "bc8ab792af1d656f": "Run on your computer:",
   "0ba14e4e920cfa00": "Or download the desktop app",
-  "ba4d203cd24d1ff7": [
-    "Run this on the computer hosting your workspace. If ",
+  "400a3cd260ce3f2f": [
+    "Run this on the computer hosting your workspace. If",
+    " ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "korus"
     },
+    " is not on your PATH, add",
     " ",
-    "is not on your PATH, add ",
     {
       "t": "code",
       "i": 2,
@@ -7778,7 +7776,7 @@
   "ec8df24926ead85a": [["serverLabel"], " update failed"],
   "29a18fcd5f9d57b0": [["serverLabel"], " updated"],
   "4b827101f8a6eebf": ["Desktop app relaunched on ", ["version"], "."],
-  "a3bb3a0a88263cca": ["Reconnected on t3@", ["version"], "."],
+  "bab3b15bcba58036": ["Reconnected on korus@", ["version"], "."],
   "90d7f42565532a9d": "Clipboard API is unavailable while copying update command.",
   "a44c52a5872e5f6a": "Failed to copy update command to the clipboard.",
   "d301890d58e8e79d": "Clipboard API is unavailable while copying relaunch command.",
@@ -7791,19 +7789,19 @@
   "4b615738deb70c94": "Update all",
   "fcd997c4fbc229c5": "Update command copied",
   "8b21f11b7c0996f8": "Relaunch command copied",
-  "9aebed060b7e8b35": [
+  "44c6d7c97fcaee80": [
     "Run `",
     ["command"],
     "` on ",
     ["serverLabel"],
-    ", then restart t3 with your usual options."
+    ", then restart korus with your usual options."
   ],
-  "966bdcf0e0beaf09": [
-    "Stop t3 on ",
+  "9d8a479706360443": [
+    "Stop korus on ",
     ["serverLabel"],
     ", then relaunch with `",
     ["command"],
-    "` using the same subcommand and options. This does not update an installed t3 command."
+    "` using the same subcommand and options. This does not update an installed korus command."
   ],
   "bb3c0629dd10fa7b": "Could not copy update command",
   "39c38c82760f8958": [
@@ -8623,13 +8621,13 @@
     ["label"],
     ", a different machine. Add it as its own environment instead."
   ],
-  "d9c41fb163fb5585": [
+  "3c70120c8e355bc6": [
     ["label"],
     " runs Korus ",
     ["serverVersion"],
     ", but this desktop is ",
     ["appVersion"],
-    ", and that server could not accept its pairing. Restart the T3 server on ",
+    ", and that server could not accept its pairing. Restart the Korus server on ",
     ["label"],
     " so it runs ",
     ["appVersion"],
@@ -9114,8 +9112,8 @@
   "1b97c33e42a717f1": "The draft's environment is unavailable for transcript cleanup.",
   "1db011556ef33d67": "The original transcript was added.",
   "6efe47ed9a984825": "Transcript cleanup failed",
-  "148bdf408bc16284": "The t3 command is unavailable.",
-  "1fd1fd941607f813": "Failed to load the t3 command state.",
+  "d65d18ea48ee41e9": "The korus command is unavailable.",
+  "e1cff71d09592052": "Failed to load the korus command state.",
   "9b0bc9933df21dd0": "Desktop network access is unavailable.",
   "cd762e21e23327b2": "Failed to load desktop server exposure state.",
   "fdc822182cb2f080": "Failed to load advertised desktop endpoints.",
@@ -9160,12 +9158,12 @@
   "47ab21883dc618d5": "Open this page in its own window",
   "9da717fbc5b08a6d": "For your safety, agent sign-ins cannot be approved inside another site.",
   "292e4d639a9c548c": "Could not load sign-in",
-  "a8a2b3f10923f3d5": "T3 Connect sign-in did not load. Check your connection, then try again.",
+  "0613d1375efe0cda": "Korus Cloud sign-in did not load. Check your connection, then try again.",
   "8083855caa76e0e9": "Agent sign-in",
-  "d932b7ebd3eaf0d5": "Connecting to T3 Connect",
+  "e8e1521dfda90fb8": "Connecting to Korus Cloud",
   "c676da8becd21c5a": "One moment while your account loads.",
   "d6c43dfe20214413": "Sign in to approve",
-  "28febb238a1a8954": "Sign in to T3 Connect with the account this environment is linked to.",
+  "4a77787b480c38d3": "Sign in to Korus Cloud with the account this environment is linked to.",
   "f1002e7e5d33605c": "Use a sign-in code instead",
   "5913b58cf86d9b58": "Use another account",
   "cbb0ab0547a749c5": "Read only",
@@ -9251,13 +9249,13 @@
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
   "e9f4b93c4ec30453": "Sign-in code",
-  "71026e188eb65686": [
+  "24484b958d7e3102": [
     "Get one from Use Korus in another app (MCP), Settings → Sharing & access, or",
     " ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3 auth pairing create"
+      "c": "korus auth pairing create"
     },
     " on this machine."
   ],
@@ -9801,7 +9799,7 @@
   "2b36dc7c5be8ad4e": "Next media",
   "49e543f73bb88d18": "Reconnect to this environment and open the media again.",
   "d6b607cda6d4b09c": "The environment returned an invalid media URL.",
-  "4e0710d19dfc2e7e": "Send this report to the T3 team?",
+  "cd4de5895dc13c6a": "Send this report to the Korus team?",
   "87d0ae0723ba75d1": "This is everything that leaves your machine. Nothing is sent unless you press Send.",
   "bf19826f81484328": "Include the conversation",
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
@@ -11699,11 +11697,11 @@
   "5f22769ea6e0ca23": "Mobile clients",
   "e3fdf96d0915cc82": "Mobile devices that get notifications from your environments.",
   "fe4e834cd36123fe": "No mobile clients",
-  "3260726e13a6882b": "Install T3 Code on your phone and sign in to T3 Connect to get push notifications and Live Activities.",
+  "ffea1f91712bad6d": "Install Korus on your phone and sign in to Korus Cloud to get push notifications and Live Activities.",
   "de111af2fe5653a6": "Could not load mobile clients",
-  "789f6d23627d33da": "T3 Connect settings",
-  "095fd3460c161958": "It's no longer on your T3 Connect account.",
-  "fba00de8e861f8c1": "T3 Connect settings",
+  "4dd0e36af8c4b28b": "Korus Cloud settings",
+  "21e94a780fd6253e": "It's no longer on your Korus Cloud account.",
+  "48163f75e626e77c": "Korus Cloud settings",
   "9bcc27e193d36027": [
     "Remove ",
     {
@@ -11713,8 +11711,8 @@
     " from this device?"
   ],
   "e4881cc289fa945c": "This forgets its pairing, credentials, and cached threads here.",
-  "eb464eca3db75e1b": [
-    "It stays on your T3 Connect account and keeps its host space. Deregister it in",
+  "c2d8b8c1ba63a36a": [
+    "It stays on your Korus Cloud account and keeps its host space. Deregister it in",
     " ",
     {
       "i": 1,
@@ -11722,8 +11720,8 @@
     },
     " to free it."
   ],
-  "2addce828118b02b": [
-    "This doesn't change your T3 Connect account. To deregister it there, use",
+  "59629b5a7326fb87": [
+    "This doesn't change your Korus Cloud account. To deregister it there, use",
     " ",
     {
       "i": 1,
@@ -11732,71 +11730,9 @@
     "."
   ],
   "3bd17825c03a079e": "Remove from this device",
-  "16a86ee8ddca9ea4": [
-    "Link a paid T3 Chat account for more T3 Connect tunnels: up to ",
-    ["pro"],
-    " with Pro, ",
-    ["premier"],
-    " with Premier."
-  ],
-  "b585750ca136f35d": "Not linked",
-  "9a17753b519411c1": "You confirm the link on t3.chat.",
-  "1cfb37b6d2f91c9e": "Unlinking…",
-  "924e0352121dc0b3": "Unlink",
-  "e544353b2d8a5979": "Opening…",
-  "7a4db055ee56bc24": "Link T3 Chat",
-  "047c980f665d118c": [
-    "Premier · up to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " tunnels"
-  ],
-  "4b8588ed7561704f": [
-    "Pro · up to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " tunnels.",
-    " ",
-    {
-      "t": "a",
-      "i": 2,
-      "c": "Upgrade on T3 Chat"
-    },
-    " ",
-    "to Premier for ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "b50f44cd6c5c9bfa": [
-    {
-      "t": "a",
-      "i": 1,
-      "c": "Upgrade on T3 Chat"
-    },
-    " ",
-    "for more tunnels"
-  ],
-  "c62b030942233a2e": "Could not load T3 Chat link",
-  "2b1386a3500f4e07": "This T3 Connect server does not support T3 Chat linking.",
-  "ac298836b1483a1a": [
-    "Confirm on",
-    " ",
-    {
-      "t": "a",
-      "i": 1,
-      "c": "t3.chat"
-    },
-    ", then select Refresh."
-  ],
-  "cf09d31e268af127": "Retry T3 Connect",
-  "6fa695d3a822bb9e": "Sign in to T3 Connect",
+  "a111a7184d422bb2": "Korus Cloud",
+  "154a1143b4bb282c": "Retry Korus Cloud",
+  "705926d91fa5dec8": "Sign in to Korus Cloud",
   "e6c774f715d65012": "Link date unavailable",
   "94faa9bf76c95da8": ["Linked ", ["date"]],
   "d72c13c30407b66f": "Managed tunnel",
@@ -11805,7 +11741,7 @@
   "531e92cd18322177": "Deregistering…",
   "69ab232e17f6e4b2": "Deregister",
   "5edb5dd2581f34f0": "Server deregistered",
-  "e9942aa9c39c7e16": "T3 Connect access was revoked and a host space is now available.",
+  "8ad1f9e3317dc55d": "Korus Cloud access was revoked and a host space is now available.",
   "899d14ca4313cbfc": "Could not deregister the server.",
   "c99e8d1021a90ea8": "Could not deregister server",
   "e8205a3b0f0edb04": "Environments registered to your account. Connections on this device are managed in Settings.",
@@ -11819,14 +11755,11 @@
     },
     "” will be removed from this account."
   ],
-  "f5dfd8cd69fc27fd": "T3 Connect access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.",
-  "7364ee75aca1673d": "Upgrade on T3 Chat",
-  "aba7671e39196e96": "Could not load T3 Connect environments",
+  "87416630947d9186": "Korus Cloud access will be revoked, any managed tunnel will be removed, and a host space will become available. Local connections on your devices are not changed.",
+  "0620498baed989f2": "Could not load Korus Cloud environments",
   "6e9c36110fff2893": "Loading environments…",
-  "9a436356fa2081b5": "No T3 Connect environments",
-  "a781423e2493c002": "Link an environment from its local Settings to make it available through T3 Connect.",
-  "48beca36dbecf6fa": "Could not start linking",
-  "242daa80a976a113": "Could not unlink T3 Chat",
+  "2485fb5ed5ace4be": "No Korus Cloud environments",
+  "b9d4cef7965639c9": "Link an environment from its local Settings to make it available through Korus Cloud.",
   "d3faeb1c92523432": "Korus Cloud route added",
   "3012aa4f77a3c1cb": "Environment added",
   "8c9003fbbeafaf1e": [
@@ -11849,28 +11782,27 @@
   "26f1c8878ff5e122": "Adding…",
   "b7839c9072cf0aa7": "Add route",
   "b807c0ec8ad11835": "Add",
-  "0620498baed989f2": "Could not load Korus Cloud environments",
   "c246e33dafd359cc": "Add",
   "6e9c8c936d00accd": "Authorization request",
   "574d77de110f6229": "This connect link is incomplete",
-  "44a4ac4b96c80f53": "The link is missing its authorization request. Re-run `t3 connect` in your terminal and open the freshly printed URL.",
+  "9c2314c2a2d3f689": "The link is missing its authorization request. Re-run `korus connect` in your terminal and open the freshly printed URL.",
   "07f8d431b51259fc": "Browser authorization",
   "4875506ed308b0d1": "Connecting your terminal",
   "1d39aa35d279cb00": "Redirecting to authorize Korus Cloud for your CLI…",
   "247cf640ba25e893": "Sign in to continue authorizing Korus Cloud for your CLI.",
   "b3a5fbbe45a4bf16": "Publish",
   "08f25beb431e8577": "Connect devices",
-  "b0ad338a0a19ec63": "T3 Connect enabled",
-  "550072068803281e": "This environment is available to your other devices through T3 Connect.",
+  "fd15a390bf0b8c83": "Korus Cloud enabled",
+  "e281f6e893427af1": "This environment is available to your other devices through Korus Cloud.",
   "383fb443fa6bb964": "This environment publishes agent activity to your mobile clients.",
-  "0dfb79192e603a95": "Set up T3 Connect",
+  "dea22fcfe313c4ab": "Set up Korus Cloud",
   "087be4f220cd9c0d": "Enabling…",
   "f60a8d6d329437a6": "Publish this environment",
-  "f2b1b2f5a90c10f5": "Make this environment available to your other devices through T3 Connect.",
+  "100d27049528991b": "Make this environment available to your other devices through Korus Cloud.",
   "33a5b339776a29de": "Publish agent activity",
   "61b9f342dda10bd9": "Send activity from this environment to your mobile clients for push notifications and Live Activities.",
   "597e777d938cc3f1": "Require approval for new devices",
-  "24cb12984b89efcc": "Devices that sign in to your T3 Connect account wait until someone already connected here approves them.",
+  "8034fe28211e08fc": "Devices that sign in to your Korus Cloud account wait until someone already connected here approves them.",
   "830c0d59f168e295": "Mesh your devices together. Publish this environment and connect the rest, all in one place.",
   "caaf2ca5395728f5": "Don't show this again",
   "fb4516dffeebe159": "Done",
@@ -11940,27 +11872,9 @@
     " locally."
   ],
   "f042fc0f38af7e57": "Download and install",
-  "07aba5247a9f1d38": [
-    "Link T3 Chat Pro for up to ",
-    ["pro"],
-    " tunnels, or Premier for up to ",
-    ["premier"],
-    "."
-  ],
-  "7904c3b668421c07": [
-    "Upgrade to T3 Chat Pro for up to ",
-    ["pro"],
-    " tunnels, or Premier for up to ",
-    ["premier"],
-    "."
-  ],
-  "7fec460e56c58317": ["Upgrade to T3 Chat Premier for up to ", ["premier"], " tunnels."],
   "72ed38b42795f9db": [["used"], " of ", ["limit"], " tunnels in use"],
   "4f30dc17d15dceca": "Korus Cloud tunnels in use",
-  "be7772d0ebb06b2d": "Switch to Tailscale or get more tunnels by linking your T3 Chat sub (sorry!)",
-  "a774184c3c531c9b": "Switch to Tailscale or get more tunnels by upgrading your T3 Chat sub (sorry!)",
   "a9a310f1ecb28055": "Switch to Tailscale or deregister an environment you no longer use (sorry!)",
-  "2e8204f5adb9ab51": "Link T3 Chat",
   "15d0b952ce2b6cf7": "Manage tunnels",
   "2851d4a61427a90d": "You're out of tunnels (they cost us money).",
   "923433741e1c10a2": "Connected",
@@ -13198,7 +13112,6 @@
   "af036929f69c9eca": ["Linked: ", ["environments"]],
   "9ec433045537acfc": "Check again",
   "b22bf524a112e1c8": "Checking Korus Cloud…",
-  "705926d91fa5dec8": "Sign in to Korus Cloud",
   "5170c965ae0fbe81": "Your Korus Cloud account is out of tunnels.",
   "c1d3678796e97e80": [
     "Restart Korus on ",
@@ -13242,8 +13155,8 @@
   "6241613a3f318352": "Open the Control UI, then + and Plugins, and choose Add MCP server.",
   "32d4f2bfe10b233d": "Paste the URL, and choose Streamable HTTP and OAuth.",
   "5788fa069068d1f3": "Select Sign in for it under Settings → MCP.",
-  "b1452506ac0b94fd": "Add t3code under mcp_servers in ~/.hermes/config.yaml, with the URL and auth: oauth.",
-  "42134b796d771b20": "Run hermes mcp login t3code.",
+  "9294e42b5af6612d": "Add korus under mcp_servers in ~/.hermes/config.yaml, with the URL and auth: oauth.",
+  "2f822094f71c2564": "Run hermes mcp login korus.",
   "6ab787ab74ebe25a": "On a remote host, paste the final URL back when asked.",
   "e6f1128f8a926ccc": "Add a remote MCP server with OAuth.",
   "40c30cb1f107e528": ["Copy URL and open ", ["app"]],
@@ -13457,7 +13370,6 @@
   "59c2eeef8bfc6b6b": "Check Korus Cloud",
   "256d0933a80670fa": "Korus Cloud is on, but the app cannot reach this computer.",
   "2a87380f9cfca8b4": "Signed in. Share this computer so the app can reach it.",
-  "dea22fcfe313c4ab": "Set up Korus Cloud",
   "cbd74fb932556cd7": "Review the command, then press Enter to run it.",
   "e0d076c5eb27f9e9": "Could not open the setup terminal.",
   "3bc215a0bf819a72": "Preparing command...",
@@ -13585,7 +13497,7 @@
     "in this terminal."
   ],
   "9d9b9624c7bd95df": "Other folders",
-  "cf0f6af764c149e2": [
+  "82ad3505f8425ac7": [
     "Added to ",
     {
       "i": 1,
@@ -13596,16 +13508,16 @@
     {
       "t": "code",
       "i": 2,
-      "c": "t3"
+      "c": "korus"
     },
     "."
   ],
-  "aa11fcec9c893353": [
+  "0d97f99fc08c0fab": [
     "Use ",
     {
       "t": "code",
       "i": 1,
-      "c": "t3"
+      "c": "korus"
     },
     " from any terminal. Adds one line to",
     " ",
@@ -16006,7 +15918,7 @@
   "20f3cb39c1f669d7": "Could not disable ACP provider",
   "47d6ece51d3ebbb2": "Could not log out of ACP agent",
   "d625821545e3ae43": "Native sessions",
-  "d92270ccb20ba9fd": "Resume agent-owned conversations as T3 threads.",
+  "6490b50aad919598": "Resume agent-owned conversations as Korus threads.",
   "e516960215bf709e": "Add a project before importing sessions.",
   "8b3cdd5bc557db66": "Logging out",
   "5271f62a8c9e39ef": "Log out",
@@ -16055,10 +15967,10 @@
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "92d06a062c5b5236": "Add Environment",
   "57523972fdd8efe5": "Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.",
-  "063bcb497a48e505": [
+  "a951afe92b82a6ff": [
     "Create a pairing code on ",
     ["environment"],
-    ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
+    ", in its Settings → Sharing & access or with `korus auth pairing create`, and enter it here."
   ],
   "b8202934a70c3f04": "Pair another environment to this client.",
   "6376c778fad07067": "Enter a backend host and pairing code.",
@@ -16641,15 +16553,15 @@
       "v": "v"
     }
   ],
-  "e2965944edd98775": "Could not install t3",
-  "53d25c6a8148e181": "Could not remove t3",
-  "c5e4d388ae5d901d": "Could not add t3 to PATH",
-  "bc7cec5d0cd2d0f8": [
-    "Another t3 at ",
+  "96d7e8f7b40064e4": "Could not install korus",
+  "c6a0da525410c706": "Could not remove korus",
+  "2d8d7d7f6857aaf3": "Could not add korus to PATH",
+  "0c2c9160e2206a2e": [
+    "Another korus at ",
     ["path"],
     " runs first in a new terminal. Remove it to use Korus's."
   ],
-  "3fbcdac7153a1bec": "Run Korus's CLI as `t3` from any terminal.",
+  "bc70f75184ace6c1": "Run Korus's CLI as `korus` from any terminal.",
   "497204e7b2dfae2d": ["Installed at ", ["path"], ". Open a new terminal to use it."],
   "08a21c563e58a6e1": [
     "Installed at ",
@@ -16659,10 +16571,10 @@
     ". Open a new terminal to use it."
   ],
   "0f4950bf5da43e32": ["Installed at ", ["path"], ", which is not on your PATH yet."],
-  "06d1d1d6663b2bf2": [
+  "2f1492b717f98647": [
     "Installed at ",
     ["path"],
-    ", which is not on your PATH yet. Add its folder to your PATH to run `t3`."
+    ", which is not on your PATH yet. Add its folder to your PATH to run `korus`."
   ],
   "9fcba6ab75be131d": "Remove",
   "5a7141d30e272792": "Install",
@@ -16812,7 +16724,7 @@
   "90f46dbf8782cfde": "Connect",
   "2c2103f711ffceb5": "Try sign-in in your browser",
   "f2400365e53495c3": "Other ways to connect",
-  "90ad13e5c4703e22": "Use T3 desktop for automatic return",
+  "83b8b9670fceb803": "Use Korus desktop for automatic return",
   "ee07cdc25d1562d0": "Update Codex",
   "c4e68ca143d1cb28": "Change account",
   "d356add77d113720": "Disconnect",
@@ -16984,11 +16896,9 @@
       }
     ]
   ],
-  "a111a7184d422bb2": "Korus Cloud",
   "09140c311373968a": "Cloudflare Quick Tunnel",
   "de065b26b3fbf0ff": "Tailscale Funnel",
   "60600c47a01f25fe": "Cloud SSH Relay",
-  "4ee96a892dc0c0d9": "Opens the hosted app, no install needed",
   "a5352b78d2b927b7": "Devices on the same network",
   "bcc6fe6a75afe4c6": "Devices on your private network",
   "ceeec3aac269c31b": "Reachable from anywhere",
@@ -17296,7 +17206,7 @@
   "e2ac02a6e1c73828": ["Failed to send ", ["signal"], "."],
   "ce6972cd8f367f64": ["Could not send ", ["signal"]],
   "ffdd21efa04271ce": "Process already exited",
-  "9dc8e988e685158a": "The process is not a child of the T3 Server. It might already have exited.",
+  "579ab36b6e98f86d": "The process is not a child of the Korus server. It might already have exited.",
   "ed33043f6024489c": "Connect an environment to see diagnostics.",
   "09dcfad3da6317c4": "Checking diagnostics access…",
   "3eb589386105b027": "Live Processes",
@@ -17311,7 +17221,7 @@
   "d489f6ab9a0ef0cd": "Resource History",
   "2f19f17367b3ab23": "Refresh resource history",
   "cb4cf9fd738f6d4d": "CPU Time",
-  "4721d7f4ca1f7953": "Approximate active CPU time for the T3 server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.",
+  "37b3e01559de8752": "Approximate active CPU time for the Korus server root process and its descendants during the selected window. It grows only while sampled processes use CPU and older samples leave as the window moves.",
   "683c45c1912cd9de": "Samples",
   "c3b9d0afcb711282": "In-memory process samples retained by the server. The server samples only while diagnostics is open, and this resets when the server restarts.",
   "6fc1033f8bf7f4ed": "Interval",
@@ -18109,9 +18019,9 @@
   "dbdd839143694c05": "Account:",
   "67b629d0f2dcabdb": "When I ask",
   "7649181bd2173f19": "Automatic",
-  "a0027242afc82925": "Agents send no feedback to the T3 team.",
-  "d398793da3e7c365": "When you ask, agents show you a short report about Korus and send it to the T3 team if you approve.",
-  "54101e303f122ee4": "Agents also report Korus problems they hit on their own, such as a T3 tool that failed.",
+  "5fdd99ffdf1d03bb": "Agents send no feedback to the Korus team.",
+  "c34573d96061001f": "When you ask, agents show you a short report about Korus and send it to the Korus team if you approve.",
+  "de7d0daefc6c985a": "Agents also report Korus problems they hit on their own, such as a Korus tool that failed.",
   "9d32746c0e493ffb": "Beta",
   "1c1929d5704758d3": "Linked environments",
   "1fdf38562bbcf86e": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.",
@@ -18119,7 +18029,7 @@
   "09ea775a8151a6e6": "Agents reach HTTP MCP servers through Korus, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
   "889c35cc22f62748": "MCP gateway",
   "a9a30551ce8c448f": "Simlock device hosts",
-  "852caba091be79ab": "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
+  "441d7bbcb7bdbb9d": "On a Mac, clone new worktrees from a checkout cached in the Korus home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "eaa192350a5a77de": "Fast worktree checkout",
   "c883c4e2a030429c": "The selected machines use different agent feedback modes.",
   "81db114dcfa23e26": "Agent feedback",
@@ -18252,7 +18162,7 @@
     ["target"],
     " at full access, so it gets the pairing code. No code to paste."
   ],
-  "d7417ba9f3a49bf5": "From Sharing & access there, or t3 pair",
+  "24ca4c25bfb502a1": "From Sharing & access there, or korus pair",
   "6cb06b0b48367329": ["Also link ", ["target"], " back to ", ["source"]],
   "0af6c0790a164197": ["Agents on ", ["target"], " can then work on ", ["source"], " too."],
   "390b19792f7b1601": [
@@ -19250,7 +19160,7 @@
   "400a0f9306c4cf67": "Renderer",
   "c087e1da0dc9378b": "Electron utility",
   "3cbac41eddac50a5": "Monitor",
-  "82d18b1120d49c38": "T3 process",
+  "d2a9fe6b42476b83": "Korus process",
   "addc78bb457301d6": "Storage bytes",
   "dbcb24b060cb8669": "Logical bytes",
   "002cdca641ce0cb6": "All I/O bytes",
@@ -19385,7 +19295,7 @@
   "cd6fd6913adfa373": "Count",
   "4d05417a58dd4fc2": "No instrumented application I/O has been recorded yet.",
   "ca04162de1fbce83": "Refresh telemetry snapshot",
-  "2b067fba95e3312b": "T3 system footprint",
+  "e0aa511639857722": "Korus system footprint",
   "68adbf70a881158a": "Live native counters for the server, providers, terminals, desktop processes, and the monitor itself.",
   "d8aa38c63052c605": "Retry monitor",
   "1486685f8451aff4": "Host state",
@@ -19402,7 +19312,7 @@
     }
   ],
   "e3f32bcf2e8f7f4e": "Logical bytes by operation",
-  "1f9cf5bf4b81c465": "Native counters identify which process is reading or writing. These application-level counters identify known T3 operations so process spikes can be correlated with specific persistence and logging paths.",
+  "577a994f01da5167": "Native counters identify which process is reading or writing. These application-level counters identify known Korus operations so process spikes can be correlated with specific persistence and logging paths.",
   "1f559daf5e932802": "Approval for new devices is off, so a revoked device signed in to your Korus Cloud account can connect again on its own.",
   "080160002915c666": "Require approval for new devices",
   "73dd0f86f5363431": "The device has to be approved here before it can connect again.",
@@ -19411,7 +19321,7 @@
   "217b8df0fc8e3f8c": "Clipboard API is unavailable while copying MCP URL.",
   "1cd9f4b9279781b9": "Failed to copy MCP URL to the clipboard.",
   "874677ba5dd6e121": "MCP URL copied",
-  "1c2db511899e1153": ["Add it to an agent, e.g. claude mcp add --transport http t3 ", ["url"]],
+  "1072cd72067d193a": ["Add it to an agent, e.g. claude mcp add --transport http korus ", ["url"]],
   "2fb402f2177b704f": "Could not copy MCP URL",
   "98bf1d8f67015315": "Could not copy trace ID",
   "5e7f506d8ccf54bb": "Restarting",
@@ -19470,19 +19380,16 @@
   "069f2192df2d188c": "Sign in to make this environment available to your other devices through Korus Cloud.",
   "2e8306cb29a8123b": "This environment was removed from Korus Cloud. Turn it on to link it again.",
   "8b0ea35691948e23": "Korus Cloud is on, but other devices cannot reach this environment.",
-  "e281f6e893427af1": "This environment is available to your other devices through Korus Cloud.",
   "f5e3c456340974a4": "Korus Cloud is on. Reachability has not been checked yet.",
   "7166c5302964f9e8": "Korus Cloud is out of sync. This environment is linked only to publish agent activity, so other devices cannot connect. Turn Korus Cloud on to repair it.",
-  "100d27049528991b": "Make this environment available to your other devices through Korus Cloud.",
   "9a03fcd0e6c9c120": "Waiting for Korus Cloud sign-in service to load.",
-  "7dc511bda7efb97a": "This environment was removed from Korus Cloud. Run `t3 connect link` on the host to link it again.",
-  "429d8e90b87b27da": "Run `t3 connect link` on the host, then restart Korus there.",
+  "52442605afb81127": "This environment was removed from Korus Cloud. Run `korus connect link` on the host to link it again.",
+  "7e781f2651a9513d": "Run `korus connect link` on the host, then restart Korus there.",
   "6e2e0ba1e1976ebf": "Sign in to send activity to mobile notifications and Live Activities.",
   "7ffe97fc84832e84": "Send activity to mobile notifications and Live Activities without Korus Cloud.",
   "d7034d415686736e": "Publish agent activity to mobile clients",
   "391e8bdf7119b88a": "Keep webhook requests for up to 24 hours while this environment is offline, then deliver them. Off: Korus Cloud only forwards requests and stores nothing.",
   "5f669fd5872b89f4": "Hold webhook requests while this environment is offline",
-  "8034fe28211e08fc": "Devices that sign in to your Korus Cloud account wait until someone already connected here approves them.",
   "2de06d783894b32d": "Require approval for new Korus Cloud devices",
   "3bcb3fc1a1c35db7": "Your session does not have permission to manage access.",
   "74e07ef595e2da40": "To edit these settings, pair this connection with both View relay and Manage relay permissions.",
@@ -19490,7 +19397,6 @@
   "65bd4de1da736b95": "Click “Add environment” to pair another environment.",
   "579a261154e2db62": "Copy MCP URL",
   "4a1e6124e121d54f": "Copy trace ID",
-  "8693499e957364d1": "Get more tunnels",
   "903d91cbbe864b52": "No saved remote environments",
   "b7ea7dfbb8ca647c": "Su",
   "eaa3e59bdbab5a0c": "Mo",
@@ -19521,7 +19427,7 @@
   "3f3e607fd236906e": "One thread, continuing the conversation",
   "e02b499dff691cd8": "One thread, fresh session each run",
   "b43641ed4dc3539a": "Workflows",
-  "612cd1682e2c6ea7": "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
+  "45dea44c2c1a6765": "Run multi-step workflows from files in the workflows folder of this server's Korus home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
   "b02798098387a77e": "Skipped runs kept",
@@ -20783,7 +20689,7 @@
   "4d6851557ad60082": "Uncommitted changes",
   "768b9a26068535b1": "Edited tracked files",
   "80efb3b748eec039": [["counts"], " on every machine"],
-  "a075d846d0c9faef": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.",
+  "17cc8b7efdaa4d0e": "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the Korus home folder.",
   "d8db23c37e3b4683": "Reset worktree location to default",
   "06488e13efb35ebc": "Worktree location",
   "95e2dbc011342486": ["Decrease ", ["label"]],
@@ -21928,16 +21834,16 @@
   "d503b7b5c884e329": "generated thread titles prompt custom style naming rename regenerate",
   "4a586e2689f2d497": "about check for updates download install upgrade release",
   "44d8a71d6a8af6ff": "release channel stable latest nightly prerelease",
-  "57e546f4a6e5972e": "t3 command",
+  "0615538840430db6": "korus command",
   "53950e7deed2d40e": "cli terminal shell path install command line",
-  "9fd00997254ee3c0": "phone tablet iPhone iPad iOS Android App Store Google Play QR",
+  "05003c10fb589017": "phone tablet iPhone iPad iOS Android korus releases download QR",
   "85f5f7c3376675f8": "Welcome page",
   "52cc0414cbdbfbcf": "onboarding setup first run getting started agents import projects",
   "c3bdc69d53bbc007": "Privacy policy",
   "0c46d104588a93ed": "telemetry analytics usage data tracking legal opt out",
   "4a235d1b7925d25e": "OTel OTLP telemetry export endpoints logs traces metrics Grafana",
   "ed563ada609c0b4a": "logs traces processes resource history failures spans cpu memory",
-  "6d39b0ef101b8992": "report bug problem t3 team send feedback agents tools automatic when i ask",
+  "aae4ec4dde28d674": "report bug problem korus team send feedback agents tools automatic when i ask",
   "5201b8c26ff58c79": "keyboard shortcuts hotkeys commands bindings json",
   "fd99201d73f2bd1d": "window capture screenshot",
   "e3a45cb8f4591ace": "Include app text",
@@ -22008,12 +21914,12 @@
   "9664d6196205ab00": "expose backend remote pairing local machine interfaces host restart",
   "e40a92cba662a890": "serve magicdns endpoint remote secure network",
   "da569a02e37e8e7a": "windows subsystem linux distro second server projects stop windows backend restart wsl only",
-  "8e35418e7d8df684": "managed tunnel cloud other devices remote tunnels limit t3 chat",
+  "2b2d317ee06af2c4": "managed tunnel cloud other devices remote tunnels limit korus cloud",
   "cbd886a9eb4918dc": "MCP URL",
   "7d0153532b939385": "outside agents chatgpt claude codex hosted bot oauth server address copy",
-  "837fdf5088c8882a": "t3 connect devices approve deny trust revoke pairing code security account",
+  "b6eacfa5b4fa283c": "korus cloud connect devices approve deny trust revoke pairing code security account",
   "8ff171e5aaff7018": "Hold webhooks while offline",
-  "60669bf712200346": "webhook automations offline queue mailbox t3 connect",
+  "a415b9149d78213c": "webhook automations offline queue mailbox korus cloud",
   "2871d7ead7da3488": "mobile push notifications live activities cloud tunnel",
   "918229b38ab2c831": "Preview tunnel",
   "f3ad6fb1c4a347e5": "localhost loopback port forwarding open on this device browser tabs stream security",
@@ -22021,7 +21927,7 @@
   "1c5ba6182d350952": "connect your phone mobile qr code korus cloud remote tunnel cloudflared cloudflare quick tunnel trycloudflare tailscale funnel zero account public url",
   "c9830652a255727f": "connections server backend local remote access administrative permissions scope pairing links qr code authorized clients sessions revoke endpoint",
   "7a08bf5ecf7df3eb": "link peer another machine vps agents work there handoff pairing code",
-  "e20f0878193be8ee": "add pair backend host code ssh config agent tunnel saved t3 connect",
+  "bfb9baf92a9e15d7": "add pair backend host code ssh config agent tunnel saved korus cloud",
   "3f80d0b7b3e8bb58": "SSH one-click setup & pairing",
   "a142f8396390d9d7": "ssh bootstrap provision install server remote host pairing code one-liner vps linux",
   "4bfcc5874edbfbc4": "Load balancing",

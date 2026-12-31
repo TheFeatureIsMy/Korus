@@ -81,7 +81,7 @@ export class MirrorServerNotRunningError extends Schema.TaggedError<MirrorServer
 ) {
   override readonly [Runtime.errorReported] = false;
   override get message(): string {
-    return `No running Korus server uses ${this.baseDir}. Start Korus Desktop or run \`t3 serve\` first.`;
+    return `No running Korus server uses ${this.baseDir}. Start Korus Desktop or run \`korus serve\` first.`;
   }
 }
 
@@ -118,7 +118,11 @@ export function partitionMirrorArgv(argv: ReadonlyArray<string>): ReadonlyArray<
   const rest = argv.slice(1);
   if (rest.includes("--help") || rest.includes("-h")) {
     const doubleDash = rest.indexOf("--");
-    if (doubleDash === -1 || rest.indexOf("--help") < doubleDash || rest.indexOf("-h") < doubleDash) {
+    if (
+      doubleDash === -1 ||
+      rest.indexOf("--help") < doubleDash ||
+      rest.indexOf("-h") < doubleDash
+    ) {
       return argv;
     }
   }
@@ -310,9 +314,7 @@ export function selectMirrorModelSelection(
     serverConfig.providers[0];
 
   if (preferred) {
-    const model =
-      preferred.models.find((entry) => entry.isDefault) ??
-      preferred.models[0];
+    const model = preferred.models.find((entry) => entry.isDefault) ?? preferred.models[0];
     if (model) {
       return {
         instanceId: preferred.instanceId,
@@ -350,7 +352,9 @@ function getTerminalDimensions(): { readonly cols: number; readonly rows: number
 const nextUuid = SecureRandom.SecureRandom.pipe(Effect.flatMap((random) => random.uuidV4()));
 
 const projectFlag = Flag.String("project").pipe(
-  Flag.withDescription("Project id or workspace root path (defaults to matching current directory)."),
+  Flag.withDescription(
+    "Project id or workspace root path (defaults to matching current directory).",
+  ),
   Flag.optional,
 );
 const threadFlag = Flag.String("thread").pipe(
@@ -423,17 +427,15 @@ const runMirrorCommand = Effect.fn("cli.mirror")(function* (input: {
       transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(issued.token)),
     });
 
-    const projectSnapshot = yield* httpClient.projects
-      .snapshot({ headers: {} })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new MirrorSessionError({
-              detail: `Could not fetch Korus projects from ${origin}.`,
-              cause,
-            }),
-        ),
-      );
+    const projectSnapshot = yield* httpClient.projects.snapshot({ headers: {} }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new MirrorSessionError({
+            detail: `Could not fetch Korus projects from ${origin}.`,
+            cause,
+          }),
+      ),
+    );
 
     let project = selectProjectForCwd(
       projectSnapshot.projects,
