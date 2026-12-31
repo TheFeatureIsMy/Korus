@@ -495,6 +495,7 @@ interface ThreadWorkLogProps {
   readonly activities: ReadonlyArray<ThreadFeedActivity>;
   readonly anchorKey: string;
   readonly environmentId: EnvironmentId;
+  readonly providerDriver?: string | undefined;
   readonly workspaceRoot?: string | null | undefined;
   readonly copiedRowId: string | null;
   readonly expandedRows: Readonly<Record<string, boolean>>;
@@ -535,6 +536,7 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
       copied={props.copiedRowId === row.id}
       expanded={props.expandedRows[row.id] ?? false}
       environmentId={props.environmentId}
+      providerDriver={props.providerDriver}
       iconSubtleColor={props.iconSubtleColor}
       onCopyRow={handleCopyRow}
       onToggleRow={props.onToggleRow}
@@ -1362,6 +1364,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           <ShimmeringWorkContent
             environmentId={props.environmentId}
             icon={icon}
+            iconNode={
+              reasoning !== null && props.providerDriver !== undefined ? (
+                <View style={{ opacity: 0.85 }}>
+                  <ProviderIcon provider={props.providerDriver} size={14} />
+                </View>
+              ) : undefined
+            }
             iconSubtleColor={props.iconSubtleColor}
             label={displayText}
             showIcon
@@ -1372,7 +1381,11 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         ) : (
           <>
             <WorkLogIconSlot>
-              {toolIcon ? (
+              {reasoning !== null && props.providerDriver !== undefined ? (
+                <View style={{ opacity: 0.85 }}>
+                  <ProviderIcon provider={props.providerDriver} size={14} />
+                </View>
+              ) : toolIcon ? (
                 <ToolActivityIconView
                   environmentId={props.environmentId}
                   icon={toolIcon}
@@ -1706,6 +1719,7 @@ export function ThreadWorkGroupToggle(props: {
   readonly summary: string;
   readonly summaryKind: ToolGroupSummaryKind;
   readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request" | "brain";
+  readonly providerDriver?: string | undefined;
   readonly themeAppearance: "light" | "dark";
   readonly toolSurface?: import("@t3tools/contracts").ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
@@ -1731,6 +1745,13 @@ export function ThreadWorkGroupToggle(props: {
       : toolGroupSummarySymbolName(props.summaryKind));
   const showEcg =
     props.shimmer || props.summaryKind === "reasoning" || props.summaryToolIcon === "brain";
+  const providerIconNode =
+    (props.summaryKind === "reasoning" || props.summaryToolIcon === "brain") &&
+    props.providerDriver !== undefined ? (
+      <View style={{ opacity: 0.85 }}>
+        <ProviderIcon provider={props.providerDriver} size={14} />
+      </View>
+    ) : undefined;
 
   return (
     <WorkLogBlock layout="group-header">
@@ -1786,6 +1807,7 @@ export function ThreadWorkGroupToggle(props: {
               <ShimmeringWorkContent
                 environmentId={props.environmentId}
                 icon={icon}
+                iconNode={providerIconNode}
                 iconSubtleColor={props.iconSubtleColor}
                 label={props.summary}
                 showIcon
@@ -1796,13 +1818,15 @@ export function ThreadWorkGroupToggle(props: {
             ) : (
               <>
                 <WorkLogIconSlot>
-                  <ToolActivityIconView
-                    environmentId={props.environmentId}
-                    icon={toolIcon}
-                    fallback={icon}
-                    fallbackColor={props.iconSubtleColor}
-                    themeAppearance={props.themeAppearance}
-                  />
+                  {providerIconNode ?? (
+                    <ToolActivityIconView
+                      environmentId={props.environmentId}
+                      icon={toolIcon}
+                      fallback={icon}
+                      fallbackColor={props.iconSubtleColor}
+                      themeAppearance={props.themeAppearance}
+                    />
+                  )}
                 </WorkLogIconSlot>
                 <WorkLogLabel className={showEcg ? "w-36 flex-none" : undefined}>
                   {props.summary}
@@ -1835,6 +1859,7 @@ export function ThreadWorkGroupToggle(props: {
 export function ThreadThinkingRow(props: {
   readonly rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
   readonly iconSubtleColor: ColorValue;
+  readonly providerDriver?: string | undefined;
   readonly label?: string;
   /** Replaces "Thinking" while the provider has not started a turn. */
   readonly providerStartingLabel?: string | undefined;
@@ -1845,6 +1870,7 @@ export function ThreadThinkingRow(props: {
   const gt = useGT();
   const label = props.providerStartingLabel ?? props.label ?? gt`Thinking`;
   const driver = props.providerStartingDriver;
+  const iconDriver = driver ?? props.providerDriver;
   const showEcg = driver === undefined;
   const activity = useMemo<EcgActivity>(
     () => ({ ...defaultEcgActivity("thinking"), thoughtLength: label.length }),
@@ -1860,9 +1886,9 @@ export function ThreadThinkingRow(props: {
       <ShimmeringWorkContent
         icon="brain"
         iconNode={
-          driver === undefined ? undefined : (
-            <View style={{ opacity: 0.7 }}>
-              <ProviderIcon provider={driver} size={14} />
+          iconDriver === undefined ? undefined : (
+            <View style={{ opacity: 0.8 }}>
+              <ProviderIcon provider={iconDriver} size={14} />
             </View>
           )
         }

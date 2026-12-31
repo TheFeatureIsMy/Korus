@@ -1235,11 +1235,17 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   );
   useEffect(() => subscribeClipboardWriteStart(() => workRowCopyRef.current?.cancel()), []);
 
+  const threadProviderDriver = shell
+    ? providers.find((candidate) => candidate.instanceId === shell.modelSelection.instanceId)
+        ?.driver
+    : undefined;
+
   const actions = useMemo<TimelineActions>(
     () => ({
       threadRef,
       workspaceRoot: cwd,
       canQuote,
+      providerDriver: threadProviderDriver,
       onQuote: (citation) => insertComposerCitation(threadRef, citation),
       copyWorkRow: (request, onCopied) => {
         let coordinator = workRowCopyRef.current;
@@ -1278,7 +1284,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           input: { threadId },
         }),
     }),
-    [canQuote, cwd, environmentId, threadId, threadRef],
+    [canQuote, cwd, environmentId, threadId, threadProviderDriver, threadRef],
   );
 
   const timeline = useMemo(

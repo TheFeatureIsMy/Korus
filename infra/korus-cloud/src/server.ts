@@ -85,6 +85,7 @@ interface PendingWsStream {
   readonly kind: "ws";
   readonly socket: NodeNet.Socket;
   upgraded: boolean;
+  closeTimer?: ReturnType<typeof setTimeout>;
 }
 
 type ActiveStream = PendingHttpStream | PendingWsStream;
@@ -410,14 +411,19 @@ export async function createKorusCloudServer(
           "",
           "",
         ].join("\r\n");
+        stream.upgraded = true;
         if (!stream.socket.destroyed) {
           stream.socket.write(rawResponse);
         }
-        if (resHead.statusCode === 101) {
-          stream.upgraded = true;
-        } else {
-          session.streams.delete(frame.streamId);
-          stream.socket.end();
+        if (resHead.statusCode !== 101) {
+          // Non-101 body follows as WS_DATA until WS_CLOSE; fallback timer covers older tunnel clients.
+          stream.closeTimer = setTimeout(() => {
+            if (session.streams.get(frame.streamId) === stream) {
+              session.streams.delete(frame.streamId);
+              if (!stream.socket.destroyed) stream.socket.end();
+            }
+          }, 10_000);
+          stream.closeTimer.unref();
         }
         return;
       }
@@ -430,6 +436,7 @@ export async function createKorusCloudServer(
       case TunnelFrameType.WS_CLOSE:
       case TunnelFrameType.STREAM_ABORT: {
         session.streams.delete(frame.streamId);
+        if (stream.closeTimer) clearTimeout(stream.closeTimer);
         if (!stream.socket.destroyed) {
           stream.socket.end();
         }

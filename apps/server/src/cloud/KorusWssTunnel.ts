@@ -263,16 +263,31 @@ export function startKorusWssTunnel(options: KorusWssTunnelOptions): KorusWssTun
     });
 
     req.on("response", (res) => {
-      activeProxies.delete(streamId);
-      if (ws.readyState === WebSocket.OPEN) {
-        const resHead: TunnelWsUpgradeResponse = {
-          statusCode: res.statusCode ?? 400,
-          statusMessage: res.statusMessage ?? "Upgrade Rejected",
-          headers: serializeRawHeaders(res.rawHeaders),
-        };
-        ws.send(encodeTunnelJsonFrame(TunnelFrameType.WS_UPGRADE_RES, streamId, resHead));
+      proxy.pendingData = [];
+      if (ws.readyState !== WebSocket.OPEN) {
+        activeProxies.delete(streamId);
+        res.resume();
+        return;
       }
-      res.resume();
+      const resHead: TunnelWsUpgradeResponse = {
+        statusCode: res.statusCode ?? 400,
+        statusMessage: res.statusMessage ?? "Upgrade Rejected",
+        headers: serializeRawHeaders(res.rawHeaders),
+      };
+      ws.send(encodeTunnelJsonFrame(TunnelFrameType.WS_UPGRADE_RES, streamId, resHead));
+
+      res.on("data", (chunk: Buffer) => {
+        sendChunkedData(ws, TunnelFrameType.WS_DATA, streamId, chunk);
+      });
+      const finishResponse = () => {
+        proxy.pendingData = [];
+        if (activeProxies.delete(streamId) && ws.readyState === WebSocket.OPEN) {
+          ws.send(encodeTunnelFrame(TunnelFrameType.WS_CLOSE, streamId));
+        }
+      };
+      res.on("end", finishResponse);
+      res.on("close", finishResponse);
+      res.on("error", finishResponse);
     });
 
     req.on("error", (error) => {

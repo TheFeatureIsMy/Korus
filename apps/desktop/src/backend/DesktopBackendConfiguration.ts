@@ -208,16 +208,6 @@ const resolveResourceMonitorPath = Effect.fn(
               "native/resource-monitor/target/debug",
               MAC_RESOURCE_MONITOR_LIBRARY_NAME,
             ),
-            environment.path.join(
-              environment.rootDir,
-              "native/resource-monitor/target/release",
-              binaryName,
-            ),
-            environment.path.join(
-              environment.rootDir,
-              "native/resource-monitor/target/debug",
-              binaryName,
-            ),
           ]
         : environment.isPackaged
           ? [

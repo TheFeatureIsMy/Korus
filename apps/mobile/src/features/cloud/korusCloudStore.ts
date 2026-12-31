@@ -10,6 +10,7 @@ import {
   type KorusCloudStoredAccount,
 } from "@t3tools/shared/korusCloudApi";
 import { setDeviceApprovalRandomSource } from "@t3tools/shared/korusDeviceApproval";
+import * as Application from "expo-application";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
 import * as Notifications from "expo-notifications";
@@ -123,7 +124,12 @@ async function syncMobilePushToken(session: {
 }): Promise<void> {
   if (Platform.OS !== "ios" && Platform.OS !== "android") return;
   try {
-    const permissions = await Notifications.getPermissionsAsync();
+    let permissions = await Notifications.getPermissionsAsync();
+    if (!permissions.granted && permissions.canAskAgain) {
+      permissions = await Notifications.requestPermissionsAsync({
+        ios: { allowAlert: true, allowBadge: true, allowSound: true },
+      });
+    }
     const tokenResult =
       permissions.granted || Platform.OS === "android"
         ? await Notifications.getDevicePushTokenAsync().catch(() => null)
@@ -135,10 +141,12 @@ async function syncMobilePushToken(session: {
         ? tokenResult.data.trim()
         : null;
     const deviceId = await getOrCreateKorusDeviceId();
+    // Native bundle id matches the APNs topic (apns-topic); expoConfig can be stale in JS-repacked IPAs.
+    const nativeBundleId = Application.applicationId?.trim() || null;
     const bundleId =
       Platform.OS === "ios"
-        ? (Constants.expoConfig?.ios?.bundleIdentifier ?? null)
-        : (Constants.expoConfig?.android?.package ?? null);
+        ? (nativeBundleId ?? Constants.expoConfig?.ios?.bundleIdentifier ?? null)
+        : (nativeBundleId ?? Constants.expoConfig?.android?.package ?? null);
     await registerKorusCloudMobileDevice({
       cloudUrl: session.cloudUrl,
       accessToken: session.accessToken,

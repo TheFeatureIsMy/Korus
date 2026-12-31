@@ -210,19 +210,30 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
   const pillInner = (
     <>
       {showEcg ? (
-        <ThoughtLine
-          glyph="none"
-          collapsible={false}
-          showTimer={false}
-          working={showLiveMotion}
-          label={pillLabel}
-          doneLabel={pillLabel}
-          shimmer={showLiveMotion}
-          fontSize={13}
-          color="var(--foreground)"
-          className="w-32 shrink-0 sm:w-44"
-          renderLabel={(text) => <span className="block max-w-full truncate">{text}</span>}
-        />
+        <span className="flex w-40 shrink-0 items-center gap-2 sm:w-48">
+          {props.leadingIcon ?? (
+            <AgentIdentityMedallion
+              state={isStarting ? "wake" : showLiveMotion ? "think" : "settled"}
+              provider={props.provider}
+              environmentId={props.environmentId}
+              failed={Boolean(props.failed)}
+              className="shrink-0"
+            />
+          )}
+          <ThoughtLine
+            glyph="none"
+            collapsible={false}
+            showTimer={false}
+            working={showLiveMotion}
+            label={pillLabel}
+            doneLabel={pillLabel}
+            shimmer={showLiveMotion}
+            fontSize={13}
+            color="var(--foreground)"
+            className="min-w-0 flex-1"
+            renderLabel={(text) => <span className="block max-w-full truncate">{text}</span>}
+          />
+        </span>
       ) : (
         (props.leadingIcon ?? (
           <AgentIdentityMedallion

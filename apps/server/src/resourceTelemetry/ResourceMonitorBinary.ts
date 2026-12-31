@@ -113,6 +113,17 @@ const make = Effect.fn("resourceTelemetry.resourceMonitorBinary.make")(function*
   const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
+  // macOS loads libkorus_resource_monitor.dylib via FFI so endpoint security never sees a spawned helper binary.
+  if (platform === "darwin") {
+    return ResourceMonitorBinary.of({
+      resolve: Effect.fail(
+        new ResourceMonitorBinaryUnsupported({
+          platform,
+          architecture,
+        }),
+      ),
+    });
+  }
   const environment = yield* HostProcess.Environment;
   const linuxLibc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
   const executableName = binaryName(platform);

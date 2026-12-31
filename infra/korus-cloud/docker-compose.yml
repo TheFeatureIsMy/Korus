@@ -18,7 +18,7 @@ services:
       # Optional APNs (iOS) push notification credentials:
       APNS_TEAM_ID: "${APNS_TEAM_ID:-}"
       APNS_KEY_ID: "${APNS_KEY_ID:-}"
-      APNS_BUNDLE_ID: "${APNS_BUNDLE_ID:-com.korus.app}"
+      APNS_BUNDLE_ID: "${APNS_BUNDLE_ID:-io.quartz2400.lemur7320}"
       APNS_PRIVATE_KEY: "${APNS_PRIVATE_KEY:-}"
       APNS_SANDBOX: "${APNS_SANDBOX:-false}"
       # Optional FCM HTTP v1 (Android) service account JSON:

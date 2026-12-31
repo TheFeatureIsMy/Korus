@@ -432,6 +432,7 @@ export interface ThreadFeedProps {
   readonly onEditPendingMessage: ((message: QueuedThreadMessage) => void) | null;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly providerDriver?: string | undefined;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
   readonly detailRef: ScopedThreadRef | null;
   readonly threadTitle: string;
@@ -2061,6 +2062,7 @@ function renderFeedEntry(
   props: Pick<
     ThreadFeedProps,
     | "environmentId"
+    | "providerDriver"
     | "onUseArtifactTemplate"
     | "onCiteAssistantText"
     | "skills"
@@ -2194,6 +2196,7 @@ function renderFeedEntry(
       <ThreadThinkingRow
         rowSizing={props.workRowSizing}
         iconSubtleColor={iconSubtleColor}
+        providerDriver={props.providerDriver}
         label={entry.label}
         providerStartingLabel={entry.providerStartingLabel}
         providerStartingDriver={entry.providerStartingDriver}
@@ -2275,6 +2278,7 @@ function renderFeedEntry(
     return (
       <ThreadWorkGroupToggle
         environmentId={props.environmentId}
+        providerDriver={props.providerDriver}
         rowSizing={props.workRowSizing}
         expanded={entry.expanded}
         hiddenCount={entry.hiddenCount}
@@ -2862,6 +2866,7 @@ function renderFeedEntry(
       activities={entry.activities}
       continuesWorkLog={entry.continuesWorkLog}
       environmentId={props.environmentId}
+      providerDriver={props.providerDriver}
       workspaceRoot={props.workspaceRoot}
       anchorKey={entry.id}
       copiedRowId={props.copiedRowId}
@@ -4758,6 +4763,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             userMessageGrouping: info.item.userMessageGrouping,
             formatMessageTime,
             environmentId: props.environmentId,
+            providerDriver: props.providerDriver,
             dispatchingMessageId: props.dispatchingMessageId,
             pendingFoldMessageId,
             setupFoldRowId,

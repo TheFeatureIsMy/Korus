@@ -1584,6 +1584,7 @@ function ThreadDetailBody(
                     toolCallVisibility={toolCallVisibility}
                     environmentId={props.environmentId}
                     threadId={props.selectedThread.id}
+                    providerDriver={providerSubagentProvider?.driver}
                     detailRef={props.selectedThreadDetailRef}
                     workspaceRoot={props.threadCwd}
                     feed={props.selectedThreadFeed}

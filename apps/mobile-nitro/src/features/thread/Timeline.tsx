@@ -86,6 +86,7 @@ import { imageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import { alert, prompt } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
+import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import {
   openAssistantCitationSheet,
@@ -115,6 +116,7 @@ export interface TimelineActions {
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string | null;
   readonly canQuote: boolean;
+  readonly providerDriver?: string | undefined;
   readonly onQuote: (citation: AssistantCitation) => void;
   readonly copyWorkRow: (
     request: Omit<WorkRowCopyRequest, "fetchTurnItem">,
@@ -783,8 +785,10 @@ function GroupSummaryEcg(props: {
 function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "thinking" }> }) {
   const theme = useTheme();
   const m = useMessages();
+  const { providerDriver } = useActions();
   const label = props.entry.providerStartingLabel ?? props.entry.label ?? m(msg("Thinking"));
   const showEcg = props.entry.providerStartingDriver === undefined;
+  const iconDriver = props.entry.providerStartingDriver ?? providerDriver;
   return (
     <View
       layout={{
@@ -796,7 +800,11 @@ function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "
         paddingRight: 16,
       }}
     >
-      <Icon name="brain" size={14} color={theme.iconSubtle} />
+      {iconDriver !== undefined ? (
+        <ProviderIcon driver={iconDriver} size={14} opacity={0.85} />
+      ) : (
+        <Icon name="brain" size={14} color={theme.iconSubtle} />
+      )}
       <Text
         fontSize={14}
         color={theme.working}
@@ -816,7 +824,7 @@ const WorkToggle = memo(function WorkToggle(props: {
   readonly entry: Extract<ThreadFeedEntry, { type: "work-toggle" }>;
 }) {
   const theme = useTheme();
-  const { toggleGroup } = useActions();
+  const { toggleGroup, providerDriver } = useActions();
   const { entry } = props;
   const icon = entry.toolSurface
     ? (ACTIVITY_SYMBOL[entry.toolSurface as ThreadFeedActivity["icon"]] ??
@@ -837,11 +845,15 @@ const WorkToggle = memo(function WorkToggle(props: {
       ) : null}
       <Pressable onPress={() => toggleGroup(entry.groupId)} layout={WORK_TOGGLE_ROW}>
         <View layout={ICON_SLOT}>
-          <Icon
-            name={entry.summaryToolIcon ? SUMMARY_TOOL_SYMBOL[entry.summaryToolIcon] : icon}
-            size={14}
-            color={theme.iconSubtle}
-          />
+          {entry.summaryKind === "reasoning" && providerDriver !== undefined ? (
+            <ProviderIcon driver={providerDriver} size={14} opacity={0.85} />
+          ) : (
+            <Icon
+              name={entry.summaryToolIcon ? SUMMARY_TOOL_SYMBOL[entry.summaryToolIcon] : icon}
+              size={14}
+              color={theme.iconSubtle}
+            />
+          )}
         </View>
         <Text
           fontSize={14}
@@ -1102,7 +1114,7 @@ const WorkRow = memo(function WorkRow(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { copyWorkRow, toggleRow, threadRef } = useActions();
+  const { copyWorkRow, toggleRow, threadRef, providerDriver } = useActions();
   const { row, expanded } = props;
   const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1198,11 +1210,15 @@ const WorkRow = memo(function WorkRow(props: {
       layout={readTarget !== null && readTitle ? WORK_READ_ROW : WORK_TOGGLE_ROW}
     >
       <View layout={ICON_SLOT}>
-        <Icon
-          name={icon}
-          size={14}
-          color={tone ?? (failed ? `${theme.danger}66` : theme.iconSubtle)}
-        />
+        {item.type === "reasoning" && providerDriver !== undefined ? (
+          <ProviderIcon driver={providerDriver} size={14} opacity={0.85} />
+        ) : (
+          <Icon
+            name={icon}
+            size={14}
+            color={tone ?? (failed ? `${theme.danger}66` : theme.iconSubtle)}
+          />
+        )}
       </View>
       <Text
         fontSize={14}

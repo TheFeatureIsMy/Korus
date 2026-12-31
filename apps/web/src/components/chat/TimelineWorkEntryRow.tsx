@@ -55,6 +55,7 @@ import {
 import CallChip, { type CallChipIcon } from "../reactbits/CallChip";
 import StatusMark from "../reactbits/StatusMark";
 import { ThinkingEcg } from "./ThinkingEcg";
+import { AgentIdentityMedallion } from "./AgentIdentityMedallion";
 import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
 import { observeResize } from "../../lib/observeResize";
@@ -800,6 +801,13 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         : pillLabel;
     const headerInner = (
       <>
+        <AgentIdentityMedallion
+          state={live ? "think" : "settled"}
+          provider={ctx.activeProvider}
+          environmentId={ctx.activeThreadEnvironmentId}
+          failed={showFailedIndicator}
+          className="shrink-0"
+        />
         <span className="max-w-[38%] min-w-0 shrink-0">
           <span className="relative block max-w-full truncate text-xs text-muted-foreground">
             {leftText}

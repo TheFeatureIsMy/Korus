@@ -47,7 +47,7 @@ jobs:
   build-ios-ipa:
     name: Build iOS IPA (Fast JS Repack / ccache Native + Auto-Sign OTA)
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -273,6 +273,54 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --config.engine-strict=false
+
+      - name: Resolve iOS provisioning profile identity into build env
+        shell: bash
+        env:
+          IOS_MOBILEPROVISION_BASE64: ${{ secrets.IOS_MOBILEPROVISION_BASE64 }}
+          T3CODE_HOSTED_APP_URL: ${{ vars.T3CODE_HOSTED_APP_URL }}
+          T3CODE_CLERK_RELYING_PARTY: ${{ vars.T3CODE_CLERK_RELYING_PARTY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IOS_MOBILEPROVISION_BASE64:-}" ]; then
+            echo "IOS_MOBILEPROVISION_BASE64 not set; skipping profile identity export."
+            exit 0
+          fi
+          PROFILE_DIR="$RUNNER_TEMP/korus-profile-env"
+          mkdir -p "$PROFILE_DIR"
+          printf '%s' "$IOS_MOBILEPROVISION_BASE64" | tr -d '[:space:]' | base64 --decode > "$PROFILE_DIR/profile.mobileprovision"
+          security cms -D -i "$PROFILE_DIR/profile.mobileprovision" > "$PROFILE_DIR/profile.plist"
+          python3 - "$PROFILE_DIR/profile.plist" <<'PY'
+          import json, os, plistlib, re
+          from urllib.parse import urlparse
+          with open(os.sys.argv[1], "rb") as f:
+              prof = plistlib.load(f)
+          ent = prof.get("Entitlements", {})
+          team_list = prof.get("TeamIdentifier") or []
+          team = team_list[0] if team_list else ent.get("com.apple.developer.team-identifier", "")
+          app_id = ent.get("application-identifier", "")
+          bundle = app_id.split(".", 1)[1] if "." in app_id else ""
+          pat = re.compile(r"^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+          team_pat = re.compile(r"^[A-Za-z0-9]{10}$")
+          lines = []
+          if team and team_pat.match(team):
+              lines.append(f"KORUS_IOS_APPLE_TEAM_ID={team}")
+          if bundle and "*" not in bundle and pat.match(bundle):
+              lines.append(f"KORUS_IOS_BUNDLE_ID={bundle}")
+          relying = (os.environ.get("T3CODE_CLERK_RELYING_PARTY") or "").strip()
+          hosted_raw = (os.environ.get("T3CODE_HOSTED_APP_URL") or "").strip()
+          hosted_host = urlparse(hosted_raw).netloc if hosted_raw else ""
+          domains = []
+          if relying:
+              domains.extend([f"applinks:{relying}", f"webcredentials:{relying}"])
+          if hosted_host:
+              domains.append(f"applinks:{hosted_host}")
+          lines.append("KORUS_IOS_ASSOCIATED_DOMAINS_JSON=" + json.dumps(domains, separators=(",", ":")))
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as gh:
+              gh.write("\n".join(lines) + "\n")
+          print("Exported profile Team ID and bundle ID for prebuild/signing (bundle:", bundle or "<wildcard>", ")")
+          PY
+          rm -rf "$PROFILE_DIR"
 
       - name: Select newest Xcode
         if: ${{ steps.plan.outputs.mode == 'full' }}
@@ -640,24 +688,105 @@ jobs:
           echo "Signing bundleId=$TARGET_BUNDLE_ID (profile pattern=$APP_ID_PATTERN)"
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $TARGET_BUNDLE_ID" "$APP_DIR/Info.plist"
 
-          GET_TASK_ALLOW=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:get-task-allow" "$SIGN_DIR/profile.plist" 2>/dev/null || echo "false")
-          APS_ENV=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:aps-environment" "$SIGN_DIR/profile.plist" 2>/dev/null || true)
+          python3 - "$SIGN_DIR/profile.plist" "$SIGN_DIR/entitlements.plist" "$APP_DIR/Info.plist" "$TARGET_BUNDLE_ID" "$VERSION" <<'PY'
+          import json, os, plistlib, sys
 
-          python3 - "$SIGN_DIR/entitlements.plist" "$TEAM_PREFIX" "$TARGET_BUNDLE_ID" "$GET_TASK_ALLOW" "$APS_ENV" <<'PY'
-          import plistlib, sys
-          out_path, team, bundle_id, get_task_allow_raw, aps_env = sys.argv[1:6]
+          profile_path, ent_out_path, info_plist_path, bundle_id, version = sys.argv[1:6]
+          with open(profile_path, "rb") as f:
+              prof = plistlib.load(f)
+          prof_ent = prof.get("Entitlements", {})
+          team_list = prof.get("TeamIdentifier") or []
+          team = team_list[0] if team_list else prof_ent.get("com.apple.developer.team-identifier", "")
+          if not team:
+              raise SystemExit("Provisioning profile is missing TeamIdentifier")
+
+          def pattern_allows(pattern, value):
+              if not isinstance(pattern, str):
+                  return False
+              if pattern == "*" or pattern == value:
+                  return True
+              return pattern.endswith("*") and value.startswith(pattern[:-1])
+
+          def list_allows(patterns, value):
+              if isinstance(patterns, str):
+                  return pattern_allows(patterns, value)
+              if isinstance(patterns, list):
+                  return any(pattern_allows(p, value) for p in patterns)
+              return False
+
+          full_app_id = f"{team}.{bundle_id}"
+          prof_app_id = prof_ent.get("application-identifier", full_app_id)
+          app_id_value = full_app_id if "*" in prof_app_id else prof_app_id
+          if not app_id_value.endswith(f".{bundle_id}"):
+              raise SystemExit(f"Profile application-identifier {prof_app_id} does not match bundle {bundle_id}")
+
           ent = {
-              "application-identifier": f"{team}.{bundle_id}",
+              "application-identifier": app_id_value,
               "com.apple.developer.team-identifier": team,
-              "get-task-allow": get_task_allow_raw.lower() == "true",
-              "keychain-access-groups": [f"{team}.{bundle_id}"],
+              "get-task-allow": bool(prof_ent.get("get-task-allow", False)),
           }
+
+          kc_groups = [full_app_id]
+          kc_allowed = prof_ent.get("keychain-access-groups")
+          if kc_allowed is not None and all(list_allows(kc_allowed, g) for g in kc_groups):
+              ent["keychain-access-groups"] = kc_groups
+
+          aps_env = prof_ent.get("aps-environment")
           if aps_env in ("development", "production"):
               ent["aps-environment"] = aps_env
-          with open(out_path, "wb") as f:
+
+          if "com.apple.developer.associated-domains" in prof_ent:
+              domains = json.loads(os.environ.get("KORUS_IOS_ASSOCIATED_DOMAINS_JSON") or "[]")
+              if not isinstance(domains, list):
+                  domains = []
+              assoc_allowed = prof_ent.get("com.apple.developer.associated-domains")
+              # Never copy profile wildcard "*" into signed entitlements: Apple requires an array of domain strings.
+              ent["com.apple.developer.associated-domains"] = [
+                  d for d in domains if isinstance(d, str) and list_allows(assoc_allowed, d)
+              ]
+
+          if "com.apple.developer.applesignin" in prof_ent:
+              apple_signin = prof_ent.get("com.apple.developer.applesignin")
+              ent["com.apple.developer.applesignin"] = apple_signin if isinstance(apple_signin, list) else ["Default"]
+
+          kv_id = f"{team}.{bundle_id}"
+          kv_prof = prof_ent.get("com.apple.developer.ubiquity-kvstore-identifier")
+          if kv_prof is not None and list_allows(kv_prof, kv_id):
+              ent["com.apple.developer.ubiquity-kvstore-identifier"] = kv_id
+
+          ub_prof = prof_ent.get("com.apple.developer.ubiquity-container-identifiers")
+          if isinstance(ub_prof, list) and list_allows(ub_prof, kv_id):
+              ent["com.apple.developer.ubiquity-container-identifiers"] = [kv_id]
+
+          # Keys never granted by this profile must stay out to avoid 0xe8008016 provisioning mismatch.
+          for forbidden in (
+              "com.apple.security.application-groups",
+              "com.apple.developer.icloud-services",
+              "com.apple.developer.icloud-container-identifiers",
+          ):
+              ent.pop(forbidden, None)
+          if "com.apple.developer.associated-domains" in ent and not isinstance(ent["com.apple.developer.associated-domains"], list):
+              raise SystemExit("associated-domains entitlement must be an array")
+
+          with open(ent_out_path, "wb") as f:
               plistlib.dump(ent, f)
+
+          with open(info_plist_path, "rb") as f:
+              info = plistlib.load(f)
+          bg_modes = info.get("UIBackgroundModes") or []
+          if not isinstance(bg_modes, list):
+              bg_modes = list(bg_modes)
+          if "remote-notification" not in bg_modes:
+              bg_modes.append("remote-notification")
+          info["UIBackgroundModes"] = bg_modes
+          info["CFBundleShortVersionString"] = version
+          info["CFBundleVersion"] = version
+          with open(info_plist_path, "wb") as f:
+              plistlib.dump(info, f)
+
+          print("Signed entitlements keys:", sorted(ent.keys()))
+          print("UIBackgroundModes:", bg_modes)
           PY
-          cat "$SIGN_DIR/entitlements.plist"
 
           cp "$SIGN_DIR/profile.mobileprovision" "$APP_DIR/embedded.mobileprovision"
 
@@ -774,15 +903,25 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           IPA_NAME: ${{ steps.package.outputs.ipa_name }}
           IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
+          SIGNED_IPA_NAME: ${{ steps.sign.outputs.signed_ipa_name }}
+          SIGNED_IPA_PATH: ${{ steps.sign.outputs.signed_ipa_path }}
+          TARGET_BUNDLE_ID: ${{ steps.sign.outputs.bundle_id }}
           REPO: ${{ github.repository }}
         run: |
           node - <<'NODE'
           const fs = require("node:fs");
-          const stat = fs.statSync("../../" + process.env.IPA_PATH);
+          const useSigned =
+            process.env.SIGNED === "true" &&
+            Boolean(process.env.SIGNED_IPA_PATH) &&
+            Boolean(process.env.SIGNED_IPA_NAME);
+          const relIpaPath = useSigned ? process.env.SIGNED_IPA_PATH : process.env.IPA_PATH;
+          const ipaName = useSigned ? process.env.SIGNED_IPA_NAME : process.env.IPA_NAME;
+          const stat = fs.statSync("../../" + relIpaPath);
           const version = process.env.VERSION;
           const tag = process.env.TAG;
           const repo = process.env.REPO;
-          const downloadURL = `https://github.com/${repo}/releases/download/${tag}/${process.env.IPA_NAME}`;
+          const downloadURL = `https://github.com/${repo}/releases/download/${tag}/${ipaName}`;
           const iconURL = `https://raw.githubusercontent.com/${repo}/main/apps/web/public/apple-touch-icon.png`;
           const source = {
             name: "Korus Mobile Source",
@@ -791,7 +930,7 @@ jobs:
             apps: [
               {
                 name: "Korus",
-                bundleIdentifier: "com.korus.app",
+                bundleIdentifier: process.env.TARGET_BUNDLE_ID || "com.korus.app",
                 developerName: "Korus",
                 version,
                 versionDate: new Date().toISOString(),
@@ -854,7 +993,7 @@ jobs:
             \`\`\`
             ${OTA_INSTALL_URL}
             \`\`\`
-          - **全能签 / Feather Software Source**: download \`korus-source.json\` or import \`Korus-v${VERSION}-unsigned-ios.ipa\`.
+          - **全能签 / Feather Software Source**: download \`korus-source.json\` (points to pre-signed \`Korus-v${VERSION}-signed-ios.ipa\`, no re-sign needed when using the registered UDID).
           EOF
           )
           else

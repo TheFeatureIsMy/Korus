@@ -1,7 +1,7 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
-import { type ToolActivityIcon } from "@t3tools/contracts";
+import { type EnvironmentId, type ToolActivityIcon } from "@t3tools/contracts";
 import {
   resolveViewedImageAsset,
   workEntriesViewedImagePaths,
@@ -22,7 +22,7 @@ import { ChevronDownIcon, Minimize2Icon, XIcon } from "lucide-react";
 import ThoughtLine from "../reactbits/ThoughtLine";
 import { ThinkingEcg } from "./ThinkingEcg";
 import { buildEcgActivityFromEntries } from "@t3tools/shared/thinkingEcg";
-import { AgentIdentityMedallion } from "./AgentIdentityMedallion";
+import { AgentIdentityMedallion, type TimelineActiveProvider } from "./AgentIdentityMedallion";
 import { LiveThoughtCockpit } from "./LiveThoughtCockpit";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
@@ -832,6 +832,8 @@ export function WorkGroupToggleTimelineRow({
       label={row.summary}
       iconName={row.toolSurface ?? toolGroupSummaryIconName(row.summaryKind)}
       toolIcon={row.toolIcon ?? serverIcon}
+      provider={ctx.activeProvider}
+      environmentId={ctx.activeThreadEnvironmentId}
       failed={row.hasFailure}
       expanded={row.expanded}
       hiddenCount={row.hiddenCount}
@@ -846,6 +848,8 @@ function WorkGroupHeader(props: {
   label: string;
   iconName: WorkEntryIconName;
   toolIcon?: ToolActivityIcon | undefined;
+  provider?: TimelineActiveProvider | null | undefined;
+  environmentId?: EnvironmentId | null | undefined;
   failed?: boolean | undefined;
   expanded: boolean;
   hiddenCount: number;
@@ -869,6 +873,13 @@ function WorkGroupHeader(props: {
         onClick={props.onToggle}
         className="group/timeline-row flex w-full max-w-full cursor-pointer select-none items-center gap-3 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
+        <AgentIdentityMedallion
+          state="settled"
+          provider={props.provider}
+          environmentId={props.environmentId}
+          failed={props.failed}
+          className="shrink-0"
+        />
         <ThoughtLine
           glyph="none"
           collapsible={false}

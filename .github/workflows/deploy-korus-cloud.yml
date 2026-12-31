@@ -75,13 +75,23 @@ jobs:
           ECS_SSH_PORT: ${{ vars.ECS_SSH_PORT || '22' }}
           PUBLIC_URL: ${{ inputs.public_url || 'https://korus.novspaceai.xyz' }}
           INVITE_CODE: ${{ inputs.invite_code || secrets.KORUS_CLOUD_INVITE_CODE }}
+          APNS_TEAM_ID: ${{ secrets.APNS_TEAM_ID || vars.APNS_TEAM_ID || 'EZJCNL3N7L' }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_BUNDLE_ID: ${{ secrets.APNS_BUNDLE_ID || vars.APNS_BUNDLE_ID || 'io.quartz2400.lemur7320' }}
+          APNS_PRIVATE_KEY: ${{ secrets.APNS_PRIVATE_KEY }}
+          APNS_SANDBOX: ${{ vars.APNS_SANDBOX }}
         run: |
           SSH_OPTS="-i ~/.ssh/id_deploy -p ${ECS_SSH_PORT} -o StrictHostKeyChecking=yes"
           TARGET="${ECS_USER}@${ECS_HOST}"
           PUBLIC_URL_B64=$(printf '%s' "$PUBLIC_URL" | base64 | tr -d '\r\n')
           INVITE_CODE_B64=$(printf '%s' "${INVITE_CODE:-}" | base64 | tr -d '\r\n')
+          APNS_TEAM_ID_B64=$(printf '%s' "${APNS_TEAM_ID:-}" | base64 | tr -d '\r\n')
+          APNS_KEY_ID_B64=$(printf '%s' "${APNS_KEY_ID:-}" | base64 | tr -d '\r\n')
+          APNS_BUNDLE_ID_B64=$(printf '%s' "${APNS_BUNDLE_ID:-}" | base64 | tr -d '\r\n')
+          APNS_PRIVATE_KEY_B64=$(printf '%s' "${APNS_PRIVATE_KEY:-}" | base64 | tr -d '\r\n')
+          APNS_SANDBOX_B64=$(printf '%s' "${APNS_SANDBOX:-}" | base64 | tr -d '\r\n')
           ssh $SSH_OPTS "$TARGET" \
-            "PUBLIC_URL_B64='${PUBLIC_URL_B64}' INVITE_CODE_B64='${INVITE_CODE_B64}' bash -s" <<'REMOTE'
+            "PUBLIC_URL_B64='${PUBLIC_URL_B64}' INVITE_CODE_B64='${INVITE_CODE_B64}' APNS_TEAM_ID_B64='${APNS_TEAM_ID_B64}' APNS_KEY_ID_B64='${APNS_KEY_ID_B64}' APNS_BUNDLE_ID_B64='${APNS_BUNDLE_ID_B64}' APNS_PRIVATE_KEY_B64='${APNS_PRIVATE_KEY_B64}' APNS_SANDBOX_B64='${APNS_SANDBOX_B64}' bash -s" <<'REMOTE'
           set -euo pipefail
           DEPLOY_DIR="/opt/korus-cloud"
           ENV_FILE="$DEPLOY_DIR/.env"
@@ -91,7 +101,7 @@ jobs:
           INVITE_CODE=$(printf '%s' "$INVITE_CODE_B64" | base64 -d)
 
           python3 - "$ENV_FILE" "$PUBLIC_URL" "$INVITE_CODE" <<'PY'
-          import os, sys
+          import base64, os, sys
           env_file, public_url, invite_code = sys.argv[1:4]
           lines = []
           if os.path.exists(env_file):
@@ -109,9 +119,20 @@ jobs:
               if k not in kv:
                   order.append(k)
               kv[k] = v
+          def decode_b64(name):
+              raw = os.environ.get(name, "").strip()
+              return base64.b64decode(raw).decode("utf-8") if raw else ""
           set_key("KORUS_CLOUD_PUBLIC_URL", public_url)
           if invite_code:
               set_key("KORUS_CLOUD_INVITE_CODE", invite_code)
+          updated_apns = []
+          for key in ("APNS_TEAM_ID", "APNS_KEY_ID", "APNS_BUNDLE_ID", "APNS_PRIVATE_KEY", "APNS_SANDBOX"):
+              val = decode_b64(f"{key}_B64").strip()
+              if val:
+                  set_key(key, val.replace("\r\n", "\n").replace("\n", "\\n"))
+                  updated_apns.append(key)
+          if updated_apns:
+              print("Updated APNs .env keys:", ", ".join(updated_apns))
           with open(env_file, "w", encoding="utf-8") as f:
               for k in order:
                   f.write(f"{k}={kv[k]}\n")

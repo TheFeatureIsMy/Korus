@@ -146,3 +146,145 @@ describe("ElectronUpdater unsigned macOS helpers", () => {
     );
   });
 });
+
+describe("ElectronUpdater DoH lookup", () => {
+  it("extracts only public IPv4 A answers from DoH responses", () => {
+    assert.deepEqual(
+      ElectronUpdater.extractDohIpv4Answers({
+        Status: 0,
+        Answer: [
+          { name: "x.", type: 5, data: "alias.example." },
+          { name: "x.", type: 1, data: "185.199.108.133" },
+          { name: "x.", type: 1, data: "29.240.3.181" },
+          { name: "x.", type: 1, data: "not-an-ip" },
+        ],
+      }),
+      [{ address: "185.199.108.133", family: 4 }],
+    );
+    assert.deepEqual(ElectronUpdater.extractDohIpv4Answers({ Status: 3, Answer: [] }), []);
+    assert.deepEqual(ElectronUpdater.extractDohIpv4Answers(null), []);
+  });
+
+  it("prefers DoH for GitHub asset hosts and falls back to system DNS when DoH fails", async () => {
+    const assetResult = await ElectronUpdater.resolveUpdaterAddresses(
+      "release-assets.githubusercontent.com",
+      {
+        systemLookup: async () => [{ address: "29.240.3.181", family: 4 }],
+        dohLookup: async () => [{ address: "185.199.110.133", family: 4 }],
+      },
+    );
+    assert.deepEqual(assetResult, [{ address: "185.199.110.133", family: 4 }]);
+
+    const fallback = await ElectronUpdater.resolveUpdaterAddresses(
+      "release-assets.githubusercontent.com",
+      {
+        systemLookup: async () => [{ address: "29.240.3.181", family: 4 }],
+        dohLookup: async () => {
+          throw new Error("doh unreachable");
+        },
+      },
+    );
+    assert.deepEqual(fallback, [{ address: "29.240.3.181", family: 4 }]);
+  });
+
+  it("keeps system DNS first for main sites and non-GitHub hosts and uses DoH on lookup failure", async () => {
+    let dohCalls = 0;
+    const proxyAnswer = await ElectronUpdater.resolveUpdaterAddresses("github.com", {
+      systemLookup: async () => [{ address: "29.240.4.58", family: 4 }],
+      dohLookup: async () => {
+        dohCalls += 1;
+        return [{ address: "20.6.7.17", family: 4 }];
+      },
+    });
+    assert.deepEqual(proxyAnswer, [{ address: "29.240.4.58", family: 4 }]);
+    assert.equal(dohCalls, 0);
+
+    const intranet = await ElectronUpdater.resolveUpdaterAddresses("updates.corp.internal", {
+      systemLookup: async () => [{ address: "10.1.2.3", family: 4 }],
+      dohLookup: async () => {
+        dohCalls += 1;
+        return [{ address: "8.8.8.8", family: 4 }];
+      },
+    });
+    assert.deepEqual(intranet, [{ address: "10.1.2.3", family: 4 }]);
+    assert.equal(dohCalls, 0);
+
+    const rescued = await ElectronUpdater.resolveUpdaterAddresses("mirror.example.com", {
+      systemLookup: async () => {
+        throw new Error("ENOTFOUND");
+      },
+      dohLookup: async () => [{ address: "203.0.113.9", family: 4 }],
+    });
+    assert.deepEqual(rescued, [{ address: "203.0.113.9", family: 4 }]);
+
+    const literal = await ElectronUpdater.resolveUpdaterAddresses("127.0.0.1", {
+      systemLookup: async () => {
+        throw new Error("must not resolve literal");
+      },
+      dohLookup: async () => {
+        throw new Error("must not DoH literal");
+      },
+    });
+    assert.deepEqual(literal, [{ address: "127.0.0.1", family: 4 }]);
+  });
+
+  it("honors Node lookup all vs single callback shapes and ENOTFOUND", async () => {
+    const lookup = ElectronUpdater.createUpdaterLookup({
+      dohLookup: async () => [
+        { address: "185.199.108.133", family: 4 },
+        { address: "185.199.109.133", family: 4 },
+      ],
+    });
+
+    const single = await new Promise<{ address: unknown; family: unknown }>((resolve, reject) => {
+      lookup("release-assets.githubusercontent.com", {}, (error, address, family) => {
+        if (error) reject(error);
+        else resolve({ address, family });
+      });
+    });
+    assert.deepEqual(single, { address: "185.199.108.133", family: 4 });
+
+    const all = await new Promise<{ address: unknown; family: unknown }[]>((resolve, reject) => {
+      lookup("release-assets.githubusercontent.com", { all: true }, (error, addresses) => {
+        if (error) reject(error);
+        else resolve(addresses as { address: string; family: number }[]);
+      });
+    });
+    assert.deepEqual(all, [
+      { address: "185.199.108.133", family: 4 },
+      { address: "185.199.109.133", family: 4 },
+    ]);
+
+    const familyMiss = await new Promise<NodeJS.ErrnoException | null>((resolve) => {
+      lookup("release-assets.githubusercontent.com", { all: true, family: 6 }, (error) =>
+        resolve(error),
+      );
+    });
+    assert.equal(familyMiss?.code, "ENOTFOUND");
+  });
+
+  it("patches httpExecutor createRequest once without dropping prototype methods", () => {
+    const originalCreate = () => {
+      throw new Error("electron net");
+    };
+    const fakeUpdater = {
+      httpExecutor: {
+        createRequest: originalCreate as (...args: Array<never>) => unknown,
+        addRedirectHandlers: () => undefined,
+        downloadToBuffer: async () => Buffer.from("ok"),
+      },
+    };
+    const updaterArg = fakeUpdater as unknown as Parameters<
+      typeof ElectronUpdater.ensureUpdaterHttpExecutor
+    >[0];
+
+    ElectronUpdater.ensureUpdaterHttpExecutor(updaterArg);
+    const executor = fakeUpdater.httpExecutor;
+    assert.notEqual(executor.createRequest, originalCreate);
+    assert.isFunction(executor.downloadToBuffer);
+
+    const patchedCreate = executor.createRequest;
+    ElectronUpdater.ensureUpdaterHttpExecutor(updaterArg);
+    assert.equal(executor.createRequest, patchedCreate);
+  });
+});

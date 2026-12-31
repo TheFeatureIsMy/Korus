@@ -6,6 +6,8 @@ vi.mock("../../scripts/lib/public-config.ts", () => ({
     APP_VARIANT: process.env.APP_VARIANT,
     T3CODE_HOSTED_APP_URL: process.env.T3CODE_HOSTED_APP_URL,
     KORUS_IOS_SIDELOAD: process.env.KORUS_IOS_SIDELOAD,
+    KORUS_IOS_BUNDLE_ID: process.env.KORUS_IOS_BUNDLE_ID,
+    KORUS_IOS_APPLE_TEAM_ID: process.env.KORUS_IOS_APPLE_TEAM_ID,
   }),
 }));
 
@@ -59,16 +61,40 @@ it("wires associatedDomains and Android intentFilters only when T3CODE_HOSTED_AP
   ]);
 });
 
-it("strips paid Apple capabilities and extensions when KORUS_IOS_SIDELOAD=1", async () => {
+it("keeps push/domain/iCloud entitlements and strips App Group extensions when KORUS_IOS_SIDELOAD=1", async () => {
+  vi.stubEnv("KORUS_IOS_BUNDLE_ID", "io.quartz2400.lemur7320");
+  vi.stubEnv("KORUS_IOS_APPLE_TEAM_ID", "EZJCNL3N7L");
   const config = await loadConfig("production", "https://app.korus.example", "1");
-  expect(config.ios?.bundleIdentifier).toBe("com.korus.app");
+  expect(config.ios?.bundleIdentifier).toBe("io.quartz2400.lemur7320");
+  expect(config.ios?.appleTeamId).toBe("EZJCNL3N7L");
   expect(config.scheme).toBe("korus");
-  expect(config.ios?.associatedDomains).toBeUndefined();
-  expect(config.ios?.entitlements).toBeUndefined();
+  expect(config.ios?.associatedDomains).toEqual(["applinks:app.korus.example"]);
+  expect(config.ios?.entitlements).toEqual({
+    "keychain-access-groups": ["$(AppIdentifierPrefix)io.quartz2400.lemur7320"],
+    "com.apple.developer.ubiquity-kvstore-identifier": "EZJCNL3N7L.io.quartz2400.lemur7320",
+    "com.apple.developer.ubiquity-container-identifiers": ["EZJCNL3N7L.io.quartz2400.lemur7320"],
+  });
   expect(config.extra?.iosSideloadBuild).toBe(true);
-  const pluginNames = (config.plugins ?? []).map((entry) =>
-    Array.isArray(entry) ? entry[0] : entry,
-  );
+
+  const plugins = config.plugins ?? [];
+  const pluginNames = plugins.map((entry) => (Array.isArray(entry) ? entry[0] : entry));
   expect(pluginNames).not.toContain("expo-widgets");
   expect(pluginNames).toContain("./plugins/withoutIosPersonalTeamCapabilities.cjs");
+
+  const capabilityPlugin = plugins.find(
+    (entry) =>
+      Array.isArray(entry) && entry[0] === "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+  );
+  expect(Array.isArray(capabilityPlugin) ? capabilityPlugin[1] : undefined).toEqual({
+    mode: "sideload",
+  });
+
+  const notificationsPlugin = plugins.find(
+    (entry) => (Array.isArray(entry) ? entry[0] : entry) === "expo-notifications",
+  );
+  expect(
+    Array.isArray(notificationsPlugin)
+      ? (notificationsPlugin[1] as Record<string, unknown>)?.enableBackgroundRemoteNotifications
+      : undefined,
+  ).toBe(true);
 });

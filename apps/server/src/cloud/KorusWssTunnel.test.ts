@@ -89,6 +89,14 @@ describe("Korus Cloud + WSS Reverse Tunnel E2E", () => {
     });
 
     server.on("upgrade", (req, socket, head) => {
+      if (req.url === "/ws-reject") {
+        const body = JSON.stringify({ reason: "invalid_credential", code: "auth_invalid" });
+        socket.write(
+          `HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+        );
+        socket.end();
+        return;
+      }
       if (req.url !== "/ws") {
         socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
         socket.destroy();
@@ -316,6 +324,49 @@ describe("Korus Cloud + WSS Reverse Tunnel E2E", () => {
       });
     });
     assert.equal(wsReply, "echo:ping-over-korus-relay");
+
+    // 9b. Non-101 WS upgrade rejection preserves status, headers, and full JSON body
+    const rejectedUpgrade = await new Promise<{
+      statusCode: number | undefined;
+      body: string;
+      contentLength: string | undefined;
+    }>((resolve, reject) => {
+      const req = NodeHttp.request({
+        hostname: "127.0.0.1",
+        port: cloud.port,
+        path: `/k/${linked.environment.slug}/ws-reject`,
+        method: "GET",
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Key": Buffer.from("korus-test-key").toString("base64"),
+        },
+      });
+      req.on("response", (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => {
+          resolve({
+            statusCode: res.statusCode,
+            body: Buffer.concat(chunks).toString("utf8"),
+            contentLength:
+              typeof res.headers["content-length"] === "string"
+                ? res.headers["content-length"]
+                : undefined,
+          });
+        });
+        res.on("error", reject);
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(rejectedUpgrade.statusCode, 401);
+    assert.deepEqual(JSON.parse(rejectedUpgrade.body), {
+      reason: "invalid_credential",
+      code: "auth_invalid",
+    });
+    assert.equal(Number(rejectedUpgrade.contentLength), Buffer.byteLength(rejectedUpgrade.body));
 
     // 10. Unlink environment disconnects tunnel and rejects further requests with 502
     const delRes = await fetch(`${cloud.origin}/v1/environments/env-macbook-pro`, {

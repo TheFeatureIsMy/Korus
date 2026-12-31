@@ -14,7 +14,8 @@ const APP_VARIANT = resolveAppVariant(repoEnv.APP_VARIANT);
 const isIosPersonalTeamBuild = repoEnv.T3CODE_IOS_PERSONAL_TEAM === "1";
 const isIosSideloadBuild =
   repoEnv.KORUS_IOS_SIDELOAD === "1" || process.env.KORUS_IOS_SIDELOAD === "1";
-const omitPaidIosCapabilities = isIosPersonalTeamBuild || isIosSideloadBuild;
+// App Group extensions stay off for both; paid Ad Hoc sideload keeps push, domains, iCloud KV and Apple sign-in.
+const omitAppGroupExtensions = isIosPersonalTeamBuild || isIosSideloadBuild;
 const runtimeVersionPolicy =
   process.env.MOBILE_VERSION_POLICY ??
   (APP_VARIANT === "development" ? "appVersion" : "fingerprint");
@@ -122,7 +123,7 @@ const variant = VARIANT_CONFIG[APP_VARIANT];
 const configuredHostedAppHost = parseOptionalHost(repoEnv.T3CODE_HOSTED_APP_URL);
 const configuredAuthRelyingParty = repoEnv.T3CODE_CLERK_RELYING_PARTY?.trim() || null;
 const hasClerkConfig = Boolean(repoEnv.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim());
-const iosAssociatedDomains = omitPaidIosCapabilities
+const iosAssociatedDomains = isIosPersonalTeamBuild
   ? []
   : [
       ...(configuredAuthRelyingParty
@@ -130,9 +131,15 @@ const iosAssociatedDomains = omitPaidIosCapabilities
         : []),
       ...(configuredHostedAppHost ? [`applinks:${configuredHostedAppHost}`] : []),
     ];
+const sideloadBundleIdentifier =
+  repoEnv.KORUS_IOS_BUNDLE_ID?.trim() || process.env.KORUS_IOS_BUNDLE_ID?.trim();
 const iosBundleIdentifier = isIosPersonalTeamBuild
   ? personalTeamBundleIdentifier!
-  : variant.iosBundleIdentifier;
+  : isIosSideloadBuild &&
+      sideloadBundleIdentifier &&
+      IOS_BUNDLE_IDENTIFIER_PATTERN.test(sideloadBundleIdentifier)
+    ? sideloadBundleIdentifier
+    : variant.iosBundleIdentifier;
 
 const dmSansFonts = {
   regular: "@expo-google-fonts/dm-sans/400Regular/DMSans_400Regular.ttf",
@@ -227,8 +234,8 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
   "expo-sharing",
   {
     ios: {
-      // Personal Teams and unsigned sideload IPAs cannot sign App Groups or extension targets.
-      enabled: !omitPaidIosCapabilities,
+      // Personal Teams and sideload profiles without our App Group cannot sign App Groups or extension targets.
+      enabled: !omitAppGroupExtensions,
       extensionBundleIdentifier: `${iosBundleIdentifier}.sharing`,
       appGroupId: `group.${iosBundleIdentifier}`,
       activationRule: {
@@ -252,7 +259,11 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 const customMobileAppName = repoEnv.T3CODE_APP_NAME?.trim();
 const customMobileSlug = repoEnv.T3CODE_APP_SLUG?.trim();
 
-const configuredAppleTeamId = repoEnv.T3CODE_APPLE_TEAM_ID?.trim() || undefined;
+const configuredAppleTeamId =
+  repoEnv.KORUS_IOS_APPLE_TEAM_ID?.trim() ||
+  process.env.KORUS_IOS_APPLE_TEAM_ID?.trim() ||
+  repoEnv.T3CODE_APPLE_TEAM_ID?.trim() ||
+  undefined;
 const configuredEasProjectId = repoEnv.T3CODE_EAS_PROJECT_ID?.trim() || undefined;
 const configuredExpoOwner = repoEnv.T3CODE_EXPO_OWNER?.trim() || undefined;
 const configuredMobileUpdatesUrl = repoEnv.T3CODE_MOBILE_UPDATES_URL?.trim() || undefined;
@@ -285,12 +296,22 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    ...(configuredAppleTeamId && !isIosSideloadBuild ? { appleTeamId: configuredAppleTeamId } : {}),
+    ...(configuredAppleTeamId && !isIosPersonalTeamBuild
+      ? { appleTeamId: configuredAppleTeamId }
+      : {}),
     ...(iosAssociatedDomains.length > 0 ? { associatedDomains: iosAssociatedDomains } : {}),
-    ...(!omitPaidIosCapabilities
+    ...(!isIosPersonalTeamBuild
       ? {
           entitlements: {
             "keychain-access-groups": [`$(AppIdentifierPrefix)${iosBundleIdentifier}`],
+            ...(isIosSideloadBuild && configuredAppleTeamId
+              ? {
+                  "com.apple.developer.ubiquity-kvstore-identifier": `${configuredAppleTeamId}.${iosBundleIdentifier}`,
+                  "com.apple.developer.ubiquity-container-identifiers": [
+                    `${configuredAppleTeamId}.${iosBundleIdentifier}`,
+                  ],
+                }
+              : {}),
           },
         }
       : {}),
@@ -309,8 +330,8 @@ const config: ExpoConfig = {
       UIViewControllerBasedStatusBarAppearance: true,
       NSPhotoLibraryAddUsageDescription:
         "Allow Korus to save images and videos to your photo library.",
-      // System picture in picture needs background audio to start and survive outside the app.
-      UIBackgroundModes: ["audio"],
+      // System picture in picture needs background audio; APNs background delivery uses remote-notification.
+      UIBackgroundModes: ["audio", "remote-notification"],
       ITSAppUsesNonExemptEncryption: false,
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"
@@ -406,7 +427,7 @@ const config: ExpoConfig = {
     ],
     "expo-secure-store",
     "expo-sqlite",
-    ...(omitPaidIosCapabilities
+    ...(omitAppGroupExtensions
       ? [sharingPlugin]
       : ["./plugins/withShareExtensionDisplayName.cjs", sharingPlugin]),
     [
@@ -415,6 +436,7 @@ const config: ExpoConfig = {
         icon: variant.assets.androidNotificationIcon,
         color: variant.assets.androidNotificationColor,
         mode: APP_VARIANT === "development" ? "development" : "production",
+        enableBackgroundRemoteNotifications: true,
       },
     ],
     // Gate Clerk here: only include when a Clerk publishable key is explicitly configured.
@@ -422,7 +444,7 @@ const config: ExpoConfig = {
       ? [
           [
             "@clerk/expo",
-            { theme: "./clerk-theme.json", appleSignIn: !omitPaidIosCapabilities },
+            { theme: "./clerk-theme.json", appleSignIn: !isIosPersonalTeamBuild },
           ] as NonNullable<ExpoConfig["plugins"]>[number],
         ]
       : []),
@@ -501,7 +523,7 @@ const config: ExpoConfig = {
     // Compile out the unused pedometer to avoid an iOS motion purpose string.
     ["expo-sensors", { motionPermission: false }],
     // Mods run in reverse order; expo-widgets must create and wipe the target before assets are added.
-    ...(!omitPaidIosCapabilities ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
+    ...(!omitAppGroupExtensions ? ["./plugins/withWidgetLogoAsset.cjs", widgetsPlugin] : []),
     "./plugins/withAndroidNetworkSecurityConfig.cjs",
     "./plugins/withAndroidGradleHeap.cjs",
     "./plugins/withAndroidInputBackground.cjs",
@@ -511,7 +533,14 @@ const config: ExpoConfig = {
     // MainActivity mods run in reverse order; extend the tablet-orientation override.
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
-    ...(omitPaidIosCapabilities ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
+    ...(omitAppGroupExtensions
+      ? [
+          [
+            "./plugins/withoutIosPersonalTeamCapabilities.cjs",
+            { mode: isIosSideloadBuild ? "sideload" : "personal-team" },
+          ] as NonNullable<ExpoConfig["plugins"]>[number],
+        ]
+      : []),
   ],
   extra: {
     appVariant: APP_VARIANT,
