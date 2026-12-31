@@ -39,6 +39,7 @@ export interface LiveThoughtCockpitProps {
   readonly onToggleExpanded?: (() => void) | undefined;
   readonly timerNode?: ReactNode;
   readonly ecgActivity?: EcgActivity | undefined;
+  readonly showEcg?: boolean | undefined;
   readonly resolveStepLabel: (entry: TimelineWorkEntry) => string;
   readonly resolveStepDetail?: ((entry: TimelineWorkEntry) => string | undefined) | undefined;
   readonly isStepFailed?: ((entry: TimelineWorkEntry) => boolean) | undefined;
@@ -206,7 +207,7 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
   // External toggle rows expand via ExpandedWorkGroupEntries; keep peek off so collapsed stays collapsed.
   const showPeek = hasPeekContent && props.onToggleExpanded === undefined && !localCollapsed;
 
-  const showEcg = (taskKind === "thinking" || props.isLive) && !isStarting;
+  const showEcg = props.isLive && !isStarting && props.showEcg === true;
   const pillInner = (
     <>
       {showEcg ? (

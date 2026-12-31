@@ -54,7 +54,6 @@ import {
 } from "lucide-react";
 import CallChip, { type CallChipIcon } from "../reactbits/CallChip";
 import StatusMark from "../reactbits/StatusMark";
-import { ThinkingEcg } from "./ThinkingEcg";
 import { AgentIdentityMedallion } from "./AgentIdentityMedallion";
 import { Button, InlineButton } from "../ui/button";
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -808,25 +807,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           failed={showFailedIndicator}
           className="shrink-0"
         />
-        <span className="max-w-[38%] min-w-0 shrink-0">
+        <span className="min-w-0 flex-1">
           <span className="relative block max-w-full truncate text-xs text-muted-foreground">
             {leftText}
           </span>
         </span>
-        <ThinkingEcg
-          state={showFailedIndicator ? "failed" : live ? "thinking" : "done"}
-          activity={{
-            isLive: live,
-            failed: showFailedIndicator,
-            taskKind: "thinking",
-            thoughtLength: workEntry.detail?.length ?? 0,
-            activeToolCount: 0,
-            toolCount: 0,
-            completedToolCount: 0,
-            failedToolCount: 0,
-          }}
-          seedKey={workEntry.id}
-        />
         {canExpandProjectedItem ? (
           <ChevronDownIcon
             aria-hidden

@@ -129,12 +129,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { startShimmerSteps } from "./work-shimmer-steps";
 import { useMcpServerIcon } from "./McpServerIconsContext";
 import { ThinkingEcg } from "./ThinkingEcg";
-import {
-  buildEcgActivityFromEntries,
-  defaultEcgActivity,
-  type EcgActivity,
-  type EcgTaskKind,
-} from "@t3tools/shared/thinkingEcg";
+import { defaultEcgActivity, type EcgActivity } from "@t3tools/shared/thinkingEcg";
 
 const SHIMMER_WIDTH = 72;
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;
@@ -1282,9 +1277,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const failed = row.status === "failure";
   const toolIcon = row.workEntry.toolIcon ?? row.workEntry.toolSource?.icon ?? serverIcon;
   const icon = reasoning ? "brain" : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
-  const showLiveEcg = row.live === true && !expanded;
-  const showStaticEcg = !row.live && reasoning !== null && !(readRef && readTitle);
-  const showEcg = showLiveEcg || showStaticEcg;
 
   return (
     <Animated.View
@@ -1376,7 +1368,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             showIcon
             themeAppearance={props.themeAppearance}
             toolIcon={toolIcon}
-            className="w-36 flex-none"
           />
         ) : (
           <>
@@ -1411,7 +1402,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             </WorkLogIconSlot>
             <WorkLogLabel
               tone={isUsageLimit ? "warning" : iconIsDestructive ? "danger" : "default"}
-              className={showStaticEcg ? "w-36 flex-none" : undefined}
             >
               {displayText}
               {answerPreview ? (
@@ -1428,9 +1418,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             </WorkLogLabel>
           </>
         )}
-        {showEcg ? (
-          <WorkRowEcg entry={row.workEntry} live={showLiveEcg} failed={failed} seedKey={row.id} />
-        ) : null}
 
         <View className="shrink-0 flex-row items-center gap-px">
           {props.copied ? (
@@ -1647,69 +1634,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   );
 };
 
-function WorkRowEcg(props: {
-  readonly entry: ThreadFeedActivity["workEntry"];
-  readonly live: boolean;
-  readonly failed: boolean;
-  readonly seedKey: string;
-}) {
-  const activity = useMemo(
-    () =>
-      buildEcgActivityFromEntries([props.entry], {
-        isLive: props.live,
-        failed: props.failed,
-      }),
-    [props.entry, props.live, props.failed],
-  );
-  return (
-    <ThinkingEcg
-      state={props.live ? "thinking" : props.failed ? "failed" : "done"}
-      activity={activity}
-      seedKey={props.seedKey}
-    />
-  );
-}
-
-function groupEcgTaskKind(props: {
-  readonly summaryKind: ToolGroupSummaryKind;
-  readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request" | "brain";
-}): EcgTaskKind {
-  if (props.summaryToolIcon === "brain" || props.summaryKind === "reasoning") return "thinking";
-  if (props.summaryKind === "edit") return "edit";
-  if (props.summaryKind === "command") return "command";
-  if (props.summaryKind === "agent-tool") return "subagent";
-  return "explore";
-}
-
-function GroupSummaryEcg(props: {
-  readonly summaryKind: ToolGroupSummaryKind;
-  readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request" | "brain";
-  readonly live: boolean;
-  readonly failed: boolean;
-  readonly thoughtLength: number;
-  readonly seedKey: string;
-}) {
-  const { summaryKind, summaryToolIcon, live, failed, thoughtLength } = props;
-  const activity = useMemo<EcgActivity>(() => {
-    const taskKind = groupEcgTaskKind({ summaryKind, summaryToolIcon });
-    const base = defaultEcgActivity(live ? "thinking" : failed ? "failed" : "done");
-    return {
-      ...base,
-      taskKind,
-      thoughtLength,
-      activeToolCount: live && taskKind !== "thinking" ? 1 : 0,
-      toolCount: taskKind === "thinking" ? 0 : 1,
-    };
-  }, [summaryKind, summaryToolIcon, live, failed, thoughtLength]);
-  return (
-    <ThinkingEcg
-      state={live ? "thinking" : failed ? "failed" : "done"}
-      activity={activity}
-      seedKey={props.seedKey}
-    />
-  );
-}
-
 export function ThreadWorkGroupToggle(props: {
   readonly environmentId: EnvironmentId;
   readonly rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
@@ -1743,8 +1667,6 @@ export function ThreadWorkGroupToggle(props: {
     (props.toolSurface
       ? workRowSymbolName(props.toolSurface)
       : toolGroupSummarySymbolName(props.summaryKind));
-  const showEcg =
-    props.shimmer || props.summaryKind === "reasoning" || props.summaryToolIcon === "brain";
   const providerIconNode =
     (props.summaryKind === "reasoning" || props.summaryToolIcon === "brain") &&
     props.providerDriver !== undefined ? (
@@ -1813,7 +1735,6 @@ export function ThreadWorkGroupToggle(props: {
                 showIcon
                 themeAppearance={props.themeAppearance}
                 toolIcon={toolIcon}
-                className={showEcg ? "w-36 flex-none" : undefined}
               />
             ) : (
               <>
@@ -1828,21 +1749,9 @@ export function ThreadWorkGroupToggle(props: {
                     />
                   )}
                 </WorkLogIconSlot>
-                <WorkLogLabel className={showEcg ? "w-36 flex-none" : undefined}>
-                  {props.summary}
-                </WorkLogLabel>
+                <WorkLogLabel>{props.summary}</WorkLogLabel>
               </>
             )}
-            {showEcg ? (
-              <GroupSummaryEcg
-                summaryKind={props.summaryKind}
-                summaryToolIcon={props.summaryToolIcon}
-                live={props.shimmer}
-                failed={props.hasFailure}
-                thoughtLength={props.thought?.length ?? props.summary.length}
-                seedKey={props.seedKey ?? props.summary}
-              />
-            ) : null}
             <ThreadDisclosureChevron
               expanded={props.expanded}
               collapsedDirection="down"

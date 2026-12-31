@@ -20,13 +20,13 @@ import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
 import { ChevronDownIcon, Minimize2Icon, XIcon } from "lucide-react";
 import ThoughtLine from "../reactbits/ThoughtLine";
-import { ThinkingEcg } from "./ThinkingEcg";
 import { buildEcgActivityFromEntries } from "@t3tools/shared/thinkingEcg";
 import { AgentIdentityMedallion, type TimelineActiveProvider } from "./AgentIdentityMedallion";
 import { LiveThoughtCockpit } from "./LiveThoughtCockpit";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
+  LIVE_ACTIVITY_ROW_ID,
   liveWorkEntryLabel,
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
@@ -517,6 +517,7 @@ export function LiveThoughtTimelineRow({
       <LiveThoughtCockpit
         isLive={live}
         isStarting={isStarting}
+        showEcg={row.id === LIVE_ACTIVITY_ROW_ID && live}
         provider={providerStarting ?? ctx.activeProvider}
         environmentId={ctx.activeThreadEnvironmentId}
         statusLabel={statusText}
@@ -553,6 +554,7 @@ export function LiveThoughtTimelineRow({
   return (
     <LiveThoughtCockpit
       isLive={true}
+      showEcg={row.id === LIVE_ACTIVITY_ROW_ID && activeWorkRow.entry.itemType === "reasoning"}
       failed={workEntryDisplayIndicatesToolFailure(activeWorkRow.entry)}
       provider={ctx.activeProvider}
       environmentId={ctx.activeThreadEnvironmentId}
@@ -838,7 +840,6 @@ export function WorkGroupToggleTimelineRow({
       expanded={row.expanded}
       hiddenCount={row.hiddenCount}
       isReasoning={row.summaryKind === "reasoning"}
-      seedKey={row.id}
       onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
     />
   );
@@ -854,7 +855,6 @@ function WorkGroupHeader(props: {
   expanded: boolean;
   hiddenCount: number;
   isReasoning: boolean;
-  seedKey?: string | undefined;
   onToggle: () => void;
 }) {
   const gt = useGT();
@@ -871,7 +871,7 @@ function WorkGroupHeader(props: {
         aria-label={props.failed ? gt`${{ label: props.label }}, tool call failed` : props.label}
         aria-expanded={props.expanded}
         onClick={props.onToggle}
-        className="group/timeline-row flex w-full max-w-full cursor-pointer select-none items-center gap-3 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        className="group/timeline-row flex w-full max-w-full cursor-pointer select-none items-center gap-2.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
       >
         <AgentIdentityMedallion
           state="settled"
@@ -888,22 +888,8 @@ function WorkGroupHeader(props: {
           doneLabel={labelText}
           fontSize={12.5}
           color="var(--muted-foreground)"
-          className="max-w-[38%] min-w-0 shrink-0"
+          className="min-w-0 flex-1"
           renderLabel={(text) => <span className="relative block max-w-full truncate">{text}</span>}
-        />
-        <ThinkingEcg
-          state={props.failed ? "failed" : "done"}
-          activity={{
-            isLive: false,
-            failed: Boolean(props.failed),
-            taskKind: "thinking",
-            thoughtLength: props.label.length * Math.max(1, props.hiddenCount),
-            activeToolCount: 0,
-            toolCount: 0,
-            completedToolCount: 0,
-            failedToolCount: props.failed ? 1 : 0,
-          }}
-          seedKey={props.seedKey ?? props.label}
         />
         {props.hiddenCount > 1 ? (
           <span className="relative shrink-0 font-mono text-2xs tabular-nums text-muted-foreground/80">
