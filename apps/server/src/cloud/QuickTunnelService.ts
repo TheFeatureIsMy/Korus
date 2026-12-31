@@ -86,6 +86,12 @@ const KORUS_CLOUD_CONFIG_FILENAME = "korus-cloud.json";
 const KORUS_CLOUD_REFRESH_SECRET_KEY = "quick-tunnel:korus-cloud-refresh:v1";
 const KORUS_CLOUD_REFRESH_FALLBACK_FILENAME = "korus-cloud-refresh.json";
 const KORUS_CLOUD_ACCESS_TOKEN_FRESH_MS = 12 * 60 * 1000;
+const KORUS_CLOUD_BOOT_RESTORE_RETRY_DELAYS = [
+  Duration.seconds(5),
+  Duration.seconds(15),
+  Duration.seconds(30),
+  Duration.minutes(1),
+] as const;
 const ALIYUN_SECRET_STORE_KEY = "quick-tunnel:aliyun-ak-sk:v1";
 const ALIYUN_SECRET_FALLBACK_FILENAME = "aliyun-relay-secret.json";
 const decodeSshRelayConfigJson = Schema.decodeUnknownEffect(Schema.fromJsonString(SshRelayConfig));
@@ -145,6 +151,15 @@ const isKorusCloudAuthFailure = (error: QuickTunnelError): boolean => {
     detail.includes("expired access token") ||
     detail.includes("missing bearer") ||
     detail.includes("http 401")
+  );
+};
+
+const isKorusCloudBootRestoreRetryable = (error: QuickTunnelError): boolean => {
+  if (error.detail.startsWith("Korus Cloud session expired.")) return false;
+  if (error.operation !== "korusCloudRefresh") return true;
+  return (
+    error.detail.startsWith("Could not reach Korus Cloud server") ||
+    /Korus Cloud returned HTTP 5\d\d/.test(error.detail)
   );
 };
 
@@ -348,6 +363,8 @@ export const make = Effect.gen(function* () {
   const stateRef = yield* Ref.make<RuntimeTunnelState>(EMPTY_RUNTIME_STATE);
   const accessTokenRef = yield* Ref.make<CachedKorusCloudAccessToken | null>(null);
   const approvalWatchRef = yield* Ref.make<DeviceApprovalWatch>({ epoch: 0, requests: [] });
+  // Once the user drives the tunnel in this process, boot auto-restore must not override them.
+  const manualControlRef = yield* Ref.make(false);
   const sshRelayConfigPath = serverConfig.stateDir
     ? path.join(serverConfig.stateDir, SSH_RELAY_CONFIG_FILENAME)
     : null;
@@ -1340,9 +1357,81 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const restoreKorusCloudOnBoot = Effect.gen(function* () {
+    yield* Effect.sleep("1 second");
+    let attempt = 0;
+    while (!(yield* Ref.get(manualControlRef))) {
+      const step = yield* lock
+        .withPermit(
+          Effect.gen(function* () {
+            if (yield* Ref.get(manualControlRef)) return { _tag: "Done" } as const;
+            const current = yield* Ref.get(stateRef);
+            if (
+              current.tunnelScope !== null ||
+              current.state === "starting" ||
+              current.state === "running"
+            ) {
+              return { _tag: "Done" } as const;
+            }
+            const config = yield* loadKorusCloudConfig();
+            if (!config || !(yield* loadKorusCloudRefreshToken())) {
+              return { _tag: "Done" } as const;
+            }
+            yield* startKorusCloud(config, null, `http://127.0.0.1:${serverConfig.port}`);
+            return { _tag: "Done" } as const;
+          }),
+        )
+        .pipe(
+          Effect.catch((error: QuickTunnelError) =>
+            Effect.gen(function* () {
+              if (!(yield* Ref.get(manualControlRef))) {
+                yield* Ref.update(stateRef, (current) =>
+                  current.tunnelScope === null &&
+                  current.state !== "running" &&
+                  current.state !== "starting"
+                    ? {
+                        ...current,
+                        state: "error" as const,
+                        activeProvider: "korus-cloud" as const,
+                        lastError: error.detail,
+                      }
+                    : current,
+                );
+              }
+              return { _tag: "Failed" as const, error };
+            }),
+          ),
+        );
+
+      if (step._tag === "Done") return;
+      if (!isKorusCloudBootRestoreRetryable(step.error)) {
+        yield* Effect.logWarning(
+          "Korus Cloud session is no longer valid; sign in again to reconnect",
+          {
+            detail: step.error.detail,
+          },
+        );
+        return;
+      }
+      const delay =
+        KORUS_CLOUD_BOOT_RESTORE_RETRY_DELAYS[
+          Math.min(attempt, KORUS_CLOUD_BOOT_RESTORE_RETRY_DELAYS.length - 1)
+        ] ?? Duration.minutes(1);
+      attempt += 1;
+      yield* Effect.logWarning("Korus Cloud tunnel auto-start failed; retrying", {
+        detail: step.error.detail,
+        attempt,
+      });
+      yield* Effect.sleep(delay);
+    }
+  });
+
+  yield* restoreKorusCloudOnBoot.pipe(Effect.forkScoped);
+
   return {
     getStatus: buildStatus(),
     start: Effect.fn("QuickTunnelService.start")(function* (input: QuickTunnelStartInput) {
+      yield* Ref.set(manualControlRef, true);
       return yield* lock.withPermit(
         Effect.gen(function* () {
           yield* stopInternal(null);
@@ -1440,12 +1529,15 @@ export const make = Effect.gen(function* () {
         }),
       );
     }),
-    stop: lock.withPermit(
-      Effect.gen(function* () {
-        yield* stopInternal(null);
-        return yield* buildStatus();
-      }),
-    ),
+    stop: Effect.gen(function* () {
+      yield* Ref.set(manualControlRef, true);
+      return yield* lock.withPermit(
+        Effect.gen(function* () {
+          yield* stopInternal(null);
+          return yield* buildStatus();
+        }),
+      );
+    }),
     sshRelaySaveConfig: Effect.fn("QuickTunnelService.sshRelaySaveConfig")(function* (
       input: SshRelaySaveConfigInput,
     ) {
@@ -1640,6 +1732,7 @@ export const make = Effect.gen(function* () {
     korusCloudConnect: Effect.fn("QuickTunnelService.korusCloudConnect")(function* (
       input: KorusCloudConnectInput,
     ) {
+      yield* Ref.set(manualControlRef, true);
       return yield* lock.withPermit(
         Effect.gen(function* () {
           const cloudOrigin = normalizeKorusCloudOrigin(input.cloudUrl);
@@ -1702,8 +1795,9 @@ export const make = Effect.gen(function* () {
         }),
       );
     }),
-    korusCloudDisconnect: lock
-      .withPermit(
+    korusCloudDisconnect: Effect.gen(function* () {
+      yield* Ref.set(manualControlRef, true);
+      return yield* lock.withPermit(
         Effect.gen(function* () {
           const current = yield* Ref.get(stateRef);
           if (current.activeProvider === "korus-cloud") {
@@ -1728,8 +1822,8 @@ export const make = Effect.gen(function* () {
           yield* saveKorusCloudRefreshToken(null);
           return yield* buildStatus();
         }),
-      )
-      .pipe(Effect.withSpan("QuickTunnelService.korusCloudDisconnect")),
+      );
+    }).pipe(Effect.withSpan("QuickTunnelService.korusCloudDisconnect")),
     korusCloudPrepareDeviceApproval: Effect.fn(
       "QuickTunnelService.korusCloudPrepareDeviceApproval",
     )(function* (requestId: string) {

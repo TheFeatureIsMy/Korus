@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalFetch:off globalFetchInEffect:off -- Real loopback HTTP/SSE/WS end-to-end tunnel test.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { afterEach, assert, describe, it } from "@effect/vitest";
+import { afterEach, assert, describe, expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -470,6 +470,95 @@ describe("Korus Cloud + WSS Reverse Tunnel E2E", () => {
           assert.isNull(disconnected.korusCloudConfig);
           assert.equal(cloud.activeTunnelCount(), 0);
         }).pipe(Effect.provide(serviceLayer), Effect.scoped);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "auto-restores a saved Korus Cloud tunnel on service startup and leaves manual stop intact",
+    () =>
+      Effect.gen(function* () {
+        const cloudDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "korus-cloud-restore-"));
+        const stateDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "korus-state-restore-"));
+        cleanups.push(async () => {
+          NodeFS.rmSync(cloudDir, { recursive: true, force: true });
+          NodeFS.rmSync(stateDir, { recursive: true, force: true });
+        });
+
+        const cloud = yield* Effect.promise(() =>
+          createKorusCloudServer({
+            host: "127.0.0.1",
+            port: 0,
+            dataDir: cloudDir,
+          }),
+        );
+        cleanups.push(() => cloud.close());
+
+        const local = yield* Effect.promise(() => startLocalTargetServer());
+
+        const makeServiceLayer = () => {
+          const serverConfigLayer = Layer.effect(
+            ServerConfig.ServerConfig,
+            Effect.gen(function* () {
+              const base = yield* ServerConfig.ServerConfig;
+              return { ...base, port: local.port, stateDir };
+            }),
+          ).pipe(
+            Layer.provide(
+              ServerConfig.ServerConfig.layerTest(stateDir, {
+                prefix: "korus-state-restore-",
+              }),
+            ),
+          );
+          return QuickTunnelService.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(serverConfigLayer, SecureRandom.layerWebCrypto).pipe(
+                Layer.provideMerge(NodeServices.layer),
+              ),
+            ),
+          );
+        };
+
+        const firstPublicUrl = yield* Effect.gen(function* () {
+          const qt = yield* QuickTunnelService.QuickTunnelService;
+          const connected = yield* qt.korusCloudConnect({
+            cloudUrl: cloud.origin,
+            email: "restore@korus.local",
+            password: "strong-password-123",
+            mode: "register",
+            label: "Studio Mac",
+          });
+          assert.equal(connected.state, "running");
+          assert.isString(connected.publicUrl);
+          return connected.publicUrl;
+        }).pipe(Effect.provide(makeServiceLayer()), Effect.scoped);
+
+        // A fresh service instance on the same stateDir stands in for an app/server restart.
+        yield* Effect.gen(function* () {
+          const qt = yield* QuickTunnelService.QuickTunnelService;
+
+          yield* Effect.promise(() =>
+            expect
+              .poll(
+                async () => {
+                  if (cloud.activeTunnelCount() !== 1) return null;
+                  const response = await fetch(`${firstPublicUrl}/api/hello`);
+                  if (response.status !== 200) return null;
+                  const body = (await response.json()) as { ok: boolean };
+                  return body.ok ? "ok" : null;
+                },
+                { timeout: 15_000, interval: 100 },
+              )
+              .toBe("ok"),
+          );
+
+          const statusAfterRestore = yield* qt.getStatus;
+          assert.equal(statusAfterRestore.activeProvider, "korus-cloud");
+          assert.equal(statusAfterRestore.publicUrl, firstPublicUrl);
+
+          const stopped = yield* qt.stop;
+          assert.equal(stopped.state, "idle");
+          assert.equal((yield* qt.getStatus).state, "idle");
+        }).pipe(Effect.provide(makeServiceLayer()), Effect.scoped);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
