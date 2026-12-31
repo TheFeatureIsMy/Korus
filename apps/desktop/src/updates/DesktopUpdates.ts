@@ -272,14 +272,25 @@ function summarizeCause(cause: unknown, depth: number): string {
     readonly message?: unknown;
     readonly code?: unknown;
     readonly cause?: unknown;
+    readonly errors?: unknown;
   };
   const code =
     typeof error.code === "string" && /^[A-Z][A-Z0-9_]{0,127}$/.test(error.code)
       ? ` [${error.code}]`
       : "";
-  const message = typeof error.message === "string" ? `: ${redactMessage(error.message)}` : "";
+  const message =
+    typeof error.message === "string" && error.message.length > 0
+      ? `: ${redactMessage(error.message)}`
+      : "";
   const nested =
-    error.cause === undefined ? "" : `; caused by ${summarizeCause(error.cause, depth + 1)}`;
+    error.cause !== undefined
+      ? `; caused by ${summarizeCause(error.cause, depth + 1)}`
+      : Array.isArray(error.errors) && error.errors.length > 0
+        ? `; caused by ${error.errors
+            .slice(0, 3)
+            .map((entry) => summarizeCause(entry, depth + 1))
+            .join("; ")}`
+        : "";
   return `${errorTag(cause)}${code}${message}${nested}`;
 }
 
@@ -647,15 +658,20 @@ export const make = Effect.gen(function* () {
           )(function* (error) {
             yield* Ref.set(lastCheckFailedRef, true);
             const failedAt = yield* currentIsoTimestamp;
+            const causeSummary = describeUpdateErrorCause(error.cause);
             yield* updateState((current) =>
               // A failed check does not withdraw the offer an earlier check found.
               current.status === "available"
                 ? { ...current, checkedAt: failedAt }
-                : reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+                : reduceDesktopUpdateStateOnCheckFailure(
+                    current,
+                    `${error.message} ${causeSummary}`,
+                    failedAt,
+                  ),
             );
             yield* logUpdaterError(error.message, {
               errorTag: error._tag,
-              cause: describeUpdateErrorCause(error.cause),
+              cause: causeSummary,
               channel: error.channel,
             });
             return true;
@@ -1536,8 +1552,9 @@ export const make = Effect.gen(function* () {
         };
       }
       const checked = yield* checkForUpdates(reason, "acquire", options?.allowDowngrade === true);
+      const checkFailed = yield* Ref.get(lastCheckFailedRef);
       return {
-        checked,
+        checked: checked && !checkFailed,
         state: yield* Ref.get(updateStateRef),
       };
     }),

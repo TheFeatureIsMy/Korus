@@ -427,8 +427,10 @@ const defaultDohLookup = async (hostname: string): Promise<ReadonlyArray<Address
 const defaultSystemLookup = (hostname: string) =>
   NodeDns.promises.lookup(hostname, { all: true, verbatim: true });
 
-// Corporate DNS blackholes githubusercontent.com asset IPs while github.com and api.github.com work
-// through the corporate proxy. Only asset hosts prefer DoH; hostnames stay unchanged for TLS/SNI.
+// 29.240.* system answers can be live corporate HTTPS relays (SNI-based), not dead sinkholes, on
+// networks that drop direct TCP to public asset IPs. List system addresses first with DoH answers
+// appended so Happy Eyeballs tries system relays first and falls back when they are a real blackhole.
+// Hostnames stay unchanged for TLS/SNI.
 export const resolveUpdaterAddresses = async (
   hostname: string,
   deps: UpdaterLookupDeps = {},
@@ -442,9 +444,26 @@ export const resolveUpdaterAddresses = async (
     list.filter((entry) => !isCorporateSinkholeAddress(entry.address));
 
   if (isGitHubAssetHost(hostname)) {
-    const doh = await dohLookup(hostname).catch(() => []);
-    if (doh.length > 0) return doh;
-    return systemLookup(hostname);
+    const [system, doh] = await Promise.all([
+      systemLookup(hostname).then(
+        (addresses) => ({ ok: true as const, addresses }),
+        (error: unknown) => ({ ok: false as const, error }),
+      ),
+      dohLookup(hostname).then(
+        (addresses) => withoutSinkholes(addresses),
+        () => [] as ReadonlyArray<AddressRecord>,
+      ),
+    ]);
+    if (!system.ok) {
+      if (doh.length > 0) return doh;
+      throw system.error;
+    }
+    const seen = new Set<string>();
+    return [...system.addresses, ...doh].filter((entry) => {
+      if (seen.has(entry.address)) return false;
+      seen.add(entry.address);
+      return true;
+    });
   }
 
   const system = await systemLookup(hostname).then(

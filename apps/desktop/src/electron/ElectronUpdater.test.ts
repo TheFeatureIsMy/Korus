@@ -165,15 +165,22 @@ describe("ElectronUpdater DoH lookup", () => {
     assert.deepEqual(ElectronUpdater.extractDohIpv4Answers(null), []);
   });
 
-  it("prefers DoH for GitHub asset hosts and falls back to system DNS when DoH fails", async () => {
+  it("lists system relay addresses first with DoH fallback for GitHub asset hosts", async () => {
     const assetResult = await ElectronUpdater.resolveUpdaterAddresses(
       "release-assets.githubusercontent.com",
       {
         systemLookup: async () => [{ address: "29.240.3.181", family: 4 }],
-        dohLookup: async () => [{ address: "185.199.110.133", family: 4 }],
+        dohLookup: async () => [
+          { address: "29.240.3.181", family: 4 },
+          { address: "185.199.110.133", family: 4 },
+          { address: "29.240.3.182", family: 4 },
+        ],
       },
     );
-    assert.deepEqual(assetResult, [{ address: "185.199.110.133", family: 4 }]);
+    assert.deepEqual(assetResult, [
+      { address: "29.240.3.181", family: 4 },
+      { address: "185.199.110.133", family: 4 },
+    ]);
 
     const fallback = await ElectronUpdater.resolveUpdaterAddresses(
       "release-assets.githubusercontent.com",
@@ -185,6 +192,17 @@ describe("ElectronUpdater DoH lookup", () => {
       },
     );
     assert.deepEqual(fallback, [{ address: "29.240.3.181", family: 4 }]);
+
+    const systemFailure = await ElectronUpdater.resolveUpdaterAddresses(
+      "release-assets.githubusercontent.com",
+      {
+        systemLookup: async () => {
+          throw new Error("ENOTFOUND");
+        },
+        dohLookup: async () => [{ address: "185.199.110.133", family: 4 }],
+      },
+    );
+    assert.deepEqual(systemFailure, [{ address: "185.199.110.133", family: 4 }]);
   });
 
   it("keeps system DNS first for main sites and non-GitHub hosts and uses DoH on lookup failure", async () => {
@@ -230,6 +248,7 @@ describe("ElectronUpdater DoH lookup", () => {
 
   it("honors Node lookup all vs single callback shapes and ENOTFOUND", async () => {
     const lookup = ElectronUpdater.createUpdaterLookup({
+      systemLookup: async () => [{ address: "29.240.3.181", family: 4 }],
       dohLookup: async () => [
         { address: "185.199.108.133", family: 4 },
         { address: "185.199.109.133", family: 4 },
@@ -242,7 +261,7 @@ describe("ElectronUpdater DoH lookup", () => {
         else resolve({ address, family });
       });
     });
-    assert.deepEqual(single, { address: "185.199.108.133", family: 4 });
+    assert.deepEqual(single, { address: "29.240.3.181", family: 4 });
 
     const all = await new Promise<{ address: unknown; family: unknown }[]>((resolve, reject) => {
       lookup("release-assets.githubusercontent.com", { all: true }, (error, addresses) => {
@@ -251,6 +270,7 @@ describe("ElectronUpdater DoH lookup", () => {
       });
     });
     assert.deepEqual(all, [
+      { address: "29.240.3.181", family: 4 },
       { address: "185.199.108.133", family: 4 },
       { address: "185.199.109.133", family: 4 },
     ]);

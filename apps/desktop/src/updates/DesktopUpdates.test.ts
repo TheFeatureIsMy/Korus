@@ -306,9 +306,12 @@ describe("DesktopUpdates", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
 
-        yield* updates.check("manual");
+        const result = yield* updates.check("manual");
 
         const state = yield* updates.getState;
+        assert.isFalse(result.checked);
+        assert.equal(state.status, "error");
+        assert.equal(state.errorContext, "check");
         const loggedAnnotation = loggedAnnotations.at(-1);
         assert.isDefined(loggedAnnotation);
         assert.equal(loggedAnnotation.errorTag, "ElectronUpdaterCheckForUpdatesError");
@@ -321,7 +324,7 @@ describe("DesktopUpdates", () => {
         assert.notInclude(Object.values(loggedAnnotation).map(String).join(" "), "secret");
         assert.equal(
           state.message,
-          "Electron updater failed to check for updates on channel default.",
+          "Electron updater failed to check for updates on channel default. Error [ERR_UPDATER_LATEST_VERSION_NOT_FOUND]: request failed for [redacted URL]",
         );
         assert.notInclude(state.message ?? "", "secret");
       }),
@@ -707,6 +710,18 @@ describe("describeUpdateErrorCause", () => {
       DesktopUpdates.describeUpdateErrorCause("404 Not Found\nbody-secret"),
       "404 Not Found",
     );
+  });
+
+  it("unwraps AggregateError inner errors with redaction", () => {
+    const inner = Object.assign(new Error("connect EBADF for https://user:secret@example.com"), {
+      code: "EBADF",
+    });
+    const aggregate = Object.assign(new AggregateError([inner], ""), { code: "EBADF" });
+
+    const summary = DesktopUpdates.describeUpdateErrorCause(aggregate);
+    assert.include(summary, "AggregateError [EBADF]");
+    assert.include(summary, "Error [EBADF]: connect EBADF for [redacted URL]");
+    assert.notInclude(summary, "secret");
   });
 });
 
