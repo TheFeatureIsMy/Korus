@@ -132,6 +132,7 @@ import { ThinkingEcg } from "./ThinkingEcg";
 import { defaultEcgActivity, type EcgActivity } from "@t3tools/shared/thinkingEcg";
 
 const SHIMMER_WIDTH = 72;
+const LIVE_ECG_ACTIVITY: EcgActivity = defaultEcgActivity("thinking");
 const SHIMMER_ICON_AND_GAP_WIDTH = 30;
 export const THREAD_DISCLOSURE_TRANSITION_MS = 180;
 const WORK_LOG_LAYOUT_TRANSITION = LinearTransition.duration(THREAD_DISCLOSURE_TRANSITION_MS);
@@ -486,6 +487,8 @@ export function collapsedWorkLogHeight(
 }
 
 interface ThreadWorkLogProps {
+  readonly liveEcgSeedKey?: string | undefined;
+  readonly liveEcgSessionKey?: string | undefined;
   readonly continuesWorkLog?: boolean | undefined;
   readonly activities: ReadonlyArray<ThreadFeedActivity>;
   readonly anchorKey: string;
@@ -528,6 +531,8 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
       key={row.id}
       row={row}
       anchorKey={props.anchorKey}
+      liveEcgSeedKey={row.groupStandIn !== undefined ? props.liveEcgSeedKey : undefined}
+      liveEcgSessionKey={row.groupStandIn !== undefined ? props.liveEcgSessionKey : undefined}
       copied={props.copiedRowId === row.id}
       expanded={props.expandedRows[row.id] ?? false}
       environmentId={props.environmentId}
@@ -1277,6 +1282,8 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const failed = row.status === "failure";
   const toolIcon = row.workEntry.toolIcon ?? row.workEntry.toolSource?.icon ?? serverIcon;
   const icon = reasoning ? "brain" : (toolPresentation?.icon ?? workRowSymbolName(row.icon));
+  const showLiveEcg =
+    props.liveEcgSeedKey !== undefined && row.groupStandIn !== undefined && row.live && !expanded;
 
   return (
     <Animated.View
@@ -1366,6 +1373,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
             iconSubtleColor={props.iconSubtleColor}
             label={displayText}
             showIcon
+            className={showLiveEcg ? "w-36 flex-none" : undefined}
             themeAppearance={props.themeAppearance}
             toolIcon={toolIcon}
           />
@@ -1419,6 +1427,14 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           </>
         )}
 
+        {showLiveEcg ? (
+          <ThinkingEcg
+            state="thinking"
+            activity={LIVE_ECG_ACTIVITY}
+            seedKey={props.liveEcgSeedKey}
+            sessionKey={props.liveEcgSessionKey}
+          />
+        ) : null}
         <View className="shrink-0 flex-row items-center gap-px">
           {props.copied ? (
             <Text className="pr-1 font-t3-medium text-3xs text-adaptive-emerald-600-400">
@@ -1651,13 +1667,16 @@ export function ThreadWorkGroupToggle(props: {
   readonly toolSourceKey?: string | undefined;
   readonly hasFailure: boolean;
   readonly shimmer: boolean;
+  readonly showEcg?: boolean;
   readonly thought?: string | undefined;
   readonly seedKey?: string | undefined;
+  readonly sessionKey?: string | undefined;
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
   const serverIcon = useMcpServerIcon(props.toolSourceKey);
   const toolIcon = props.toolIcon ?? serverIcon;
+  const showEcg = props.showEcg === true;
   const statusLabel = props.hasFailure
     ? gt`${{ preview: props.summary }}, tool call failed`
     : props.summary;
@@ -1677,7 +1696,7 @@ export function ThreadWorkGroupToggle(props: {
 
   return (
     <WorkLogBlock layout="group-header">
-      {props.thought ? (
+      {props.thought && !showEcg ? (
         <Pressable
           accessible={false}
           onPress={props.onToggle}
@@ -1725,7 +1744,27 @@ export function ThreadWorkGroupToggle(props: {
             }}
             rowSizing={props.rowSizing}
           >
-            {props.shimmer ? (
+            {showEcg ? (
+              <>
+                <ShimmeringWorkContent
+                  environmentId={props.environmentId}
+                  icon={icon}
+                  iconNode={providerIconNode}
+                  iconSubtleColor={props.iconSubtleColor}
+                  label={props.summary}
+                  showIcon
+                  themeAppearance={props.themeAppearance}
+                  toolIcon={toolIcon}
+                  className="w-36 flex-none"
+                />
+                <ThinkingEcg
+                  state="thinking"
+                  activity={LIVE_ECG_ACTIVITY}
+                  seedKey={props.seedKey}
+                  sessionKey={props.sessionKey}
+                />
+              </>
+            ) : props.shimmer ? (
               <ShimmeringWorkContent
                 environmentId={props.environmentId}
                 icon={icon}
@@ -1775,16 +1814,13 @@ export function ThreadThinkingRow(props: {
   /** The starting provider, whose logo replaces the thinking icon. */
   readonly providerStartingDriver?: string | undefined;
   readonly seedKey?: string | undefined;
+  readonly sessionKey?: string | undefined;
 }) {
   const gt = useGT();
   const label = props.providerStartingLabel ?? props.label ?? gt`Thinking`;
   const driver = props.providerStartingDriver;
   const iconDriver = driver ?? props.providerDriver;
   const showEcg = driver === undefined;
-  const activity = useMemo<EcgActivity>(
-    () => ({ ...defaultEcgActivity("thinking"), thoughtLength: label.length }),
-    [label],
-  );
   return (
     <View
       accessible
@@ -1809,8 +1845,9 @@ export function ThreadThinkingRow(props: {
       {showEcg ? (
         <ThinkingEcg
           state="thinking"
-          activity={activity}
+          activity={LIVE_ECG_ACTIVITY}
           seedKey={props.seedKey}
+          sessionKey={props.sessionKey}
           style={{ marginLeft: 6 }}
         />
       ) : null}

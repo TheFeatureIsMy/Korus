@@ -39,6 +39,7 @@ export interface LiveThoughtCockpitProps {
   readonly onToggleExpanded?: (() => void) | undefined;
   readonly timerNode?: ReactNode;
   readonly ecgActivity?: EcgActivity | undefined;
+  readonly ecgSessionKey?: string | undefined;
   readonly showEcg?: boolean | undefined;
   readonly resolveStepLabel: (entry: TimelineWorkEntry) => string;
   readonly resolveStepDetail?: ((entry: TimelineWorkEntry) => string | undefined) | undefined;
@@ -246,7 +247,12 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
         ))
       )}
       {showEcg ? (
-        <ThinkingEcg state={ecgState} activity={ecgActivity} seedKey={ecgSeedKey} />
+        <ThinkingEcg
+          state={ecgState}
+          activity={ecgActivity}
+          seedKey={ecgSeedKey}
+          sessionKey={props.ecgSessionKey}
+        />
       ) : (
         <ThoughtLine
           glyph="none"

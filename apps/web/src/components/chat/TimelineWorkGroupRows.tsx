@@ -513,11 +513,15 @@ export function LiveThoughtTimelineRow({
       )
     ) : undefined;
     const { groupId } = row;
+    const ecgSessionKey = ctx.threadRef
+      ? `${ctx.threadRef.environmentId}:${ctx.threadRef.threadId}`
+      : ctx.routeThreadKey;
     return (
       <LiveThoughtCockpit
         isLive={live}
         isStarting={isStarting}
         showEcg={row.id === LIVE_ACTIVITY_ROW_ID && live}
+        ecgSessionKey={ecgSessionKey}
         provider={providerStarting ?? ctx.activeProvider}
         environmentId={ctx.activeThreadEnvironmentId}
         statusLabel={statusText}
@@ -551,10 +555,14 @@ export function LiveThoughtTimelineRow({
   const thoughtLine = !activeWorkRow.expanded ? rawThoughtLine : "";
   const thoughtIsStatus = thoughtLine !== "" && activeWorkRow.entry === activeWorkRow.thought;
   const timerStart = activeTurnStartedAt ?? activeWorkRow.createdAt;
+  const ecgSessionKey = ctx.threadRef
+    ? `${ctx.threadRef.environmentId}:${ctx.threadRef.threadId}`
+    : ctx.routeThreadKey;
   return (
     <LiveThoughtCockpit
       isLive={true}
-      showEcg={row.id === LIVE_ACTIVITY_ROW_ID && activeWorkRow.entry.itemType === "reasoning"}
+      showEcg={row.id === LIVE_ACTIVITY_ROW_ID}
+      ecgSessionKey={ecgSessionKey}
       failed={workEntryDisplayIndicatesToolFailure(activeWorkRow.entry)}
       provider={ctx.activeProvider}
       environmentId={ctx.activeThreadEnvironmentId}

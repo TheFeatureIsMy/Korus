@@ -790,8 +790,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 .thinking-ecg-stage {
-  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 28px, #000 100%);
-  mask-image: linear-gradient(to right, transparent 0px, #000 28px, #000 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0px, #000 10px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0px, #000 10px, #000 100%);
 }
 
 .thinking-ecg-pen-halo {

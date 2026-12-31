@@ -28,6 +28,7 @@ import {
   formatItemFullDetail,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
+  LIVE_ACTIVITY_ROW_ID,
   type ThreadFeedActivity,
   type ThreadFeedEntry,
   type WorkRowCopyRequest,
@@ -57,11 +58,11 @@ import {
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
-import { defaultEcgActivity, type EcgActivity } from "@t3tools/shared/thinkingEcg";
+import { defaultEcgActivity } from "@t3tools/shared/thinkingEcg";
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useEffect, useRef, useState } from "react";
 import { useSecondClock } from "../../lib/useSecondClock.ts";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Image, Text, View } from "nitro-ui-renderer";
@@ -244,6 +245,7 @@ const COPY_LAYOUT_30 = {
 } as const;
 const FLEX_ONE = { flex: 1 } as const;
 const ECG_LABEL_LAYOUT = { width: 112, flexShrink: 0 } as const;
+const LIVE_ECG_ACTIVITY = defaultEcgActivity("thinking");
 const FLEX_SHRINK = { flexShrink: 1 } as const;
 const ICON_SLOT = { width: 20 } as const;
 const ICON_SLOT_TOP = { width: 20, paddingTop: 3 } as const;
@@ -712,23 +714,13 @@ const RunFold = memo(function RunFold(props: {
   );
 });
 
-const ThinkingRowEcg = memo(function ThinkingRowEcg(props: {
-  readonly label: string;
-  readonly seedKey: string;
-}) {
-  const activity = useMemo<EcgActivity>(
-    () => ({ ...defaultEcgActivity("thinking"), thoughtLength: props.label.length }),
-    [props.label],
-  );
-  return <ThinkingEcg state="thinking" activity={activity} seedKey={props.seedKey} />;
-});
-
 function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "thinking" }> }) {
   const theme = useTheme();
   const m = useMessages();
-  const { providerDriver } = useActions();
+  const { providerDriver, threadRef } = useActions();
   const label = props.entry.providerStartingLabel ?? props.entry.label ?? m(msg("Thinking"));
-  const showEcg = props.entry.providerStartingDriver === undefined;
+  const showEcg =
+    props.entry.id === LIVE_ACTIVITY_ROW_ID && props.entry.providerStartingDriver === undefined;
   const iconDriver = props.entry.providerStartingDriver ?? providerDriver;
   return (
     <View
@@ -755,7 +747,12 @@ function ThinkingRow(props: { readonly entry: Extract<ThreadFeedEntry, { type: "
         {label}
       </Text>
       {showEcg ? (
-        <ThinkingRowEcg label={label} seedKey={props.entry.runId ?? props.entry.createdAt} />
+        <ThinkingEcg
+          state="thinking"
+          activity={LIVE_ECG_ACTIVITY}
+          seedKey={props.entry.runId ?? props.entry.id}
+          sessionKey={`${threadRef.environmentId}:${threadRef.threadId}`}
+        />
       ) : null}
     </View>
   );
@@ -765,15 +762,16 @@ const WorkToggle = memo(function WorkToggle(props: {
   readonly entry: Extract<ThreadFeedEntry, { type: "work-toggle" }>;
 }) {
   const theme = useTheme();
-  const { toggleGroup, providerDriver } = useActions();
+  const { toggleGroup, providerDriver, threadRef } = useActions();
   const { entry } = props;
+  const showEcg = entry.id === LIVE_ACTIVITY_ROW_ID;
   const icon = entry.toolSurface
     ? (ACTIVITY_SYMBOL[entry.toolSurface as ThreadFeedActivity["icon"]] ??
       summarySymbol(entry.summaryKind))
     : summarySymbol(entry.summaryKind);
   return (
     <View layout={WORK_TOGGLE_OUTER}>
-      {entry.thought ? (
+      {entry.thought && !showEcg ? (
         <Pressable onPress={() => toggleGroup(entry.groupId)} layout={WORK_TOGGLE_THOUGHT}>
           <View layout={ICON_SLOT_TOP}>
             <Icon name="brain" size={14} color={theme.iconSubtle} />
@@ -799,10 +797,18 @@ const WorkToggle = memo(function WorkToggle(props: {
           fontSize={14}
           color={entry.shimmer ? theme.working : theme.secondary}
           numberOfLines={1}
-          layout={FLEX_ONE}
+          layout={showEcg ? ECG_LABEL_LAYOUT : FLEX_ONE}
         >
           {entry.summary}
         </Text>
+        {showEcg ? (
+          <ThinkingEcg
+            state="thinking"
+            activity={LIVE_ECG_ACTIVITY}
+            seedKey={entry.runId ?? entry.id}
+            sessionKey={`${threadRef.environmentId}:${threadRef.threadId}`}
+          />
+        ) : null}
         <Chevron expanded={entry.expanded} collapsed="down" size={11} />
       </Pressable>
     </View>
@@ -1042,6 +1048,7 @@ function ThreadReadLink(props: { readonly target: ScopedThreadRef }) {
 const WorkRow = memo(function WorkRow(props: {
   readonly row: ThreadFeedActivity;
   readonly expanded: boolean;
+  readonly showLiveEcg?: boolean;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -1092,6 +1099,7 @@ const WorkRow = memo(function WorkRow(props: {
   // A sign-in notice opens its sheet instead; signed in, it is an ordinary row again.
   const opensMcpSignIn = mcpSignIn !== null && !mcpSignIn.signedIn;
   const canExpand = row.canExpand && notifiedThreadId === undefined && !opensMcpSignIn;
+  const showEcg = props.showLiveEcg === true && row.live && !expanded;
   const header = (
     <Pressable
       onPress={() => {
@@ -1151,10 +1159,18 @@ const WorkRow = memo(function WorkRow(props: {
         fontSize={14}
         color={tone ?? (row.live && !expanded ? theme.working : theme.secondary)}
         numberOfLines={expanded ? 0 : 1}
-        layout={FLEX_ONE}
+        layout={showEcg ? ECG_LABEL_LAYOUT : FLEX_ONE}
       >
         {label}
       </Text>
+      {showEcg ? (
+        <ThinkingEcg
+          state="thinking"
+          activity={LIVE_ECG_ACTIVITY}
+          seedKey={row.runId ?? row.id}
+          sessionKey={`${threadRef.environmentId}:${threadRef.threadId}`}
+        />
+      ) : null}
       {copied ? (
         <Text fontSize={10} fontWeight="medium" color={theme.done}>
           {m(msg("Copied"))}
@@ -1497,7 +1513,12 @@ const ActivityGroup = memo(function ActivityGroup(props: {
   return (
     <View layout={entry.continuesWorkLog ? ACTIVITY_GROUP_CONT : ACTIVITY_GROUP_END}>
       {entry.activities.map((activity) => (
-        <WorkRow key={activity.id} row={activity} expanded={expanded.has(activity.id)} />
+        <WorkRow
+          key={activity.id}
+          row={activity}
+          expanded={expanded.has(activity.id)}
+          showLiveEcg={entry.id === LIVE_ACTIVITY_ROW_ID}
+        />
       ))}
     </View>
   );

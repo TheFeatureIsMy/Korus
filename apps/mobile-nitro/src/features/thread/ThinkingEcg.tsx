@@ -1,15 +1,18 @@
 import { memo, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { View, type ViewRef } from "nitro-ui-renderer";
 import {
-  createPrimedEcgTrace,
+  acquireThinkingEcgSession,
   defaultEcgActivity,
   ECG_BASE_Y,
   ECG_DEFAULT_WIDTH,
   ECG_HEIGHT,
   ECG_LEFT_INSET,
+  ECG_PEN_INSET_RIGHT,
   ECG_SPEED_PX_PER_SEC,
+  trimThinkingEcgSamples,
   type EcgActivity,
   type EcgSample,
+  type ThinkingEcgSession,
 } from "@t3tools/shared/thinkingEcg";
 import { useAppForeground, useIsFocused } from "../../lib/screenState.ts";
 import { useTheme } from "../../ui/theme.ts";
@@ -17,9 +20,9 @@ import { useTheme } from "../../ui/theme.ts";
 const MAX_SEGMENTS = 64;
 const SEG_BASE_W = 4;
 const SEG_H = 1.4;
-const GUIDE_DASH_COUNT = 4;
-const GUIDE_DASH_W = 2;
-const GUIDE_DASH_STEP = 6;
+const BASELINE_INDEX = MAX_SEGMENTS;
+const HALO_INDEX = MAX_SEGMENTS + 1;
+const DOT_INDEX = MAX_SEGMENTS + 2;
 const HALO_SIZE = 8.4;
 const DOT_SIZE = 3.8;
 const MAX_PTS = 8192;
@@ -33,11 +36,11 @@ const SEG_LAYOUT = {
   width: SEG_BASE_W,
   height: SEG_H,
 } as const;
-const DASH_LAYOUT = {
+const BASELINE_LAYOUT = {
   position: "absolute",
   left: 0,
   top: 0,
-  width: GUIDE_DASH_W,
+  width: SEG_BASE_W,
   height: 1,
 } as const;
 const HALO_LAYOUT = {
@@ -56,7 +59,6 @@ const DOT_LAYOUT = {
 } as const;
 
 const SEGMENT_INDICES = Array.from({ length: MAX_SEGMENTS }, (_, i) => i);
-const DASH_INDICES = Array.from({ length: GUIDE_DASH_COUNT }, (_, i) => i);
 
 const xsBuf = new Float64Array(MAX_PTS);
 const ysBuf = new Float64Array(MAX_PTS);
@@ -194,40 +196,42 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
   readonly failed: boolean;
   readonly activity: EcgActivity;
   readonly seed: string;
+  readonly sessionKey: string;
   readonly strokeColor: string;
   readonly animate: boolean;
   readonly layout?: LayoutProp | undefined;
 }) {
-  const { mode, failed, activity, seed, strokeColor, animate, layout } = props;
+  const { mode, failed, activity, seed, sessionKey, strokeColor, animate, layout } = props;
   const rootRef = useRef<ViewRef | null>(null);
-  const guideRefs = useRef<Array<ViewRef | null>>([]);
+  const baselineRef = useRef<ViewRef | null>(null);
   const haloRef = useRef<ViewRef | null>(null);
   const dotRef = useRef<ViewRef | null>(null);
   const segRefs = useRef<Array<ViewRef | null>>([]);
   const activityRef = useRef(activity);
   const [strokeCache] = useState(() => ({
-    lastOpacity: new Float64Array(MAX_SEGMENTS + GUIDE_DASH_COUNT + 2).fill(-1),
+    lastOpacity: new Float64Array(MAX_SEGMENTS + 3).fill(-1),
     lastScale: new Float64Array(MAX_SEGMENTS).fill(Number.NaN),
     lastDeg: new Float64Array(MAX_SEGMENTS).fill(Number.NaN),
   }));
 
-  const [initial] = useState(() => {
-    const primed = createPrimedEcgTrace(seed, activity, {
-      widthPx: ECG_DEFAULT_WIDTH,
-      liveGrowth: mode === "live",
-    });
-    return { engine: primed.engine, samples: primed.samples };
-  });
+  const [session, setSession] = useState<ThinkingEcgSession>(() =>
+    acquireThinkingEcgSession(sessionKey, seed, activity, ECG_DEFAULT_WIDTH),
+  );
 
   useEffect(() => {
     activityRef.current = activity;
   }, [activity]);
 
+  useEffect(() => {
+    const next = acquireThinkingEcgSession(sessionKey, seed, activityRef.current);
+    if (next !== session) setSession(next);
+  }, [seed, session, sessionKey]);
+
   const segStyle = useMemo(
     () => ({ background: strokeColor, cornerRadius: SEG_H * 0.5, opacity: 0 }),
     [strokeColor],
   );
-  const dashStyle = useMemo(() => ({ background: strokeColor, opacity: 0 }), [strokeColor]);
+  const baselineStyle = useMemo(() => ({ background: strokeColor, opacity: 0 }), [strokeColor]);
   const haloStyle = useMemo(
     () => ({ background: strokeColor, cornerRadius: HALO_SIZE * 0.5, opacity: 0 }),
     [strokeColor],
@@ -238,9 +242,9 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
   );
 
   useEffect(() => {
-    let engine = initial.engine;
-    let samples = [...initial.samples];
+    const { engine, samples } = session;
     let appliedWidth = 0;
+    let lastBaselineSpan = -1;
     let lastNow = 0;
     let rafId = 0;
     let cancelled = false;
@@ -290,21 +294,18 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
       }
 
       const showLiveMotion = mode === "live" && animate;
-      const aheadPx = engine.penTravelTargetPx() - engine.penOffsetPx;
-      const showGuide = showLiveMotion && aheadPx > 6;
-      for (let d = 0; d < GUIDE_DASH_COUNT; d += 1) {
-        const dashView = guideRefs.current[d] ?? null;
-        if (!showGuide || !dashView) {
-          setOpacity(MAX_SEGMENTS + d, dashView, 0);
-          continue;
+      const baselineView = baselineRef.current;
+      const baselineSpan = Math.max(
+        SEG_BASE_W,
+        appliedWidth - ECG_LEFT_INSET - ECG_PEN_INSET_RIGHT,
+      );
+      if (baselineView) {
+        if (lastBaselineSpan !== baselineSpan) {
+          lastBaselineSpan = baselineSpan;
+          baselineView.setTranslation(ECG_LEFT_INSET, ECG_BASE_Y - 0.5, 0);
+          baselineView.setScale(baselineSpan / SEG_BASE_W, 1, 1);
         }
-        const dashX = rightX + 4 + d * GUIDE_DASH_STEP;
-        if (dashX + GUIDE_DASH_W > appliedWidth - 1) {
-          setOpacity(MAX_SEGMENTS + d, dashView, 0);
-          continue;
-        }
-        dashView.setTranslation(dashX, ECG_BASE_Y - 0.5, 0);
-        setOpacity(MAX_SEGMENTS + d, dashView, 0.24);
+        setOpacity(BASELINE_INDEX, baselineView, 0.12);
       }
 
       const penY = ECG_BASE_Y - engine.currentV;
@@ -313,11 +314,11 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
       if (showLiveMotion) {
         haloView?.setTranslation(rightX - HALO_SIZE * 0.5, penY - HALO_SIZE * 0.5, 0);
         dotView?.setTranslation(rightX - DOT_SIZE * 0.5, penY - DOT_SIZE * 0.5, 0);
-        setOpacity(MAX_SEGMENTS + GUIDE_DASH_COUNT, haloView, 0.16);
-        setOpacity(MAX_SEGMENTS + GUIDE_DASH_COUNT + 1, dotView, 1);
+        setOpacity(HALO_INDEX, haloView, 0.16);
+        setOpacity(DOT_INDEX, dotView, 1);
       } else {
-        setOpacity(MAX_SEGMENTS + GUIDE_DASH_COUNT, haloView, 0);
-        setOpacity(MAX_SEGMENTS + GUIDE_DASH_COUNT + 1, dotView, 0);
+        setOpacity(HALO_INDEX, haloView, 0);
+        setOpacity(DOT_INDEX, dotView, 0);
       }
     };
 
@@ -326,16 +327,7 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
       const root = rootRef.current;
       const measuredW = root ? root.getFrame().width : 0;
       if (measuredW > 24 && Math.abs(measuredW - appliedWidth) > 0.5) {
-        if (mode === "static") {
-          const primed = createPrimedEcgTrace(seed, activityRef.current, {
-            widthPx: measuredW,
-            liveGrowth: false,
-          });
-          engine = primed.engine;
-          samples = [...primed.samples];
-        } else {
-          engine.setViewportWidth(measuredW);
-        }
+        engine.setViewportWidth(measuredW);
         appliedWidth = measuredW;
         lastNow = 0;
       }
@@ -349,10 +341,7 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
           scratch.length = 0;
           engine.advance(dt, scratch);
           for (let i = 0; i < scratch.length; i += 1) samples.push(scratch[i]!);
-          const minT = engine.simTime - engine.penOffsetPx / ECG_SPEED_PX_PER_SEC - 0.12;
-          let cut = 0;
-          while (cut < samples.length - 1 && samples[cut + 1]!.t < minT) cut += 1;
-          if (cut > 60) samples = samples.slice(cut);
+          trimThinkingEcgSamples(samples, engine);
         } else {
           lastNow = 0;
         }
@@ -370,7 +359,7 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
       cancelled = true;
       cancelAnimationFrame(rafId);
     };
-  }, [animate, failed, initial, mode, seed, strokeCache]);
+  }, [animate, failed, mode, session, strokeCache]);
 
   const rootLayout = useMemo(() => ({ ...ROOT_LAYOUT, ...layout }), [layout]);
 
@@ -386,16 +375,13 @@ const NitroEcgCanvas = memo(function NitroEcgCanvas(props: {
           }}
         />
       ))}
-      {DASH_INDICES.map((i) => (
-        <View
-          key={`d${i}`}
-          layout={DASH_LAYOUT}
-          style={dashStyle}
-          ref={(node) => {
-            guideRefs.current[i] = node;
-          }}
-        />
-      ))}
+      <View
+        layout={BASELINE_LAYOUT}
+        style={baselineStyle}
+        ref={(node) => {
+          baselineRef.current = node;
+        }}
+      />
       <View
         layout={HALO_LAYOUT}
         style={haloStyle}
@@ -418,9 +404,10 @@ export function ThinkingEcg(props: {
   readonly state: "thinking" | "done" | "failed";
   readonly activity?: EcgActivity | undefined;
   readonly seedKey?: string | undefined;
+  readonly sessionKey?: string | undefined;
   readonly layout?: LayoutProp | undefined;
 }) {
-  const { state, activity, seedKey, layout } = props;
+  const { state, activity, seedKey, sessionKey, layout } = props;
   const theme = useTheme();
   const appActive = useAppForeground();
   const screenFocused = useIsFocused();
@@ -431,11 +418,11 @@ export function ThinkingEcg(props: {
 
   return (
     <NitroEcgCanvas
-      key={`${seed}:${mode}`}
       mode={mode}
       failed={state === "failed"}
       activity={resolvedActivity}
       seed={seed}
+      sessionKey={sessionKey ?? seed}
       strokeColor={strokeColor}
       animate={mode === "live" && appActive && screenFocused}
       layout={layout}

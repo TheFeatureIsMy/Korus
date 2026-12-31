@@ -1909,6 +1909,8 @@ export function deriveMessagesTimelineRows(
     let tailAttemptId: string | null | undefined;
     for (let index = timelineEntries.length - 1; index >= activeTurnHeaderIndex; index -= 1) {
       const entry = timelineEntries[index]!;
+      // Approval cards render in their own row; skipping them keeps the running tool above them live.
+      if (entry.kind === "work" && isPendingApproval(entry.entry)) continue;
       if (
         entry.kind !== "work" ||
         entry.entry.tone === "error" ||
@@ -1917,7 +1919,6 @@ export function deriveMessagesTimelineRows(
         entry.entry.itemType === "notification" ||
         entry.entry.itemType === "todo_list" ||
         entry.entry.questionAnswer !== undefined ||
-        isPendingApproval(entry.entry) ||
         !runIdIsActiveResponse(entry.entry.runId) ||
         entry.entry.sourceActivityKind === "context-compaction" ||
         collapsedEntryIds.has(entry.id) ||

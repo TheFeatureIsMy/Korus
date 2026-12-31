@@ -267,6 +267,7 @@ import {
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isSecretRequestActivityGroup,
+  LIVE_ACTIVITY_ROW_ID,
   type ThreadFeedEntry,
   type ThreadFeedLatestRun,
   type WorkRowCopyCoordinator,
@@ -2200,7 +2201,8 @@ function renderFeedEntry(
         label={entry.label}
         providerStartingLabel={entry.providerStartingLabel}
         providerStartingDriver={entry.providerStartingDriver}
-        seedKey={entry.runId ?? entry.createdAt}
+        seedKey={entry.runId ?? entry.id}
+        sessionKey={`${props.environmentId}:${props.threadId}`}
       />
     );
   }
@@ -2292,8 +2294,10 @@ function renderFeedEntry(
         summaryToolIcon={entry.summaryToolIcon}
         hasFailure={entry.hasFailure}
         shimmer={entry.shimmer}
+        showEcg={entry.id === LIVE_ACTIVITY_ROW_ID}
         thought={entry.thought}
-        seedKey={entry.groupId}
+        seedKey={entry.id === LIVE_ACTIVITY_ROW_ID ? (entry.runId ?? entry.id) : entry.groupId}
+        sessionKey={`${props.environmentId}:${props.threadId}`}
         onToggle={() => props.onToggleWorkGroup(entry.groupId, entry.id)}
       />
     );
@@ -2864,6 +2868,8 @@ function renderFeedEntry(
   return (
     <ThreadWorkLog
       activities={entry.activities}
+      liveEcgSeedKey={entry.id === LIVE_ACTIVITY_ROW_ID ? (entry.runId ?? entry.id) : undefined}
+      liveEcgSessionKey={`${props.environmentId}:${props.threadId}`}
       continuesWorkLog={entry.continuesWorkLog}
       environmentId={props.environmentId}
       providerDriver={props.providerDriver}

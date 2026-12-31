@@ -877,6 +877,72 @@ export function createPrimedEcgTrace(
   };
 }
 
+export interface ThinkingEcgSession {
+  readonly engine: ThinkingEcgEngine;
+  readonly samples: EcgSample[];
+}
+
+const LIVE_ECG_PREROLL_SEC = 1.4;
+const MAX_THINKING_ECG_SESSIONS = 8;
+const thinkingEcgSessions = new Map<string, ThinkingEcgSession>();
+
+/**
+ * Returns the live engine for a thread-scoped key, creating it on first use and reusing it across
+ * remounts, row-type swaps (thinking <-> tool <-> approval), and layout-width changes. `samples` is
+ * mutated in place by all consumers so every mount reads one continuous left-to-right trace.
+ */
+export function acquireThinkingEcgSession(
+  sessionKey: string,
+  seedKey: string,
+  activity: EcgActivity,
+  widthPx?: number,
+): ThinkingEcgSession {
+  const existing = thinkingEcgSessions.get(sessionKey);
+  if (existing) {
+    thinkingEcgSessions.delete(sessionKey);
+    thinkingEcgSessions.set(sessionKey, existing);
+    if (widthPx !== undefined) existing.engine.setViewportWidth(widthPx);
+    return existing;
+  }
+
+  const engine = new ThinkingEcgEngine({
+    random: createSeededRandom(hashEcgSeed(seedKey)),
+    activity: { ...activity, isLive: true },
+  });
+  engine.setViewportWidth(widthPx ?? ECG_DEFAULT_WIDTH);
+  engine.penOffsetPx = 0;
+  engine.simTime = 0;
+  engine.cycleStartSimTime = 0;
+  engine.updateActivity({ ...activity, isLive: true });
+
+  const samples: EcgSample[] = [{ t: 0, v: engine.currentV || 0 }];
+  const scratch: EcgSample[] = [];
+  let simulated = 0;
+  while (simulated < LIVE_ECG_PREROLL_SEC - 1e-9) {
+    const dt = Math.min(1 / 60, LIVE_ECG_PREROLL_SEC - simulated);
+    scratch.length = 0;
+    engine.advance(dt, scratch);
+    for (let i = 0; i < scratch.length; i += 1) samples.push(scratch[i]!);
+    simulated += dt;
+  }
+
+  const session: ThinkingEcgSession = { engine, samples };
+  thinkingEcgSessions.set(sessionKey, session);
+  while (thinkingEcgSessions.size > MAX_THINKING_ECG_SESSIONS) {
+    const oldestKey = thinkingEcgSessions.keys().next().value;
+    if (oldestKey === undefined) break;
+    thinkingEcgSessions.delete(oldestKey);
+  }
+  return session;
+}
+
+export function trimThinkingEcgSamples(samples: EcgSample[], engine: ThinkingEcgEngine): void {
+  const minT = engine.simTime - engine.penOffsetPx / ECG_SPEED_PX_PER_SEC - 0.12;
+  let cut = 0;
+  while (cut < samples.length - 1 && samples[cut + 1]!.t < minT) cut += 1;
+  if (cut > 60) samples.splice(0, cut);
+}
+
 export function buildEcgPathD(
   samples: ReadonlyArray<EcgSample>,
   simTime: number,
