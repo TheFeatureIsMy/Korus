@@ -1,3 +1,4 @@
+import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import type { EnvironmentId, SecretProviderConfig, SecretProviderId } from "@t3tools/contracts";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
@@ -43,7 +44,18 @@ export function SecretsSettingsPanel() {
     <SettingsPageContainer>
       {connected &&
       environment.serverConfig !== null &&
-      environment.serverConfig.secretProviderSettings !== true ? (
+      !hasFeatureFlag(environment.serverConfig, "secretProviders") ? (
+        <SettingsSection {...setting("secret-providers")}>
+          <p className="px-4 py-3 text-sm text-muted-foreground">
+            <T>
+              Secret providers are turned off on <Var>{environment.label}</Var>. Turn them on in
+              that server&apos;s settings to manage providers here.
+            </T>
+          </p>
+        </SettingsSection>
+      ) : connected &&
+        environment.serverConfig !== null &&
+        environment.serverConfig.secretProviderSettings !== true ? (
         <SettingsSection {...setting("secret-providers")}>
           <p className="px-4 py-3 text-sm text-muted-foreground">
             <T>

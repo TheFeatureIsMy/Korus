@@ -1,12 +1,20 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { mFallback, type Msg } from "gt-react";
 
+import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import { resolveSettingsScope } from "./settingsScope";
 import {
+  activeSettingsSectionTabPath,
   filterAvailableSettingsSearchItems,
+  getSettingsItemRequiredScope,
+  isSettingsSearchScopeAvailable,
+  movedSettingsPath,
   searchSettings,
+  sectionForPath,
   settingsNavGroups,
-  SETTINGS_NAV_LABELS,
-  SETTINGS_SECTION_LABELS,
+  settingsSearchTargetScopeSearch,
+  SETTINGS_SECTIONS,
   type SettingsSearchItem,
 } from "./settingsSearch";
 
@@ -54,23 +62,12 @@ describe("searchSettings", () => {
     const sourceControlItems: ReadonlyArray<SettingsSearchItem> = [
       { id: "commit-style", title: "Commit style", to: "/settings/source-control" },
     ];
-    for (const [section, nav] of [
-      ["Versionshantering och ärenden", "Versioner och ärenden"],
-      ["Page title", "Navigation: localized suffix"],
-    ] as const) {
-      const translate = (message: string | Msg) =>
-        message === SETTINGS_NAV_LABELS["/settings/source-control"]
-          ? nav
-          : message === SETTINGS_SECTION_LABELS["/settings/source-control"]
-            ? section
-            : mFallback(message);
-      for (const query of [section, nav]) {
-        expect(
-          searchSettings(query, sourceControlItems, translate).map((item) => item.id),
-          query,
-        ).toEqual(["commit-style"]);
-      }
-    }
+    const translate = (message: string | Msg) =>
+      message === "Source control & diffs" ? "Källkod och diffar" : mFallback(message);
+    expect(
+      searchSettings("Källkod diffar", sourceControlItems, translate).map((i) => i.id),
+    ).toEqual(["commit-style"]);
+    expect(searchSettings("Models Accounts", ITEMS).map((item) => item.id)).toEqual(["providers"]);
     for (const query of ["fallback", "fallback agent", "fallback model"]) {
       expect(searchSettings(query)[0]).toMatchObject({
         id: "fallback-model",
@@ -80,9 +77,17 @@ describe("searchSettings", () => {
     }
   });
 
-  it("always shows Extensions & MCP in nav and search even when the Labs MCP gateway is off", () => {
+  it("always keeps Secrets and Extensions & MCP reachable in sections and search", () => {
     for (const enabled of [false, true]) {
-      const navPaths = settingsNavGroups(false, enabled).flatMap((group) => group.paths);
+      for (const secretsAvailable of [false, true]) {
+        const navPaths = settingsNavGroups(secretsAvailable, enabled).flatMap(
+          (group) => group.paths,
+        );
+        expect(navPaths).toHaveLength(9);
+        expect(navPaths).toContain("/settings/connections");
+        expect(navPaths).toContain("/settings/tools");
+        expect(sectionForPath("/settings/secrets")?.tabs).toContain("/settings/secrets");
+      }
       const searchPaths = searchSettings(
         "mcp",
         filterAvailableSettingsSearchItems({
@@ -95,7 +100,6 @@ describe("searchSettings", () => {
           hasMcpGatewayEnvironment: enabled,
         }),
       ).map((item) => item.to);
-      expect(navPaths.includes("/settings/tools")).toBe(true);
       expect(searchPaths.includes("/settings/tools")).toBe(true);
     }
   });
@@ -153,5 +157,159 @@ describe("searchSettings", () => {
       id: "keybinding-thread.copyReference",
       to: "/settings/keybindings",
     });
+  });
+});
+
+describe("settings sections", () => {
+  it("defines nine flat sections with non-redirecting canonical paths and tabs", () => {
+    expect(SETTINGS_SECTIONS.map((section) => section.canonicalPath)).toEqual([
+      "/settings/general",
+      "/settings/appearance",
+      "/settings/providers",
+      "/settings/tools",
+      "/settings/scheduled-tasks",
+      "/settings/connections",
+      "/settings/projects",
+      "/settings/keybindings",
+      "/settings/maintenance",
+    ]);
+    expect(SETTINGS_SECTIONS.map((section) => section.label)).toEqual([
+      "General",
+      "Appearance",
+      "Models & Accounts",
+      "Tools & Memory",
+      "Automations",
+      "Environments & Access",
+      "Projects & Code",
+      "Keybindings",
+      "System",
+    ]);
+    for (const section of SETTINGS_SECTIONS) {
+      expect(section.tabs).toContain(section.canonicalPath);
+      expect(movedSettingsPath(section.canonicalPath, "")).toBeNull();
+      for (const tab of section.tabs) {
+        expect(movedSettingsPath(tab, "")).toBeNull();
+        expect(sectionForPath(tab)).toBe(section);
+      }
+    }
+  });
+
+  it("maps member and detail paths to one section and active tab", () => {
+    for (const path of ["/settings/providers", "/settings/account-pool", "/settings/gateway"]) {
+      expect(sectionForPath(path)?.canonicalPath).toBe("/settings/providers");
+      expect(activeSettingsSectionTabPath(path)).toBe(path);
+    }
+    expect(sectionForPath("/settings/secrets")?.canonicalPath).toBe("/settings/connections");
+    expect(sectionForPath("/settings/secrets")?.tabs).toContain("/settings/secrets");
+    expect(sectionForPath("/settings/diffs")?.canonicalPath).toBe("/settings/projects");
+    expect(sectionForPath("/settings/open-source-licenses")?.canonicalPath).toBe(
+      "/settings/maintenance",
+    );
+    expect(activeSettingsSectionTabPath("/settings/open-source-licenses")).toBe("/settings/about");
+  });
+});
+
+describe("settingsSearchTargetScopeSearch", () => {
+  const ENV_A = "env-a" as EnvironmentId;
+  const ENV_B = "env-b" as EnvironmentId;
+  const groups = [
+    {
+      projectKey: "repo-a",
+      displayName: "Repo A",
+      memberProjects: [
+        { environmentId: ENV_A, physicalProjectKey: "checkout-a1" },
+        { environmentId: ENV_B, physicalProjectKey: "checkout-a2" },
+      ],
+    },
+    {
+      projectKey: "repo-b",
+      displayName: "Repo B",
+      memberProjects: [{ environmentId: ENV_B, physicalProjectKey: "checkout-b1" }],
+    },
+  ] as unknown as ReadonlyArray<SidebarProjectSnapshot>;
+
+  const switchSearch = (input: {
+    requiredScope: Parameters<typeof settingsSearchTargetScopeSearch>[0]["requiredScope"];
+    currentScopeKind: Parameters<typeof settingsSearchTargetScopeSearch>[0]["currentScopeKind"];
+    search?: Parameters<typeof settingsSearchTargetScopeSearch>[0]["search"];
+    groups?: ReadonlyArray<SidebarProjectSnapshot>;
+  }) =>
+    settingsSearchTargetScopeSearch({
+      requiredScope: input.requiredScope,
+      currentScopeKind: input.currentScopeKind,
+      search: input.search ?? {},
+      groups: input.groups ?? groups,
+      currentEnvironmentId: ENV_B,
+      environmentIds: [ENV_A, ENV_B],
+      primaryEnvironmentId: ENV_A,
+    });
+
+  it("returns null when the current scope already satisfies the item", () => {
+    expect(
+      switchSearch({ requiredScope: "environment", currentScopeKind: "environment" }),
+    ).toBeNull();
+    expect(
+      switchSearch({ requiredScope: "project-defaults", currentScopeKind: "project" }),
+    ).toBeNull();
+    expect(switchSearch({ requiredScope: null, currentScopeKind: "all" })).toBeNull();
+  });
+
+  it("switches to an owning environment with explicit empty project axes", () => {
+    const next = switchSearch({
+      requiredScope: "environment",
+      currentScopeKind: "checkout",
+      search: { project: "repo-a", machine: ENV_A, checkout: "checkout-a1" },
+    });
+    expect(next).toEqual({ project: undefined, machine: ENV_B, checkout: undefined });
+    expect(next && Object.hasOwn(next, "project")).toBe(true);
+    const resolved = resolveSettingsScope(next ?? {}, groups, [
+      { environmentId: ENV_A, label: "A" },
+      { environmentId: ENV_B, label: "B" },
+    ]);
+    expect(resolved.kind).toBe("environment");
+  });
+
+  it("switches to a concrete project or checkout scope", () => {
+    const projectSearch = switchSearch({ requiredScope: "project", currentScopeKind: "all" });
+    expect(projectSearch).toEqual({ project: "repo-a", machine: undefined, checkout: undefined });
+    expect(
+      resolveSettingsScope(projectSearch ?? {}, groups, [
+        { environmentId: ENV_A, label: "A" },
+        { environmentId: ENV_B, label: "B" },
+      ]).kind,
+    ).toBe("project");
+
+    const checkoutSearch = switchSearch({
+      requiredScope: "checkout",
+      currentScopeKind: "environment",
+      search: { machine: ENV_B },
+    });
+    expect(checkoutSearch).toBeTruthy();
+    expect(
+      resolveSettingsScope(checkoutSearch ?? {}, groups, [
+        { environmentId: ENV_A, label: "A" },
+        { environmentId: ENV_B, label: "B" },
+      ]).kind,
+    ).toBe("checkout");
+  });
+
+  it("leaves scope unchanged when no owning target exists so the notice fallback shows", () => {
+    expect(
+      switchSearch({ requiredScope: "project", currentScopeKind: "all", groups: [] }),
+    ).toBeNull();
+    expect(
+      switchSearch({ requiredScope: "checkout", currentScopeKind: "all", groups: [] }),
+    ).toBeNull();
+  });
+
+  it("uses category default scopes when an item has no explicit scope", () => {
+    expect(getSettingsItemRequiredScope({ to: "/settings/projects" })).toBe("project");
+    expect(getSettingsItemRequiredScope({ to: "/settings/diagnostics" })).toBe("environment");
+    expect(
+      isSettingsSearchScopeAvailable(
+        getSettingsItemRequiredScope({ to: "/settings/projects" }),
+        "all",
+      ),
+    ).toBe(false);
   });
 });

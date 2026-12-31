@@ -7,7 +7,6 @@ import { use, useRef, useState } from "react";
 import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
 import { GitForkIcon, ReplyIcon } from "lucide-react";
-import StatusMark from "../reactbits/StatusMark";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -29,7 +28,6 @@ import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
 import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { AgentIdentityMedallion } from "./AgentIdentityMedallion";
 import { extractAssistantOutline, type AssistantOutlineHeading } from "./assistantOutline.logic";
 import { useSmoothStreamingReveal } from "./useSmoothStreamingText";
 
@@ -139,23 +137,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     <>
       <div className="group/assistant relative flex min-w-0 flex-col gap-2 px-1 py-0.5">
         <MessageAuthorHeading>{authorName}</MessageAuthorHeading>
-        {providerDisplayName ? (
-          <div aria-hidden className="flex min-h-6 items-center gap-2">
-            <AgentIdentityMedallion
-              state={activeStreaming ? "think" : "settled"}
-              provider={messageProvider}
-              environmentId={ctx.activeThreadEnvironmentId}
-            />
-            <span className="text-xs font-semibold tracking-tight text-foreground/95">
-              {providerDisplayName}
-            </span>
-            {activeStreaming ? (
-              <span className="inline-flex items-center rounded-full bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary ring-1 ring-inset ring-primary/15">
-                <T>Streaming</T>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
         <div className="min-w-0">
           <div ref={containerRef} data-thread-find-text="true">
             <AssistantCitationSource
@@ -207,23 +188,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               ))}
             </nav>
           ) : null}
-          {(activeStreaming && displayedText.trim().length > 0) ||
-          (!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted") ||
+          {(!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted") ||
           row.showAssistantMeta ? (
             <div className="mt-1.5 flex min-h-6 items-center">
-              {activeStreaming && displayedText.trim().length > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="inline-flex items-center px-0.5 text-muted-foreground/80"
-                >
-                  <StatusMark
-                    status="running"
-                    size={12}
-                    strokeWidth={2.2}
-                    color="var(--muted-foreground)"
-                  />
-                </span>
-              ) : null}
               {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
                 <AssistantStatusBadge status="interrupted" />
               ) : null}

@@ -10,6 +10,7 @@ import {
   buildKeybindingRows,
   buildWhenVariableOptions,
   filterKeybindingRows,
+  groupKeybindingRows,
   keybindingConflictLabels,
   keybindingFromKeyboardEvent,
   parseWhenExpressionDraft,
@@ -35,6 +36,16 @@ describe("KeybindingsSettings.logic", () => {
         (row) => row.command,
       ),
     ).toEqual(["chat.new"]);
+  });
+
+  it("groups settings.toggle under navigation", () => {
+    const rows = buildKeybindingRows(
+      compileResolvedKeybindingsConfig([{ command: "settings.toggle", key: "mod+," }]),
+      "MacIntel",
+    );
+    const groups = groupKeybindingRows(rows);
+    expect(groups.find((group) => group.id === "navigation")?.rows).toHaveLength(1);
+    expect(groups.find((group) => group.id === "other")).toBeUndefined();
   });
 
   it("captures platform-specific mod shortcuts", () => {
@@ -252,7 +263,7 @@ describe("KeybindingsSettings.logic", () => {
       },
     ] satisfies ResolvedKeybindingsConfig);
 
-    expect(rows[0]?.conflicts).toEqual(["Chat: New Local"]);
+    expect(rows[0]?.conflicts).toEqual(["Chat: New Thread in Current Project"]);
     const disabledRows = buildKeybindingRows([
       rows[0]!.binding,
       { ...rows[1]!.binding, whenAst: { type: "identifier", name: "false" } },
@@ -266,6 +277,6 @@ describe("KeybindingsSettings.logic", () => {
         key: "mod+n",
         when: "",
       }),
-    ).toEqual(["Chat: New Local"]);
+    ).toEqual(["Chat: New Thread in Current Project"]);
   });
 });

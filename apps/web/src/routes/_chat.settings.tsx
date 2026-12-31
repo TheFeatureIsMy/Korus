@@ -3,12 +3,21 @@ import { Outlet, createFileRoute, redirect, useLocation, useRouter } from "@tans
 import { useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../components/ui/alert-dialog";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
 import { AppRouteModal, AppRouteModalClose } from "../components/AppRouteModal";
-import { AiSettingsTabs, isAiSettingsPathname } from "../components/settings/AiSettingsTabs";
-import { CodeSettingsTabs, isCodeSettingsPathname } from "../components/settings/CodeSettingsTabs";
+import { SettingsSectionTabs } from "../components/settings/SettingsSectionTabs";
 import { SettingsBreadcrumb } from "../components/settings/SettingsBreadcrumb";
 import { SettingsSidebarNav } from "../components/settings/SettingsSidebarNav";
 import {
@@ -36,18 +45,59 @@ import {
 
 function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void }) {
   const { changedSettingLabels, restoreDefaults } = useSettingsRestore(onRestored);
+  const [open, setOpen] = useState(false);
   return (
-    <Button
-      size="xs"
-      variant="ghost"
-      disabled={changedSettingLabels.length === 0}
-      onClick={() => void restoreDefaults()}
-    >
-      <RotateCcwIcon className="size-3.5" />
-      <span className="max-sm:sr-only">
-        <T>Restore device defaults</T>
-      </span>
-    </Button>
+    <>
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={changedSettingLabels.length === 0}
+        onClick={() => setOpen(true)}
+      >
+        <RotateCcwIcon className="size-3.5" />
+        <span className="max-sm:sr-only">
+          <T>Restore device defaults</T>
+        </span>
+      </Button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>Restore default settings?</T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                This resets device settings on this browser. Server, project, and workspace settings
+                stay unchanged.
+              </T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="px-6 pb-4">
+            <ul className="m-0 flex max-h-40 list-none flex-wrap gap-1.5 overflow-y-auto p-0">
+              {changedSettingLabels.map((label) => (
+                <li key={label}>
+                  <Badge variant="secondary">{label}</Badge>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setOpen(false);
+                restoreDefaults();
+              }}
+            >
+              <T>Restore device defaults</T>
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -175,8 +225,7 @@ function SettingsContentLayout() {
               <AppRouteModalClose />
             </div>
           </header>
-          {isAiSettingsPathname(pathname) ? <AiSettingsTabs pathname={pathname} /> : null}
-          {isCodeSettingsPathname(pathname) ? <CodeSettingsTabs pathname={pathname} /> : null}
+          <SettingsSectionTabs pathname={pathname} />
           <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
             <SettingsScopeBoundary pathname={pathname}>
               <Outlet />

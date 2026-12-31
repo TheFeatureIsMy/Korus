@@ -78,6 +78,7 @@ export class ElectronShell extends Context.Service<
   {
     readonly openExternal: (rawUrl: unknown) => Effect.Effect<boolean>;
     readonly openSystemSettings: (pane: SystemSettingsPane) => Effect.Effect<boolean>;
+    readonly openLogsDirectory: () => Effect.Effect<boolean>;
     readonly copyText: (text: string) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/electron/ElectronShell") {}
@@ -100,6 +101,14 @@ export const make = ElectronShell.of({
     return Effect.promise(() =>
       Electron.shell.openExternal(MAC_PERMISSION_SETTINGS_URLS[pane]).then(
         () => true,
+        () => false,
+      ),
+    );
+  }),
+  openLogsDirectory: Effect.fn("ElectronShell.openLogsDirectory")(function () {
+    return Effect.promise(() =>
+      Electron.shell.openPath(Electron.app.getPath("logs")).then(
+        (errorMessage) => errorMessage === "",
         () => false,
       ),
     );

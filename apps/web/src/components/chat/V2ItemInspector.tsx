@@ -18,7 +18,7 @@ import {
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
-import { ExternalLinkIcon } from "lucide-react";
+import { CircleCheckIcon, CircleDotIcon, CircleIcon, ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
@@ -327,6 +327,45 @@ function WebSearchResultLink(props: {
   );
 }
 
+function FileChangeDiffPreview({ diff }: { readonly diff: string }) {
+  const lines = diff.split("\n");
+  const firstChange = lines.findIndex(
+    (line) =>
+      (line.startsWith("+") && !line.startsWith("+++")) ||
+      (line.startsWith("-") && !line.startsWith("---")),
+  );
+  const hunkStart = lines.findIndex((line) => line.startsWith("@@"));
+  const start =
+    firstChange === -1
+      ? 0
+      : Math.max(hunkStart !== -1 && hunkStart < firstChange ? hunkStart : 0, firstChange - 2);
+  const previewLines = lines
+    .slice(start, start + 12)
+    .filter((line) => !line.startsWith("+++") && !line.startsWith("---"));
+  return (
+    <pre
+      data-slot="file-change-diff-preview"
+      className="max-h-40 overflow-x-auto rounded-md bg-muted/25 px-2 py-1.5 font-mono text-2xs leading-relaxed whitespace-pre select-text"
+    >
+      {previewLines.map((line, index) => (
+        <span
+          key={`${start + index}:${line}`}
+          className={cn(
+            "block",
+            line.startsWith("+")
+              ? "bg-diff-addition/10 text-diff-addition-foreground"
+              : line.startsWith("-")
+                ? "bg-diff-deletion/10 text-diff-deletion-foreground"
+                : "text-muted-foreground",
+          )}
+        >
+          {line || " "}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
 function ToolCallBody(
   props: ToolOutputState & {
     readonly command?: string;
@@ -482,6 +521,8 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
           ) : null}
           {item.status === "failed" && item.diffStr?.trim() ? (
             <StructuredValue value={item.diffStr} />
+          ) : item.diffStr?.trim() ? (
+            <FileChangeDiffPreview diff={item.diffStr} />
           ) : null}
         </div>
       ) : null}
@@ -564,14 +605,38 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
       {item.type === "system_notice" ? <StructuredValue value={item.message} /> : null}
       {item.type === "error" ? <StructuredValue value={item.failure.message} /> : null}
       {item.type === "todo_list" ? (
-        <StructuredValue
-          value={item.steps
-            .map(
-              (step) =>
-                `${step.status === "completed" ? "✓" : step.status === "running" ? "◉" : "○"} ${step.text}`,
-            )
-            .join("\n")}
-        />
+        <div className="space-y-2">
+          <ul
+            role="list"
+            data-slot="todo-checklist"
+            className="space-y-1.5 text-xs text-foreground"
+          >
+            {item.steps.map((step) => (
+              <li key={step.id} className="flex items-start gap-2">
+                <span aria-hidden="true" className="mt-0.5 inline-flex shrink-0 select-none">
+                  {step.status === "completed" ? (
+                    <CircleCheckIcon className="size-3.5 text-diff-addition-foreground" />
+                  ) : step.status === "running" ? (
+                    <CircleDotIcon className="size-3.5 text-primary" />
+                  ) : (
+                    <CircleIcon className="size-3.5 text-muted-foreground/60" />
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 break-words select-text",
+                    step.status === "completed" && "text-muted-foreground",
+                  )}
+                >
+                  {step.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {item.explanation?.trim() ? (
+            <p className="text-xs text-muted-foreground select-text">{item.explanation}</p>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

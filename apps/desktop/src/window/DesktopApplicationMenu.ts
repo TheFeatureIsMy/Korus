@@ -12,6 +12,7 @@ import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
@@ -40,7 +41,11 @@ export class DesktopApplicationMenu extends Context.Service<
 type DesktopApplicationMenuRuntimeServices =
   | DesktopUpdates.DesktopUpdates
   | DesktopWindow.DesktopWindow
-  | ElectronDialog.ElectronDialog;
+  | ElectronDialog.ElectronDialog
+  | ElectronShell.ElectronShell;
+
+const KORUS_REPOSITORY_URL = "https://github.com/TheFeatureIsMy/Korus";
+const KORUS_ISSUES_URL = "https://github.com/TheFeatureIsMy/Korus/issues";
 
 const { logInfo: logUpdaterInfo } = makeComponentLogger("desktop-updater");
 
@@ -202,6 +207,31 @@ export const make = Effect.gen(function* () {
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
+    const toggleSidebarClick = () => {
+      runMenuEffect("toggle-sidebar", dispatchMenuAction("sidebar.toggle"));
+    };
+    const commandPaletteClick = () => {
+      runMenuEffect("toggle-command-palette", dispatchMenuAction("commandPalette.toggle"));
+    };
+    const openKeybindingsClick = () => {
+      runMenuEffect("open-keybindings", dispatchMenuAction("open-keybindings"));
+    };
+    const openExternalClick = (action: string, url: string) => () => {
+      runMenuEffect(
+        action,
+        Effect.flatMap(ElectronShell.ElectronShell, (shell) => shell.openExternal(url)).pipe(
+          Effect.asVoid,
+        ),
+      );
+    };
+    const openLogsClick = () => {
+      runMenuEffect(
+        "open-logs",
+        Effect.flatMap(ElectronShell.ElectronShell, (shell) => shell.openLogsDirectory()).pipe(
+          Effect.asVoid,
+        ),
+      );
+    };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
       _window: Electron.BaseWindow | undefined,
@@ -258,9 +288,18 @@ export const make = Effect.gen(function* () {
     template.push(
       {
         label: m(msg({ context: "menu bar title" })`File`),
-        submenu: [
-          ...(environment.platform === "darwin"
-            ? []
+        submenu:
+          environment.platform === "darwin"
+            ? [
+                // Cmd/Ctrl+W is left unregistered so the renderer handles terminal and right-panel close.
+                {
+                  label: m(msg("Close Window")),
+                  accelerator: "CmdOrCtrl+Shift+W",
+                  click: (_item: Electron.MenuItem, window: Electron.BaseWindow | undefined) => {
+                    window?.close();
+                  },
+                },
+              ]
             : [
                 {
                   label: m(msg("Settings...")),
@@ -268,29 +307,14 @@ export const make = Effect.gen(function* () {
                   click: settingsClick,
                 },
                 { type: "separator" as const },
-              ]),
-          {
-            label: m(msg("Close Developer Tools")),
-            accelerator: "CmdOrCtrl+W",
-            visible: false,
-            click: () => {
-              Electron.webContents
-                .getAllWebContents()
-                .find((contents) => !contents.isDestroyed() && contents.isDevToolsFocused())
-                ?.closeDevTools();
-            },
-          },
-          // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
-          environment.platform === "darwin"
-            ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }
-            : {
-                role: "quit",
-                label:
-                  environment.platform === "win32"
-                    ? m(msg({ context: "File menu item, quits the app" })`Exit`)
-                    : m(msg("Quit")),
-              },
-        ],
+                {
+                  role: "quit" as const,
+                  label:
+                    environment.platform === "win32"
+                      ? m(msg({ context: "File menu item, quits the app" })`Exit`)
+                      : m(msg("Quit")),
+                },
+              ],
       },
       {
         label: m(msg({ context: "menu bar title" })`Edit`),
@@ -326,23 +350,20 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg({ context: "menu bar title" })`View`),
         submenu: [
-          /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
           {
-            label: m(msg("Reload")),
-            accelerator: "CmdOrCtrl+R",
-            click: mainContentsClick("reload"),
+            label: m(msg("Toggle Sidebar")),
+            accelerator: environment.platform === "darwin" ? "Ctrl+Cmd+S" : "Ctrl+Shift+B",
+            click: toggleSidebarClick,
           },
           {
-            label: m(msg("Force Reload")),
-            accelerator: "Shift+CmdOrCtrl+R",
-            click: mainContentsClick("forceReload"),
-          },
-          {
-            label: m(msg("Toggle Developer Tools")),
-            accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
-            click: mainContentsClick("toggleDevTools"),
+            label: m(msg("Command Palette")),
+            ...(environment.platform === "darwin"
+              ? { accelerator: "CmdOrCtrl+K", registerAccelerator: false }
+              : {}),
+            click: commandPaletteClick,
           },
           { type: "separator" },
+          /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
           { label: m(msg("Actual Size")), accelerator: "CmdOrCtrl+0", click: zoomClick("reset") },
           { label: m(msg("Zoom In")), accelerator: "CmdOrCtrl+=", click: zoomClick("in") },
           {
@@ -383,11 +404,30 @@ export const make = Effect.gen(function* () {
           },
           { type: "separator" },
           { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },
+          ...(environment.isDevelopment || !environment.isPackaged
+            ? [
+                { type: "separator" as const },
+                {
+                  label: m(msg("Reload")),
+                  accelerator: "CmdOrCtrl+R",
+                  click: mainContentsClick("reload"),
+                },
+                {
+                  label: m(msg("Force Reload")),
+                  accelerator: "Shift+CmdOrCtrl+R",
+                  click: mainContentsClick("forceReload"),
+                },
+                {
+                  label: m(msg("Toggle Developer Tools")),
+                  accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
+                  click: mainContentsClick("toggleDevTools"),
+                },
+              ]
+            : []),
         ],
       },
       {
-        // Electron's default Window submenu adds a Ctrl+W close role off macOS.
-        role: "windowMenu",
+        // Omit windowMenu role so macOS does not inject a Ctrl+W close item into the custom submenu.
         label: m(msg({ context: "menu bar title" })`Window`),
         submenu: [
           { role: "minimize", label: m(msg({ context: "Window menu item" })`Minimize`) },
@@ -395,22 +435,41 @@ export const make = Effect.gen(function* () {
             role: "zoom",
             label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
           },
+          { type: "separator" },
           ...(environment.platform === "darwin"
             ? [
+                {
+                  label: m(msg("Close Window")),
+                  click: (_item: Electron.MenuItem, window: Electron.BaseWindow | undefined) => {
+                    window?.close();
+                  },
+                },
                 { type: "separator" as const },
                 { role: "front" as const, label: m(msg("Bring All to Front")) },
               ]
-            : []),
+            : [{ role: "close" as const }]),
         ],
       },
       {
         role: "help",
         label: m(msg({ context: "menu bar title" })`Help`),
         submenu: [
+          { label: m(msg("Keyboard Shortcuts")), click: openKeybindingsClick },
           {
-            label: m(msg("Check for Updates...")),
-            click: checkForUpdatesClick,
+            label: m(msg("Korus Documentation")),
+            click: openExternalClick("open-documentation", KORUS_REPOSITORY_URL),
           },
+          {
+            label: m(msg("Report an Issue")),
+            click: openExternalClick("report-issue", KORUS_ISSUES_URL),
+          },
+          { label: m(msg("Open Logs")), click: openLogsClick },
+          ...(environment.platform === "darwin"
+            ? []
+            : [
+                { type: "separator" as const },
+                { label: m(msg("Check for Updates...")), click: checkForUpdatesClick },
+              ]),
         ],
       },
     );

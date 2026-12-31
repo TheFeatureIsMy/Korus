@@ -48,6 +48,13 @@ it("keeps the search query and results after opening a result", async () => {
   await router.load();
   // AppRoot owns the application router.
   await using screen = await render(<AppRoot router={router} />, { router: false });
+  const ensureSearchOpen = async () => {
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Search threads"]');
+    if (!input || input.closest("[inert]")) {
+      await screen.getByRole("button", { name: "Search threads" }).click();
+    }
+  };
+  await ensureSearchOpen();
   const search = screen.getByRole("combobox", { name: "Search threads" });
   const results = screen.getByRole("listbox", { name: "Thread search results" });
   await vi.waitFor(() => {
@@ -94,6 +101,7 @@ it("keeps the search query and results after opening a result", async () => {
     storageKey,
     JSON.stringify({ state: { queries: ["other tab"] }, version: 0 }),
   );
+  await ensureSearchOpen();
   await userEvent.fill(search, "current tab");
   await userEvent.keyboard("{Escape}");
   await recent.click();
@@ -114,11 +122,13 @@ it("keeps the search query and results after opening a result", async () => {
     if (key === storageKey) throw new DOMException("Storage is full", "QuotaExceededError");
     setItem.call(this, key, value);
   });
+  await ensureSearchOpen();
   await userEvent.fill(search, "search-");
   await results.getByRole("option", { name: new RegExp(second.title) }).click();
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
   });
+  await ensureSearchOpen();
   await userEvent.fill(search, "session only");
   await userEvent.keyboard("{Escape}");
   await expect.element(search).toHaveValue("");

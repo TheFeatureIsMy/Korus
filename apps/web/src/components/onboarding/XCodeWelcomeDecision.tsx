@@ -33,52 +33,56 @@ export function XCodeWelcomeDecision({
 
   const slides = [
     {
-      badge: gt`MULTI-AGENT ORCHESTRATION`,
+      badge: gt`WORK TOGETHER`,
       icon: UsersIcon,
-      title: gt`Agent Groups with @mention routing`,
-      subtitle: gt`Coordinate Architect, Coder & Reviewer in one thread`,
-      body: gt`Mention multiple agents side by side with automatic hop-limit loop protection, per-participant provider selection, and unified history.`,
+      title: gt`Several agents in one chat`,
+      subtitle: gt`Bring different coding agents into one conversation`,
+      body: gt`Add agents to a thread and mention them by name. Korus keeps their replies in order and stops mention chains from looping forever.`,
       highlights: [
-        gt`Automatic @role dispatch inside shared group chats`,
-        gt`Mix Claude, Codex, Gemini, Grok & Antigravity per role`,
-        gt`Desktop, Web, and Mobile synchronized live`,
+        gt`Mention one agent or several at once`,
+        gt`Use different models and accounts for different agents`,
+        gt`Follow the same conversation on desktop, web, and mobile`,
       ],
+      advanced: gt`Agent Groups use per-participant provider selection, automatic hop-limit loop protection, and a shared thread history.`,
     },
     {
-      badge: gt`CLIProxyAPI SIDECAR`,
+      badge: gt`MODEL ACCESS`,
       icon: ZapIcon,
-      title: gt`Local API Gateway & Account Pool`,
-      subtitle: gt`One localhost endpoint for every agent & model`,
-      body: gt`Manage multi-account quotas with round-robin, weighted, or fill-first failover on 127.0.0.1:8317 without leaking keys to remote servers.`,
+      title: gt`Use your existing accounts in one place`,
+      subtitle: gt`Connect your subscriptions and API keys once`,
+      body: gt`Korus runs a small local service that lets your coding tools share connected accounts. When one account hits a limit, requests can move to another account you choose.`,
       highlights: [
-        gt`OAuth & API key pools for Grok, Claude, Codex, Antigravity & Kimi`,
-        gt`1-click inject OPENAI_BASE_URL & ANTHROPIC_BASE_URL presets`,
-        gt`Managed local sidecar lifecycle with live health probing`,
+        gt`Connect accounts with sign-in or API keys`,
+        gt`Fill environment presets into your tools in one click`,
+        gt`Runs only on this computer and is managed by Korus`,
       ],
+      advanced: gt`The local gateway runs the bundled CLIPROXYAPI sidecar on 127.0.0.1:8317 with round-robin, weighted, or fill-first failover across OAuth and API key pools, injecting OPENAI_BASE_URL and ANTHROPIC_BASE_URL presets.`,
     },
     {
-      badge: gt`SHARED KNOWLEDGE`,
+      badge: gt`PROJECT MEMORY`,
       icon: BrainIcon,
-      title: gt`Memory KB & Codebase Graph`,
-      subtitle: gt`Markdown runbooks + AST call-graph indexing`,
-      body: gt`Store repo conventions, snippets, and runbooks in versioned Markdown, backed by codebase-memory-mcp structural search.`,
+      title: gt`Notes and project memory for agents`,
+      subtitle: gt`Save conventions and runbooks your agents can reuse`,
+      body: gt`Keep team notes, setup steps, and code references in plain Markdown files. Connected agents can search and read them while they work, and you can sync MCP tools and skills across tools.`,
       highlights: [
-        gt`Exposed to agents via native MCP memory tools`,
-        gt`Cross-tool MCP & Skill Hub sync without clobbering user entries`,
-        gt`Instant full-text search across notes and snippets`,
+        gt`Readable plain-text notes stored with your project`,
+        gt`Agents can look up notes through MCP tools`,
+        gt`Sync MCP servers and skills without overwriting your edits`,
       ],
+      advanced: gt`Memory notes are versioned Markdown backed by codebase-memory-mcp structural indexing and AST call-graph search, exposed through native MCP memory tools.`,
     },
     {
-      badge: gt`PRIVACY & SANDBOX`,
+      badge: gt`PRIVACY & SHARING`,
       icon: ShieldCheckIcon,
-      title: gt`Zero-Knowledge E2EE & Guest Sandbox`,
-      subtitle: gt`XChaCha20-Poly1305 encryption & audited share links`,
-      body: gt`Encrypt relay payloads client-side before sync, and invite guests to collaborate under read-only or approve-writes policy controls.`,
+      title: gt`Private by default, easy to share`,
+      subtitle: gt`Your traffic is encrypted, and guests only get the access you give them`,
+      body: gt`Remote traffic is encrypted on your device before it leaves your computer. When you invite someone to a thread, you choose whether they can only watch or also make changes, and you can revoke access at any time.`,
       highlights: [
-        gt`HKDF-SHA256 + XChaCha20-Poly1305 encrypted envelope`,
-        gt`One-click key fingerprint verification & key rotation`,
-        gt`Live capability policy revocation & share audit timeline`,
+        gt`Encrypted remote connections between your devices`,
+        gt`Verify device fingerprints and rotate keys in one click`,
+        gt`Read-only or approval-required guest access with an activity log`,
       ],
+      advanced: gt`Relay payloads use end-to-end encryption with HKDF-SHA256 key derivation and XChaCha20-Poly1305 authenticated envelopes, plus live capability policy revocation and a share audit timeline.`,
     },
   ];
 
@@ -109,13 +113,13 @@ export function XCodeWelcomeDecision({
                 <T>Welcome to Korus.</T>
               </span>
               <span className="block text-muted-foreground">
-                <T>Your AI Agent OS.</T>
+                <T>Code with AI agents, together.</T>
               </span>
             </h1>
             <p className="max-w-md text-sm leading-relaxed text-muted-foreground sm:text-base">
               <T>
-                Connect local coding CLIs, unify quotas in the Local Gateway, or take a quick tour
-                of Korus before entering your workspace.
+                Find the coding tools already on your computer and set up a folder to work in, or
+                take a short tour of how Korus works.
               </T>
             </p>
           </div>
@@ -131,7 +135,7 @@ export function XCodeWelcomeDecision({
                   <T>Start guided setup</T>
                 </div>
                 <div className="text-xs opacity-75">
-                  <T>Detect local CLIs, Gemini app, Gateway & folders</T>
+                  <T>Find installed coding tools and choose project folders</T>
                 </div>
               </div>
               <ArrowRightIcon
@@ -151,10 +155,10 @@ export function XCodeWelcomeDecision({
             >
               <div className="min-w-0 space-y-0.5">
                 <div className="text-sm font-semibold text-foreground sm:text-base">
-                  <T>Interactive feature tour</T>
+                  <T>Take a quick tour</T>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  <T>Agent Groups · Gateway · Memory · E2EE Relay (4 cards)</T>
+                  <T>See how agents, models, memory, and sharing work (4 cards)</T>
                 </div>
               </div>
               <LayersIcon
@@ -172,7 +176,6 @@ export function XCodeWelcomeDecision({
         </div>
       ) : (
         <div className="my-auto flex flex-col py-2">
-          {/* Happier StoryDeck softBlur card */}
           <div
             key={slideIndex}
             className="xcode-soft-blur-enter rounded-2xl border border-border bg-card/80 p-6 shadow-sm"
@@ -204,9 +207,17 @@ export function XCodeWelcomeDecision({
                 </li>
               ))}
             </ul>
+
+            <details className="mt-4 border-t border-border/60 pt-3">
+              <summary className="cursor-pointer text-xs font-medium text-muted-foreground">
+                <T>Advanced</T>
+              </summary>
+              <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                {activeSlide.advanced}
+              </p>
+            </details>
           </div>
 
-          {/* StoryDeck dots + Prev / Next / Enter Guided Setup */}
           <div className="mt-6 flex items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               {slides.map((slide, index) => (

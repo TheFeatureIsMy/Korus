@@ -45,7 +45,7 @@ import {
   MessagesSquareIcon,
   MonitorUpIcon,
   Redo2Icon,
-  PencilIcon,
+  RotateCcwIcon,
   LinkIcon,
 } from "lucide-react";
 import { Button, InlineButton } from "../ui/button";
@@ -370,7 +370,10 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
   const bodyMounted = expanded || ctx.findActive;
 
   return (
-    <div className="group flex flex-col items-start gap-1.5" data-user-message-attribution="automation">
+    <div
+      className="group flex flex-col items-start gap-1.5"
+      data-user-message-attribution="automation"
+    >
       {row.message.inputIntent === "steer" ||
       row.message.inputIntent === "promoted_queued_to_steer" ? (
         <UserMessageIntentMarker
@@ -1008,11 +1011,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       <div
         className={cn(
           "relative min-w-0 rounded-3xl",
-          folded
-            ? expanded
-              ? "w-full"
-              : "w-fit max-w-full"
-            : "w-fit max-w-[min(100%,42rem)]",
+          folded ? (expanded ? "w-full" : "w-fit max-w-full") : "w-fit max-w-[min(100%,42rem)]",
           (mediaAboveText || row.groupedWithPrevious) && "rounded-tl-md",
           row.groupedWithNext && "rounded-bl-md",
           BUBBLE_CHIP_CLASS_NAME,
@@ -1209,12 +1208,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
       <UserMessageProjectedStatus row={row} />
       {!folded || expanded ? (
-        <div
-          className={cn(
-            "flex w-full justify-start ps-1",
-            ACTIONS_REVEAL_CLASS_NAME,
-          )}
-        >
+        <div className={cn("flex w-full justify-start ps-1", ACTIONS_REVEAL_CLASS_NAME)}>
           {messageActions}
         </div>
       ) : null}
@@ -1223,7 +1217,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
 }
 
 const ACTIONS_REVEAL_CLASS_NAME =
-  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover:opacity-100";
+  "items-center text-xs tabular-nums opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100";
 
 function UserMessageIntentMarker({
   intent,
@@ -1277,16 +1271,16 @@ function RevertUserMessageButton({
           variant="ghost"
           disabled={activity.isRevertingCheckpoint || activity.isWorking}
           onClick={() => ctx.onRevertToTurnCount(turnCount, messageId)}
-          aria-label={gt`Edit from here`}
+          aria-label={gt`Revert to here`}
         />
       }
       label={
         <>
-          <T>Edit from here</T>
+          <T>Revert to here</T>
         </>
       }
     >
-      <PencilIcon className="size-3" />
+      <RotateCcwIcon className="size-3" />
     </SharedTooltipTrigger>
   );
 }
@@ -1344,7 +1338,10 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
         </div>
       ) : null}
       {showCollapseControl ? (
-        <div className="mt-1.5 flex items-center justify-start gap-2" data-user-message-footer="true">
+        <div
+          className="mt-1.5 flex items-center justify-start gap-2"
+          data-user-message-footer="true"
+        >
           {showCollapseControl ? (
             <Button
               type="button"

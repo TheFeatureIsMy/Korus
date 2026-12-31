@@ -110,4 +110,24 @@ describe("TypographySection", () => {
     await expect.element(input).toHaveAttribute("aria-invalid", "true");
     expect(state.settings).toBe(savedSettings);
   });
+
+  it("lets Escape close settings without saving an uncommitted font draft", async () => {
+    using _storage = setup(null);
+    await using screen = await render(<TypographySection />);
+    using _timers = fakeTimers();
+    const input = screen.getByRole("textbox", { name: "Interface font family" });
+
+    await input.fill("monospace");
+    await userEvent.keyboard("{Enter}");
+    await expect.element(input).toHaveValue("monospace");
+    expect(state.settings?.fontFamilySans).toBe("monospace");
+
+    await input.fill("cursive-draft");
+    expect(await dispatchEscape(input)).toEqual({ defaultPrevented: false, propagated: true });
+    await userEvent.tab();
+    await act(() => vi.advanceTimersByTime(400));
+
+    await expect.element(input).toHaveValue("monospace");
+    expect(state.settings?.fontFamilySans).toBe("monospace");
+  });
 });

@@ -61,14 +61,14 @@ function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowCont
     <div
       {...lineProps}
       className={cn(
-        "flex min-h-6 min-w-0 gap-1.5 text-xs leading-5 select-none [&_*]:select-none",
+        "flex min-h-6 min-w-0 gap-1.5 text-xs leading-5",
         wrapLabel ? "items-start" : "items-center",
         lineProps.role === "button" && focusRingClassName,
       )}
     >
       <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
         {icon ? (
-          <span className="relative w-6 shrink-0 leading-0">
+          <span className="relative w-6 shrink-0 select-none leading-0">
             <span className="inline-block size-6 overflow-hidden align-[calc(0.5cap_-_0.75rem)]">
               <span className="flex size-full items-center justify-center">{icon}</span>
             </span>
@@ -76,14 +76,16 @@ function WorkLogLine({ icon, label, trailing, wrapLabel, ...lineProps }: RowCont
         ) : null}
         <div
           className={cn(
-            "min-w-0 flex-1 text-secondary-label",
-            !wrapLabel && "truncate [&_*]:whitespace-nowrap",
+            "min-w-0 flex-1 text-secondary-label select-text",
+            !wrapLabel ? "truncate [&_*]:whitespace-nowrap" : "whitespace-normal break-words",
           )}
         >
           {label}
         </div>
       </div>
-      {trailing}
+      {trailing ? (
+        <div className="flex shrink-0 items-center gap-1.5 select-none">{trailing}</div>
+      ) : null}
     </div>
   );
 }
@@ -153,18 +155,20 @@ export function WorkLogDetails({
   children,
   kind = "text",
   followLive = false,
+  scrollable = true,
 }: {
   children: ReactNode;
   kind?: "text" | "panel" | "scroll-panel" | "compact-panel" | "media";
 
   followLive?: boolean;
+  scrollable?: boolean;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const atLiveEdgeRef = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pins the scroller's scrollTop to the bottom after each commit while following live output
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
-    if (followLive && atLiveEdgeRef.current && scroller) {
+    if (scrollable && followLive && atLiveEdgeRef.current && scroller) {
       scroller.scrollTop = scroller.scrollHeight;
     }
   });
@@ -178,9 +182,12 @@ export function WorkLogDetails({
       className={cn(
         "cursor-auto",
         kind === "text"
-          ? "ms-7 flex max-h-96 flex-col gap-3 overflow-auto px-0.5 py-1 select-text"
+          ? cn(
+              "ms-7 flex flex-col gap-3 px-0.5 py-1 select-text",
+              scrollable && "max-h-96 overflow-auto",
+            )
           : kind === "scroll-panel"
-            ? "ms-1 mt-1 mb-1.5 max-h-96 overflow-auto pb-1 select-text"
+            ? cn("ms-1 mt-1 mb-1.5 pb-1 select-text", scrollable && "max-h-96 overflow-auto")
             : kind === "panel"
               ? "ms-1 mt-0.5 mb-1.5 pb-2"
               : kind === "compact-panel"

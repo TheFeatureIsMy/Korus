@@ -4,6 +4,7 @@ import {
   type AutoSettleDaysField,
   commitAutoSettleDaysField,
   editAutoSettleDaysField,
+  pickDeviceLocalSettingsPatch,
   syncAutoSettleDaysField,
 } from "./SettingsPanels.logic";
 
@@ -27,5 +28,21 @@ describe("auto-settle days field", () => {
     const committed = commitAutoSettleDaysField(type(autoSettleDaysField(14), draft));
     expect(committed.submit).toBeNull();
     expect(committed.field.draft).toBe("14");
+  });
+});
+
+describe("pickDeviceLocalSettingsPatch", () => {
+  it("keeps only client-local keys and drops server and shared keys", () => {
+    const patch = pickDeviceLocalSettingsPatch({
+      chatWidth: "compact",
+      fontFamilySans: "monospace",
+      defaultThreadEnvMode: "worktree",
+      sidebarAutoSettleAfterDays: 30,
+      responseStreamingMode: "smooth",
+      enableAgentBrowserAccess: true,
+      favorites: [],
+      unknownSetting: 1,
+    });
+    expect(patch).toEqual({ chatWidth: "compact", fontFamilySans: "monospace" });
   });
 });

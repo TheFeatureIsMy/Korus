@@ -354,6 +354,7 @@ function layerTest(input: {
               return true;
             }),
           openSystemSettings: () => Effect.succeed(true),
+          openLogsDirectory: () => Effect.succeed(true),
           copyText: input.onCopyText ?? (() => Effect.void),
         } satisfies ElectronShell.ElectronShell["Service"]),
         layerElectronTheme,
@@ -990,6 +991,91 @@ describe("DesktopWindow", () => {
           [SNAP_SHOT_EVENT_CHANNEL, { type: "failed", id: captureTwo }],
         ]);
       }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it("builds a static Korus splash with determinate progress and K mark", () => {
+    const html = DesktopWindow.buildConnectingSplashHtml(false, { current: 2, total: 5 }, "en-US");
+
+    assert.include(html, "Upgrading database (2 of 5)");
+    assert.include(html, "width:40%");
+    assert.include(html, 'viewBox="0 0 32 32"');
+    assert.include(html, 'fill="#2563eb"');
+    assert.include(html, "prefers-reduced-motion: reduce");
+    assert.notInclude(html, "infinite");
+    assert.notInclude(html, "drift");
+    assert.notInclude(html, "sweep");
+    assert.notInclude(html, "@keyframes");
+    assert.notInclude(html, "M5 5l14 14");
+  });
+
+  it("localizes splash labels for English and Chinese", () => {
+    assert.include(
+      DesktopWindow.buildConnectingSplashHtml(true, { current: 2, total: 5 }, "zh-Hans-CN"),
+      "正在升级数据库 (2/5)",
+    );
+    assert.include(
+      DesktopWindow.buildConnectingSplashHtml(true, { current: 2, total: 5 }, "zh-Hans-CN"),
+      'lang="zh-CN"',
+    );
+    assert.include(
+      DesktopWindow.buildConnectingSplashHtml(false, null, "en-US", true),
+      "Connecting to WSL…",
+    );
+    assert.include(
+      DesktopWindow.buildConnectingSplashHtml(false, null, "zh-CN", true),
+      "正在连接 WSL…",
+    );
+    assert.include(
+      DesktopWindow.buildConnectingSplashHtml(false, null, "en-US", false),
+      "Preparing Korus…",
+    );
+    assert.include(
+      DesktopWindow.buildConnectingSplashHtml(false, null, "zh", false),
+      "正在准备 Korus…",
+    );
+  });
+
+  it.effect("loads the Korus splash HTML on the connecting splash window", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const loadedUrl = Promise.withResolvers<string>();
+      fake.loadURL.mockImplementation((url) => {
+        loadedUrl.resolve(url);
+        return Promise.resolve();
+      });
+      const createCount = yield* Ref.make(0);
+      const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+
+      yield* Effect.gen(function* () {
+        const windows = yield* DesktopWindow.DesktopWindow;
+        const state = yield* DesktopState.DesktopState;
+        yield* Ref.set(state.databaseMigrationProgress, { current: 1, total: 4 });
+
+        yield* windows.showConnectingSplash;
+        const url = yield* Effect.promise(() => loadedUrl.promise).pipe(
+          Effect.timeout("5 seconds"),
+        );
+        const html = decodeURIComponent(url.slice("data:text/html;charset=utf-8,".length));
+
+        assert.include(html, "Upgrading database (1 of 4)");
+        assert.include(html, 'fill="#2563eb"');
+        assert.notInclude(html, "infinite");
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            window: fake.window,
+            createCount,
+            mainWindow,
+            platform: "win32",
+            desktopSettings: {
+              ...DesktopAppSettings.DEFAULT_DESKTOP_SETTINGS,
+              wslBackendEnabled: true,
+              wslOnly: true,
+            },
+          }),
+        ),
+      );
     }),
   );
 });

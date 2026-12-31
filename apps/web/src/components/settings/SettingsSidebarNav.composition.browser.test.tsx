@@ -53,3 +53,32 @@ it("ignores composing keys in the search", async () => {
     expect(screen.router?.state.location.pathname).toBe("/settings/appearance"),
   );
 });
+
+it("renders nine flat sections and highlights the owning section for detail pages", async () => {
+  setup();
+  await using screen = await render(
+    <SidebarProvider defaultOpen>
+      <SettingsSidebarNav pathname="/settings/gateway" />
+    </SidebarProvider>,
+    { router: "/settings/gateway" },
+  );
+
+  const items = Array.from(screen.container.querySelectorAll("[data-settings-section]"));
+  expect(items.map((el) => el.getAttribute("data-settings-section"))).toEqual([
+    "/settings/general",
+    "/settings/appearance",
+    "/settings/providers",
+    "/settings/tools",
+    "/settings/scheduled-tasks",
+    "/settings/connections",
+    "/settings/projects",
+    "/settings/keybindings",
+    "/settings/maintenance",
+  ]);
+  expect(screen.container.querySelectorAll("h3")).toHaveLength(0);
+  expect(
+    screen.container
+      .querySelector('[data-settings-section="/settings/providers"]')
+      ?.getAttribute("aria-current"),
+  ).toBe("page");
+});

@@ -110,6 +110,16 @@ export function SidebarDragBoundary(props: {
   );
 }
 
+export function SidebarSectionBoundaryMarker(props: { marker: "settled-header" }) {
+  return (
+    <SortableSidebarMarker
+      marker={props.marker}
+      data-testid={`sidebar-${props.marker}`}
+      className="pointer-events-none relative mx-0.5 -mb-px h-0"
+    />
+  );
+}
+
 export function SidebarSectionHeader(props: {
   marker: "working-header" | "snoozed-header" | "settled-header";
   label: string;

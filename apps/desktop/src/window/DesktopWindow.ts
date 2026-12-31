@@ -47,7 +47,7 @@ import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
-import { m } from "../i18n/messages.ts";
+import { getLocale, m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
@@ -271,23 +271,34 @@ export function resolveInitialMainWindowBounds(
   return DesktopAppSettings.DEFAULT_MAIN_WINDOW_SIZE;
 }
 
-function buildConnectingSplashDataUrl(
+export function buildConnectingSplashHtml(
   shouldUseDarkColors: boolean,
   progress: DatabaseMigrationProgress | null,
+  locale: string,
+  isWslConnecting = false,
 ): string {
   const background = getInitialWindowBackgroundColor(shouldUseDarkColors);
   const fg = shouldUseDarkColors ? "#f8fafc" : "#111827";
   const label = shouldUseDarkColors ? "rgba(248,250,252,0.68)" : "rgba(17,24,39,0.68)";
   const track = shouldUseDarkColors ? "rgba(248,250,252,0.14)" : "rgba(17,24,39,0.12)";
-  const border = shouldUseDarkColors ? "rgba(248,250,252,0.14)" : "rgba(17,24,39,0.12)";
   const rayA = shouldUseDarkColors ? "rgba(147,197,253,0.28)" : "rgba(37,99,235,0.2)";
   const rayB = shouldUseDarkColors ? "rgba(196,181,253,0.18)" : "rgba(99,102,241,0.14)";
-  const cardBg = shouldUseDarkColors ? "#0b0d12" : "#ffffff";
+  const isChinese = locale.toLowerCase().startsWith("zh");
   const message = progress
-    ? `Upgrading database (${progress.current} of ${progress.total})`
-    : "Connecting to WSL…";
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;height:100%}body{position:relative;overflow:hidden;background:${background};color:${fg};font-family:system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;-webkit-user-select:none;user-select:none;-webkit-app-region:drag}.rays,.rays::after{position:absolute;inset:-40%;pointer-events:none;content:''}.rays{background:radial-gradient(ellipse 68% 58% at 86% 12%,${rayA},transparent 68%),radial-gradient(ellipse 52% 44% at 72% 24%,${rayB},transparent 72%);filter:blur(8px);animation:drift 4.5s ease-in-out infinite alternate}.rays::after{background:conic-gradient(from 215deg at 88% 12%,transparent 0deg,${rayA} 18deg,transparent 38deg,${rayB} 52deg,transparent 74deg);opacity:.72}.card{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px}.logo{width:56px;height:56px;border-radius:15px;display:grid;place-items:center;background:${cardBg};border:1px solid ${border};box-shadow:0 16px 36px -12px rgba(0,0,0,.35)}.wordmark{font-size:16px;font-weight:600;letter-spacing:-.02em}.bar{position:relative;width:104px;height:2.5px;border-radius:999px;background:${track};overflow:hidden}.bar::after{content:'';position:absolute;inset:0;width:46%;border-radius:inherit;background:${fg};opacity:.78;animation:sweep 1.2s cubic-bezier(.4,0,.2,1) infinite}.label{font-size:12px;color:${label}}@keyframes sweep{0%{transform:translateX(-110%)}100%{transform:translateX(240%)}}@keyframes drift{0%{transform:translate3d(0,0,0) scale(1)}100%{transform:translate3d(-3%,2%,0) scale(1.04)}}</style></head><body><div class="rays"></div><div class="card"><div class="logo"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14"/><path d="M19 5L5 19"/></svg></div><div class="wordmark">Korus</div><div class="bar"></div><div class="label">${message}</div></div></body></html>`;
-  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+    ? isChinese
+      ? `正在升级数据库 (${progress.current}/${progress.total})`
+      : `Upgrading database (${progress.current} of ${progress.total})`
+    : isWslConnecting
+      ? isChinese
+        ? "正在连接 WSL…"
+        : "Connecting to WSL…"
+      : isChinese
+        ? "正在准备 Korus…"
+        : "Preparing Korus…";
+  const progressPercent = progress
+    ? Math.min(100, Math.max(4, Math.round((progress.current / progress.total) * 100)))
+    : 35;
+  return `<!doctype html><html lang="${isChinese ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><style>html,body{margin:0;height:100%}body{position:relative;overflow:hidden;background:${background};color:${fg};font-family:system-ui,-apple-system,'Segoe UI',sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;-webkit-user-select:none;user-select:none;-webkit-app-region:drag}.rays{position:absolute;inset:-40%;pointer-events:none;background:radial-gradient(ellipse 68% 58% at 86% 12%,${rayA},transparent 68%),radial-gradient(ellipse 52% 44% at 72% 24%,${rayB},transparent 72%);filter:blur(8px)}.card{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:12px}.logo{width:56px;height:56px;border-radius:14px;overflow:hidden;box-shadow:0 14px 30px -12px rgba(37,99,235,.45)}.logo svg{display:block}.wordmark{font-size:16px;font-weight:600;letter-spacing:-.02em}.bar{width:132px;height:3px;border-radius:999px;background:${track};overflow:hidden}.bar-fill{height:100%;border-radius:inherit;background:#2563eb;transition:width .2s ease-out}.label{font-size:12px;color:${label}}@media (prefers-reduced-motion: reduce){.bar-fill{transition:none}}</style></head><body><div class="rays"></div><div class="card"><div class="logo"><svg width="56" height="56" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2563eb"/><path d="M10 8h3.5v6.6L19.8 8h4.4l-7 7.6 7.2 8.4h-4.5l-5.4-6.5V24H10z" fill="#ffffff"/></svg></div><div class="wordmark">Korus</div><div class="bar"><div class="bar-fill" style="width:${progressPercent}%"></div></div><div class="label">${message}</div></div></body></html>`;
 }
 
 export function isSameOriginRendererNavigation(input: {
@@ -1189,12 +1200,20 @@ export const make = Effect.gen(function* () {
     }
     yield* rendererHistory.register(splash.webContents, { surface: "splash" });
     yield* Ref.set(splashWindowRef, Option.some(splash));
+    const isWslConnecting =
+      environment.platform === "win32" && (yield* desktopSettings.get).wslBackendEnabled;
     let renderedUrl: string | undefined;
     const progressFiber = runFork(
       Effect.gen(function* () {
         if (splash.isDestroyed() || (yield* Ref.get(desktopState.quitting))) return;
         const progress = yield* Ref.get(desktopState.databaseMigrationProgress);
-        const url = buildConnectingSplashDataUrl(shouldUseDarkColors, progress);
+        const html = buildConnectingSplashHtml(
+          shouldUseDarkColors,
+          progress,
+          getLocale(),
+          isWslConnecting,
+        );
+        const url = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
         if (url === renderedUrl) return;
         const loaded = yield* Effect.promise(() =>
           splash.loadURL(url).then(

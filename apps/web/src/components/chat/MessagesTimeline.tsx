@@ -103,6 +103,7 @@ import {
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
+  LIVE_ACTIVITY_ROW_ID,
   type MessagesTimelineRow,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
@@ -1547,11 +1548,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const workingHeaderOwnedByCard =
     !isPreparingWorktree &&
     !compactionAwaitingRow &&
-    !backgroundWorktreeSetup &&
     rows.some(
       (row) =>
-        (row.kind === "thinking" && pendingApprovalsByRequestId.size === 0) ||
-        (row.kind === "work-live" && row.active),
+        row.id === LIVE_ACTIVITY_ROW_ID &&
+        ((row.kind === "thinking" && row.completedAtMs === undefined) ||
+          (row.kind === "work-live" && row.active)),
     );
   const liveWorkEntries: TimelineWorkEntry[] = [];
   if (isWorking) {

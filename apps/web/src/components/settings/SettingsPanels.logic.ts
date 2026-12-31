@@ -8,6 +8,7 @@ import type {
   SidebarProjectGroupingMode,
   UnifiedSettings,
 } from "@t3tools/contracts";
+import { ClientSettingsSchema, ServerSettings as ServerSettingsSchema } from "@t3tools/contracts";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
@@ -357,4 +358,17 @@ export function failAutoSettleDaysField(
 ): AutoSettleDaysField {
   if (field.revision !== revision) return field;
   return { ...field, pending: null, draft: field.dirty ? field.draft : String(field.saved) };
+}
+
+const SERVER_SETTING_KEYS = new Set<string>(Object.keys(ServerSettingsSchema.fields));
+const CLIENT_SETTING_KEYS = new Set<string>(Object.keys(ClientSettingsSchema.fields));
+
+export function pickDeviceLocalSettingsPatch<T extends Record<string, unknown>>(
+  patch: T,
+): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(patch).filter(
+      ([key]) => CLIENT_SETTING_KEYS.has(key) && !SERVER_SETTING_KEYS.has(key),
+    ),
+  ) as Partial<T>;
 }

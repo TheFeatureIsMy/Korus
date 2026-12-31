@@ -389,3 +389,59 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
+
+it("falls back to a sticky in-app toast when background approval OS notifications are denied", async () => {
+  await using app = setup();
+  TestNotification.permission = "denied";
+  app.start();
+
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+
+  expect(TestNotification.sent).toEqual([]);
+  expect(state.toast).toHaveBeenCalledTimes(1);
+  expect(state.toast).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Approval needed", timeout: 0 }),
+  );
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("falls back to an in-app toast when background completion OS construction throws", async () => {
+  class ThrowingNotification extends TestNotification {
+    constructor(title: string, options: NotificationOptions) {
+      super(title, options);
+      throw new Error("desktop presentation rejected");
+    }
+  }
+  await using app = setup();
+  using _notification = stubGlobal("Notification", ThrowingNotification);
+  app.start();
+
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+    }),
+  );
+
+  expect(state.toast).toHaveBeenCalledTimes(1);
+  expect(state.toast).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Thread completed", type: "success" }),
+  );
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("does not also show an in-app toast when a background completion OS notification is sent", async () => {
+  await using app = setup();
+  app.start();
+
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+    }),
+  );
+
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual(["Thread completed"]);
+  expect(state.toast).not.toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+});

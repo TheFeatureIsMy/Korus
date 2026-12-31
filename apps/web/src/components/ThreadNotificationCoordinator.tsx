@@ -164,16 +164,12 @@ export function startThreadNotifications(
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
-    if (
-      inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
-    ) {
+    const showInAppToast = () => {
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
+        ...(status === "approval" ? { timeout: 0 } : {}),
         title,
         description: thread.title,
         data: {
@@ -203,35 +199,48 @@ export function startThreadNotifications(
         },
       });
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+    };
+    const foreground = document.visibilityState === "visible" && document.hasFocus();
+    if (
+      inAppNotificationsEnabled &&
+      foreground &&
+      (active.environmentId !== environmentId || active.threadId !== thread.id)
+    ) {
+      showInAppToast();
       return;
     }
+    let desktopSent = false;
     if (
-      !hasDesktopNotifications(mode) ||
-      (document.visibilityState === "visible" && document.hasFocus()) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
-    try {
-      const notification = new Notification(title, {
-        body: thread.title,
-        tag: threadNotificationTag(environmentId, thread.id),
-        silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
-      });
-      trackNotification(environmentId, thread.id, notification);
-      notification.addEventListener("click", () => {
-        notification.close();
-        window.focus();
-        void window.desktopBridge?.revealWindow().catch(() => undefined);
-        void router.navigate({
-          to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
+      hasDesktopNotifications(mode) &&
+      !foreground &&
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted"
+    ) {
+      try {
+        const notification = new Notification(title, {
+          body: thread.title,
+          tag: threadNotificationTag(environmentId, thread.id),
+          silent: true,
+          // Windows drops clicks after a toast moves into Notification Center.
+          requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
         });
-      });
-    } catch {
-      // Some browsers expose Notification but reject desktop presentation.
+        trackNotification(environmentId, thread.id, notification);
+        notification.addEventListener("click", () => {
+          notification.close();
+          window.focus();
+          void window.desktopBridge?.revealWindow().catch(() => undefined);
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId, threadId: thread.id },
+          });
+        });
+        desktopSent = true;
+      } catch {
+        // Some browsers expose Notification but reject desktop presentation.
+      }
+    }
+    if (!desktopSent && !foreground) {
+      showInAppToast();
     }
   };
 

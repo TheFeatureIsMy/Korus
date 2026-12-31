@@ -14,8 +14,9 @@ import { mFallback, msg, useMessages, type Msg } from "gt-react";
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
+import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { commandLabel } from "./KeybindingsSettings.logic";
-import type { ResolvedSettingsScope } from "./settingsScope";
+import type { ResolvedSettingsScope, SettingsScopeSearch } from "./settingsScope";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -121,7 +122,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/scheduled-tasks": msg("Automations"),
   "/settings/tools": msg("Extensions & MCP"),
   "/settings/memory": msg("Memory & knowledge"),
-  "/settings/source-control": msg("Source control & issues"),
+  "/settings/source-control": msg("Source control & diffs"),
   "/settings/worktrees": msg("Worktrees"),
   "/settings/connections": msg("Environments"),
   "/settings/access": msg("Remote access"),
@@ -133,13 +134,101 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/archived": msg("Archive"),
 };
 
-/** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
-export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
-  ...SETTINGS_SECTION_LABELS,
-  "/settings/providers": msg({ context: "settings navigation item" })`Models & gateway`,
-  "/settings/source-control": msg({ context: "settings navigation item" })`Source control & diffs`,
-  "/settings/access": msg({ context: "settings navigation item" })`Remote access`,
-};
+export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> =
+  SETTINGS_SECTION_LABELS;
+
+export interface SettingsSection {
+  readonly canonicalPath: SettingsPath;
+  readonly label: string;
+  readonly tabs: ReadonlyArray<SettingsPath>;
+  readonly activeTabsByPath?: Readonly<Record<string, SettingsPath>>;
+}
+
+export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
+  {
+    canonicalPath: "/settings/general",
+    label: msg("General"),
+    tabs: ["/settings/general", "/settings/chat", "/settings/threads", "/settings/voice"],
+  },
+  {
+    canonicalPath: "/settings/appearance",
+    label: msg("Appearance"),
+    tabs: ["/settings/appearance"],
+  },
+  {
+    canonicalPath: "/settings/providers",
+    label: msg("Models & Accounts"),
+    tabs: ["/settings/providers", "/settings/account-pool", "/settings/gateway"],
+  },
+  {
+    canonicalPath: "/settings/tools",
+    label: msg("Tools & Memory"),
+    tabs: ["/settings/tools", "/settings/memory"],
+  },
+  {
+    canonicalPath: "/settings/scheduled-tasks",
+    label: msg("Automations"),
+    tabs: ["/settings/scheduled-tasks"],
+  },
+  {
+    canonicalPath: "/settings/connections",
+    label: msg("Environments & Access"),
+    tabs: ["/settings/connections", "/settings/access", "/settings/devices", "/settings/secrets"],
+  },
+  {
+    canonicalPath: "/settings/projects",
+    label: msg("Projects & Code"),
+    tabs: [
+      "/settings/projects",
+      "/settings/source-control",
+      "/settings/diffs",
+      "/settings/worktrees",
+      "/settings/browser",
+      "/settings/snap-shot",
+    ],
+  },
+  {
+    canonicalPath: "/settings/keybindings",
+    label: SETTINGS_SECTION_LABELS["/settings/keybindings"],
+    tabs: ["/settings/keybindings"],
+  },
+  {
+    canonicalPath: "/settings/maintenance",
+    label: msg("System"),
+    tabs: [
+      "/settings/maintenance",
+      "/settings/diagnostics",
+      "/settings/archived",
+      "/settings/labs",
+      "/settings/about",
+    ],
+    activeTabsByPath: { "/settings/open-source-licenses": "/settings/about" },
+  },
+];
+
+const normalizeSettingsPathname = (pathname: string): string => pathname.replace(/\/+$/, "") || "/";
+
+const SETTINGS_SECTION_BY_PATH = new Map<string, SettingsSection>(
+  SETTINGS_SECTIONS.flatMap((section) => {
+    const paths = [
+      section.canonicalPath,
+      ...section.tabs,
+      ...Object.keys(section.activeTabsByPath ?? {}),
+    ];
+    return paths.map((path) => [path, section] as const);
+  }),
+);
+
+export function sectionForPath(pathname: string): SettingsSection | undefined {
+  return SETTINGS_SECTION_BY_PATH.get(normalizeSettingsPathname(pathname));
+}
+
+export function activeSettingsSectionTabPath(pathname: string): SettingsPath | undefined {
+  const normalized = normalizeSettingsPathname(pathname);
+  const section = sectionForPath(normalized);
+  if (!section) return undefined;
+  return section.tabs.find((tab) => tab === normalized) ?? section.activeTabsByPath?.[normalized];
+}
 
 type SettingsNavGroup = {
   readonly heading: string;
@@ -147,69 +236,20 @@ type SettingsNavGroup = {
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. Every group displays an explicit heading for scannability. */
-const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
+const SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    heading: msg("Preferences"),
-    paths: [
-      "/settings/general",
-      "/settings/appearance",
-      "/settings/chat",
-      "/settings/voice",
-      "/settings/keybindings",
-    ],
-  },
-  {
-    heading: msg("AI & agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/tools",
-      "/settings/memory",
-      "/settings/threads",
-      "/settings/scheduled-tasks",
-    ],
-  },
-  {
-    heading: msg("Code & projects"),
-    paths: ["/settings/projects", "/settings/source-control", "/settings/worktrees"],
-  },
-  {
-    heading: msg("Environments & access"),
-    paths: ["/settings/connections", "/settings/access", "/settings/secrets"],
-  },
-  {
-    heading: msg("Workspace tools"),
-    paths: ["/settings/browser", "/settings/devices", "/settings/snap-shot"],
-  },
-  {
-    heading: msg("System"),
-    paths: ["/settings/maintenance", "/settings/archived", "/settings/labs", "/settings/about"],
+    heading: msg("Settings"),
+    headingHidden: true,
+    paths: SETTINGS_SECTIONS.map((section) => section.canonicalPath),
   },
 ];
 
-/**
- * Sidebar groups. Secrets shows only when some environment's server enables secret providers.
- * Extensions & MCP (/settings/tools) always shows because profiles, skills, config sync, and
- * plugins work independently of the MCP gateway switch.
- */
 export function settingsNavGroups(
-  hasSecretProvidersEnvironment: boolean,
+  _hasSecretProvidersEnvironment?: boolean,
   _hasMcpGatewayEnvironment?: boolean,
-) {
-  return NAV_GROUPS_BY_AVAILABILITY[hasSecretProvidersEnvironment ? "1" : "0"]!;
+): ReadonlyArray<SettingsNavGroup> {
+  return SETTINGS_NAV_GROUPS;
 }
-
-const navGroupsWithout = (hidden: ReadonlySet<string>) =>
-  ALL_SETTINGS_NAV_GROUPS.map((group) => ({
-    ...group,
-    paths: group.paths.filter((path) => !hidden.has(path)),
-  }));
-
-/** Built once per combination, so the sidebar gets a stable list. */
-const NAV_GROUPS_BY_AVAILABILITY: Readonly<Record<string, ReturnType<typeof navGroupsWithout>>> = {
-  "1": navGroupsWithout(new Set()),
-  "0": navGroupsWithout(new Set(["/settings/secrets"])),
-};
 
 export function keybindingSearchAnchorId<Command extends KeybindingCommand>(command: Command) {
   return `keybinding-${command}` as const;
@@ -1828,6 +1868,12 @@ export function movedSettingsPath(pathname: string, hash: string): SettingsPath 
   return to === pathname ? null : to;
 }
 
+export function getSettingsItemRequiredScope(
+  item: Pick<SettingsSearchItem, "to" | "scope">,
+): SettingsSearchScope | null {
+  return item.scope ?? SETTINGS_CATEGORY_SCOPES[item.to];
+}
+
 export function getSettingsSearchTargetScope(targetId: string) {
   const items: readonly SettingsSearchItem[] = SETTINGS_SEARCH_ITEMS;
   const item =
@@ -1836,7 +1882,7 @@ export function getSettingsSearchTargetScope(targetId: string) {
   return item
     ? {
         title: item.title,
-        scope: item.scope ?? SETTINGS_CATEGORY_SCOPES[item.to],
+        scope: getSettingsItemRequiredScope(item),
         ...(item.requiresThreadAutoSettlement ? { requiresThreadAutoSettlement: true } : {}),
         ...(item.agentFeedbackOnly ? { agentFeedbackOnly: true } : {}),
       }
@@ -1893,6 +1939,82 @@ export function isSettingsSearchScopeAvailable(
         scopeKind === "project" ||
         scopeKind === "checkout"
       );
+  }
+}
+
+export function settingsSearchTargetScopeSearch(input: {
+  readonly requiredScope: SettingsSearchScope | null;
+  readonly currentScopeKind: ResolvedSettingsScope["kind"];
+  readonly search: SettingsScopeSearch;
+  readonly groups: ReadonlyArray<SidebarProjectSnapshot>;
+  readonly currentEnvironmentId?: EnvironmentId | null;
+  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly primaryEnvironmentId: EnvironmentId | null;
+}): SettingsScopeSearch | null {
+  if (isSettingsSearchScopeAvailable(input.requiredScope, input.currentScopeKind)) return null;
+
+  const knownEnvironment = (environmentId: EnvironmentId | null | undefined) =>
+    environmentId !== null &&
+    environmentId !== undefined &&
+    input.environmentIds.includes(environmentId)
+      ? environmentId
+      : undefined;
+  const fallbackEnvironmentId =
+    knownEnvironment(input.currentEnvironmentId) ??
+    knownEnvironment(input.primaryEnvironmentId) ??
+    input.environmentIds[0];
+  const environmentSearch = (): SettingsScopeSearch | null =>
+    fallbackEnvironmentId !== undefined
+      ? { project: undefined, machine: fallbackEnvironmentId, checkout: undefined }
+      : null;
+
+  switch (input.requiredScope) {
+    case "environment":
+      return environmentSearch();
+    case "environment-defaults":
+      return environmentSearch() ?? { project: undefined, machine: undefined, checkout: undefined };
+    case "project": {
+      const group =
+        input.groups.find(
+          (candidate) =>
+            candidate.projectKey === input.search.project && candidate.memberProjects.length > 0,
+        ) ?? input.groups.find((candidate) => candidate.memberProjects.length > 0);
+      return group ? { project: group.projectKey, machine: undefined, checkout: undefined } : null;
+    }
+    case "checkout": {
+      const isKnownMember = (member: SidebarProjectSnapshot["memberProjects"][number]) =>
+        knownEnvironment(member.environmentId) !== undefined;
+      const preferred = input.groups.find(
+        (candidate) => candidate.projectKey === input.search.project,
+      );
+      const ordered = preferred
+        ? [preferred, ...input.groups.filter((candidate) => candidate !== preferred)]
+        : input.groups;
+      for (const group of ordered) {
+        const member =
+          (input.search.checkout
+            ? group.memberProjects.find(
+                (candidate) =>
+                  candidate.physicalProjectKey === input.search.checkout &&
+                  isKnownMember(candidate),
+              )
+            : undefined) ?? group.memberProjects.find(isKnownMember);
+        if (member) {
+          return {
+            project: group.projectKey,
+            machine: member.environmentId,
+            checkout: member.physicalProjectKey,
+          };
+        }
+      }
+      return null;
+    }
+    case "project-defaults":
+      if (input.currentScopeKind !== "unavailable") return null;
+      return environmentSearch() ?? { project: undefined, machine: undefined, checkout: undefined };
+    case null:
+    case "connections":
+      return null;
   }
 }
 
@@ -1973,14 +2095,15 @@ export function searchSettings(
       const title = normalizeSearchText(mFallback(item.title));
       // The title as displayed, so search also works in the active language.
       const displayedTitle = normalizeSearchText(translate(item.title));
-      const navLabel = SETTINGS_NAV_LABELS[item.to];
-      const displayedNavLabel = translate(navLabel);
+      const pageLabel = SETTINGS_SECTION_LABELS[item.to];
+      const sectionLabel = sectionForPath(item.to)?.label ?? pageLabel;
       const fields = [
         title,
-        normalizeSearchText(SETTINGS_SECTION_LABELS[item.to]),
+        normalizeSearchText(pageLabel),
+        normalizeSearchText(sectionLabel),
         displayedTitle,
-        normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
-        normalizeSearchText(displayedNavLabel),
+        normalizeSearchText(translate(pageLabel)),
+        normalizeSearchText(translate(sectionLabel)),
         ...(item.searchTerms ?? []).map(normalizeSearchText),
         ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
       ];

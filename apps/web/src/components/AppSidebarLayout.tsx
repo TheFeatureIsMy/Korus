@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { WifiOffIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
@@ -12,6 +13,8 @@ import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/re
 
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
+import { dispatchCommandPalette, isCommandPaletteMounted } from "../commandPaletteStore";
+import { environmentCatalog } from "../connection/catalog";
 import { isElectron } from "../env";
 import {
   releaseThreadUndoShortcut,
@@ -19,6 +22,7 @@ import {
   undoLatestThreadAction,
 } from "../hooks/showThreadUndoNotice";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
+import { useEnvironmentStateHeldFor } from "../hooks/useEnvironmentDisconnectDelay";
 import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
@@ -33,6 +37,8 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { usePrimaryEnvironment } from "../state/environments";
+import { useAtomCommand } from "../state/use-atom-command";
 import {
   useClientSettings,
   useEnvironmentIdentificationMode,
@@ -44,10 +50,11 @@ import {
   usePanelNavigationSuppression,
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+import { ENVIRONMENT_RECONNECT_WARNING_GRACE_MS } from "./ChatView.logic";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { isAppModalPage, useCloseAppModal } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -70,6 +77,7 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
@@ -310,14 +318,100 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
-    registerMenuAction("open-settings", () => {
-      if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
-        void router.navigate({ to: "/settings" });
-    }),
   ];
   return () => {
     for (const dispose of disposers) dispose();
   };
+}
+
+function ShellShortcutBindings() {
+  const router = useRouter();
+  const closeAppModal = useCloseAppModal();
+  const [commandsRef] = useState(() => (node: HTMLDivElement | null) => {
+    if (node === null) return undefined;
+    const toggleSettings = () => {
+      if (/^\/settings(\/|$)/.test(router.state.location.pathname)) {
+        closeAppModal();
+      } else {
+        void router.navigate({ to: "/settings" });
+      }
+    };
+    const disposeCommands = registerCommands(
+      {
+        "settings.toggle": (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) toggleSettings();
+          return true;
+        },
+      },
+      { capture: true },
+    );
+    const menuDisposers = [
+      registerMenuAction("open-settings", toggleSettings),
+      registerMenuAction("open-keybindings", () => {
+        void router.navigate({ to: "/settings/keybindings" });
+      }),
+      registerMenuAction("commandPalette.toggle", () => {
+        if (isCommandPaletteMounted()) {
+          dispatchCommandPalette({ _tag: "ToggleMode", mode: "command" });
+        }
+      }),
+    ];
+    return () => {
+      disposeCommands();
+      for (const dispose of menuDisposers) dispose();
+    };
+  });
+  return <div ref={commandsRef} className="hidden" aria-hidden />;
+}
+
+function GlobalConnectionBanner() {
+  const gt = useGT();
+  const environment = usePrimaryEnvironment();
+  const retryEnvironment = useAtomCommand(environmentCatalog.retryNow, { reportFailure: false });
+  const setEnvironmentEnabled = useAtomCommand(environmentCatalog.setEnabled, {
+    reportFailure: false,
+  });
+  const phase = environment?.connection.phase ?? "connected";
+  const environmentReconnecting = phase === "connecting" || phase === "reconnecting";
+  const reconnectGraceElapsed = useEnvironmentStateHeldFor(
+    environment && environmentReconnecting ? environment.environmentId : null,
+    ENVIRONMENT_RECONNECT_WARNING_GRACE_MS,
+  );
+  if (environment === null || phase === "connected") return null;
+  const awaitingApproval = environment.connection.awaitingApproval === true;
+  if (environmentReconnecting && !awaitingApproval && !reconnectGraceElapsed) return null;
+
+  const reconnect = async () => {
+    if (environment.entry.enabled === false) {
+      await setEnvironmentEnabled({ environmentId: environment.environmentId, enabled: true });
+    } else {
+      await retryEnvironment(environment.environmentId);
+    }
+  };
+
+  return (
+    <div
+      role="status"
+      data-testid="global-connection-banner"
+      className="pointer-events-auto fixed bottom-4 left-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground shadow-md"
+    >
+      <WifiOffIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate">
+        {awaitingApproval
+          ? gt`${{ environment: environment.label }} is waiting to approve this device`
+          : environmentReconnecting
+            ? gt`${{ environment: environment.label }} is reconnecting`
+            : gt`${{ environment: environment.label }} is offline`}
+      </span>
+      {phase !== "connecting" ? (
+        <Button size="xs" variant="ghost" onClick={() => void reconnect()}>
+          {environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
@@ -515,6 +609,8 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
+        <ShellShortcutBindings />
+        <GlobalConnectionBanner />
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

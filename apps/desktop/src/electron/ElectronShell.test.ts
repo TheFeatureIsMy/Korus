@@ -2,14 +2,20 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { openExternalMock, writeTextMock } = vi.hoisted(() => ({
+const { openExternalMock, openPathMock, getPathMock, writeTextMock } = vi.hoisted(() => ({
   openExternalMock: vi.fn(),
+  openPathMock: vi.fn(),
+  getPathMock: vi.fn(),
   writeTextMock: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
+  app: {
+    getPath: getPathMock,
+  },
   shell: {
     openExternal: openExternalMock,
+    openPath: openPathMock,
   },
   clipboard: {
     writeText: writeTextMock,
@@ -21,6 +27,8 @@ import * as ElectronShell from "./ElectronShell.ts";
 describe("ElectronShell", () => {
   beforeEach(() => {
     openExternalMock.mockReset();
+    openPathMock.mockReset();
+    getPathMock.mockReset();
     writeTextMock.mockReset();
   });
 
@@ -114,6 +122,33 @@ describe("ElectronShell", () => {
 
       assert.equal(result, false);
       assert.equal(openExternalMock.mock.calls.length, 0);
+    }).pipe(Effect.provide(ElectronShell.layer)),
+  );
+
+  it.effect("opens the Electron logs directory", () =>
+    Effect.gen(function* () {
+      getPathMock.mockReturnValue("/Users/alice/Library/Logs/Korus");
+      openPathMock.mockResolvedValue("");
+
+      const electronShell = yield* ElectronShell.ElectronShell;
+      const result = yield* electronShell.openLogsDirectory();
+
+      assert.isTrue(result);
+      assert.deepEqual(getPathMock.mock.calls, [["logs"]]);
+      assert.deepEqual(openPathMock.mock.calls, [["/Users/alice/Library/Logs/Korus"]]);
+    }).pipe(Effect.provide(ElectronShell.layer)),
+  );
+
+  it.effect("reports failure when the logs directory cannot be opened", () =>
+    Effect.gen(function* () {
+      getPathMock.mockReturnValue("/missing/logs");
+      openPathMock.mockResolvedValue("Failed to open path");
+
+      const electronShell = yield* ElectronShell.ElectronShell;
+      assert.isFalse(yield* electronShell.openLogsDirectory());
+
+      openPathMock.mockRejectedValue(new Error("boom"));
+      assert.isFalse(yield* electronShell.openLogsDirectory());
     }).pipe(Effect.provide(ElectronShell.layer)),
   );
 });

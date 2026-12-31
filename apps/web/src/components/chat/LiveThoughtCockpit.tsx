@@ -1,12 +1,11 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import CallChip, { type CallChipIcon } from "../reactbits/CallChip";
 import StatusMark from "../reactbits/StatusMark";
-import ThoughtLine from "../reactbits/ThoughtLine";
 import { AgentIdentityMedallion, type TimelineActiveProvider } from "./AgentIdentityMedallion";
 import { ThinkingEcg } from "./ThinkingEcg";
 import {
@@ -69,28 +68,15 @@ function buildPillSummary(
     readonly statusLabel: string;
     readonly placeholderStepLabel?: string | undefined;
     readonly steps: ReadonlyArray<CockpitStepItem>;
-    readonly totalCount: number;
   },
 ): string {
-  const {
-    taskKind,
-    isLive,
-    isStarting,
-    failed,
-    statusLabel,
-    placeholderStepLabel,
-    steps,
-    totalCount,
-  } = input;
+  const { taskKind, isLive, isStarting, failed, statusLabel, placeholderStepLabel, steps } = input;
   if (failed) {
     return steps.at(-1)?.shortLabel
       ? gt`Interrupted · ${{ step: steps.at(-1)!.shortLabel }}`
       : gt`Thinking interrupted`;
   }
-  if (!isLive) {
-    if (totalCount <= 1) return gt`Thought`;
-    return gt`Thought · ${{ count: totalCount }} steps`;
-  }
+  if (!isLive) return gt`Thought`;
   if (isStarting && statusLabel.trim() !== "") {
     return statusLabel.trim();
   }
@@ -127,7 +113,7 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
   const [localCollapsed, setLocalCollapsed] = useState(false);
   const showLiveMotion = props.isLive && !props.failed;
   const isStarting = Boolean(props.isStarting);
-  const { taskKind, steps, visibleSteps, completedCount, totalCount } = deriveCockpitSteps({
+  const { taskKind, steps, visibleSteps } = deriveCockpitSteps({
     entries: props.entries,
     isLive: props.isLive,
     resolveLabel: props.resolveStepLabel,
@@ -145,8 +131,9 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
         props.entries.length === 0 ? props.streamText.length : 0,
       ),
     });
-  const ecgState = props.isLive ? "thinking" : props.failed ? "failed" : "done";
-  const ecgSeedKey = props.entries[0]?.id ?? props.statusLabel;
+  const ecgState = props.isLive ? "thinking" : "done";
+  const ecgSeedKey = props.ecgSessionKey ?? props.entries[0]?.id ?? "live-thought-ecg";
+  const ecgSessionKey = props.ecgSessionKey ?? ecgSeedKey;
 
   const pillSummary = buildPillSummary(gt, {
     taskKind,
@@ -156,10 +143,14 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
     statusLabel: props.statusLabel,
     placeholderStepLabel: props.placeholderStepLabel,
     steps: visibleSteps,
-    totalCount,
   });
 
-  const pillLabel = splitToolLabelPath(pillSummary).primary;
+  const showEcgRow = props.showEcg === true;
+  const pillLabel = showEcgRow
+    ? props.isLive
+      ? gt`Thinking`
+      : gt`Thought`
+    : splitToolLabelPath(pillSummary).primary;
   const distinctStream = resolveDistinctPeekText(props.streamText, pillSummary);
   const previousStep = visibleSteps.length > 1 ? visibleSteps.at(-2) : undefined;
   const previousDistinct = previousStep
@@ -203,111 +194,89 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
       ((taskKind === "thinking" || taskKind === "explore") && previousDistinct !== ""));
   const hasPeekContent =
     props.isLive && (showThinkingPeek || showToolChips || showCommandPeek || showSubagentPeek);
-  const isLocallyToggleable = props.onToggleExpanded === undefined && hasPeekContent;
+  const isLocallyToggleable = !showEcgRow && props.onToggleExpanded === undefined && hasPeekContent;
   const effectiveExpanded = props.onToggleExpanded ? props.expanded === true : !localCollapsed;
-  // External toggle rows expand via ExpandedWorkGroupEntries; keep peek off so collapsed stays collapsed.
-  const showPeek = hasPeekContent && props.onToggleExpanded === undefined && !localCollapsed;
+  // External toggle rows expand via ExpandedWorkGroupEntries; ECG rows keep only the ECG in motion.
+  const showPeek =
+    !showEcgRow && hasPeekContent && props.onToggleExpanded === undefined && !localCollapsed;
 
-  const showEcg = props.isLive && !isStarting && props.showEcg === true;
   const pillInner = (
     <>
-      {showEcg ? (
-        <span className="flex w-40 shrink-0 items-center gap-2 sm:w-48">
-          {props.leadingIcon ?? (
-            <AgentIdentityMedallion
-              state={isStarting ? "wake" : showLiveMotion ? "think" : "settled"}
-              provider={props.provider}
-              environmentId={props.environmentId}
-              failed={Boolean(props.failed)}
-              className="shrink-0"
-            />
-          )}
-          <ThoughtLine
-            glyph="none"
-            collapsible={false}
-            showTimer={false}
-            working={showLiveMotion}
-            label={pillLabel}
-            doneLabel={pillLabel}
-            shimmer={showLiveMotion}
-            fontSize={13}
-            color="var(--foreground)"
-            className="min-w-0 flex-1"
-            renderLabel={(text) => <span className="block max-w-full truncate">{text}</span>}
-          />
-        </span>
-      ) : (
-        (props.leadingIcon ?? (
+      <span className="flex shrink-0 select-none items-center">
+        {props.leadingIcon ?? (
           <AgentIdentityMedallion
-            state={isStarting ? "wake" : showLiveMotion ? "think" : "settled"}
+            state={
+              showEcgRow ? "settled" : isStarting ? "wake" : showLiveMotion ? "think" : "settled"
+            }
             provider={props.provider}
             environmentId={props.environmentId}
             failed={Boolean(props.failed)}
           />
-        ))
-      )}
-      {showEcg ? (
-        <ThinkingEcg
-          state={ecgState}
-          activity={ecgActivity}
-          seedKey={ecgSeedKey}
-          sessionKey={props.ecgSessionKey}
-        />
-      ) : (
-        <ThoughtLine
-          glyph="none"
-          collapsible={false}
-          showTimer={false}
-          working={showLiveMotion}
-          label={pillLabel}
-          doneLabel={pillLabel}
-          shimmer={showLiveMotion}
-          fontSize={13}
-          color="var(--foreground)"
-          className="max-w-80 min-w-0"
-          renderLabel={(text) => <span className="block max-w-80 truncate">{text}</span>}
-        />
-      )}
-      {props.failed || !showLiveMotion ? (
-        <span aria-hidden="true" className="inline-flex shrink-0">
-          <StatusMark
-            status={props.failed ? "failed" : "done"}
-            size={13}
-            strokeWidth={2}
-            color="var(--muted-foreground)"
-            doneColor="var(--success)"
-            errorColor="var(--destructive)"
+        )}
+      </span>
+      <span
+        className={
+          showEcgRow
+            ? "w-[4.5rem] shrink-0 truncate text-xs text-muted-foreground select-text"
+            : cn(
+                "min-w-0 shrink-0 max-w-[45%] truncate text-xs select-text",
+                props.failed ? "text-destructive" : "text-muted-foreground",
+              )
+        }
+      >
+        {pillLabel}
+      </span>
+      {showEcgRow ? (
+        <span className="flex h-6 min-w-0 flex-1 items-center" aria-hidden="true">
+          <ThinkingEcg
+            state={ecgState}
+            activity={ecgActivity}
+            seedKey={ecgSeedKey}
+            sessionKey={ecgSessionKey}
           />
         </span>
       ) : null}
-      {totalCount > 1 ? (
-        <span className="relative shrink-0 font-mono text-2xs tabular-nums text-muted-foreground/80">
-          {props.isLive ? `${completedCount}/${totalCount}` : `${totalCount}`}
-        </span>
-      ) : null}
-      {props.timerNode ? (
-        <span className="relative shrink-0 font-mono text-2xs tabular-nums text-muted-foreground/75">
+      <span className="ms-auto flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground">
+        {props.failed && !showEcgRow ? (
+          <span aria-hidden="true" className="inline-flex shrink-0 select-none">
+            <StatusMark
+              status="failed"
+              size={13}
+              strokeWidth={2}
+              color="var(--muted-foreground)"
+              doneColor="var(--success)"
+              errorColor="var(--destructive)"
+            />
+          </span>
+        ) : null}
+        <span className="shrink-0 font-mono text-2xs text-muted-foreground/80">
           {props.timerNode}
         </span>
-      ) : null}
-      {props.onToggleExpanded || isLocallyToggleable ? (
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "relative size-3.5 shrink-0 text-muted-foreground/80 transition-transform duration-200",
-            effectiveExpanded && "rotate-180",
-          )}
-        />
-      ) : null}
+      </span>
+      <span className="flex size-6 shrink-0 items-center justify-center">
+        {props.onToggleExpanded || isLocallyToggleable ? (
+          <button
+            type="button"
+            onClick={props.onToggleExpanded ?? (() => setLocalCollapsed((current) => !current))}
+            aria-expanded={effectiveExpanded}
+            aria-label={effectiveExpanded ? gt`Hide thinking details` : gt`Show thinking details`}
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/80 outline-none transition-colors hover:bg-muted/80 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "size-3.5 transition-transform duration-200",
+                effectiveExpanded && "rotate-90",
+              )}
+            />
+          </button>
+        ) : null}
+      </span>
     </>
   );
 
-  const pillSurfaceClassName = cn(
-    "max-w-full items-center rounded-lg px-2 py-1 text-xs",
-    showEcg ? "flex w-full gap-3" : "inline-flex gap-2",
-  );
-  const interactivePillClassName =
-    "cursor-pointer text-left transition-[background-color,box-shadow] duration-150 hover:bg-muted/60 hover:ring-1 hover:ring-inset hover:ring-border/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
+  const pillSurfaceClassName =
+    "flex min-h-8 w-full max-w-full items-center gap-2.5 rounded-lg px-2 py-1 text-xs";
 
   const renderStepChip = (step: CockpitStepItem) => {
     const split = splitToolLabelPath(step.label);
@@ -337,6 +306,8 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
         surfaceColor="var(--card)"
         color="var(--foreground)"
         progressColor="var(--foreground)"
+        progressOpacity={0}
+        shake={0}
         doneColor="var(--success)"
         errorColor="var(--destructive)"
         className={cn(
@@ -369,20 +340,8 @@ export function LiveThoughtCockpit(props: LiveThoughtCockpitProps) {
 
   return (
     <div data-slot="live-thought-cockpit" className="w-full max-w-full">
-      <div className={cn("max-w-full items-center", showEcg ? "flex w-full" : "inline-flex")}>
-        {props.onToggleExpanded || isLocallyToggleable ? (
-          <button
-            type="button"
-            onClick={props.onToggleExpanded ?? (() => setLocalCollapsed((current) => !current))}
-            aria-expanded={effectiveExpanded}
-            aria-label={effectiveExpanded ? gt`Hide thinking details` : gt`Show thinking details`}
-            className={cn(pillSurfaceClassName, interactivePillClassName)}
-          >
-            {pillInner}
-          </button>
-        ) : (
-          <div className={pillSurfaceClassName}>{pillInner}</div>
-        )}
+      <div className="flex w-full max-w-full items-center">
+        <div className={pillSurfaceClassName}>{pillInner}</div>
       </div>
 
       <div className={cn("titanium-accordion", showPeek && "titanium-accordion-open")}>

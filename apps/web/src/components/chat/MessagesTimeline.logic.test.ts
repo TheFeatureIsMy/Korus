@@ -31,6 +31,7 @@ import {
   deriveMessagesTimelineRows,
   liveAnswerPreview,
   deriveMessagesTimelineRowsWithState,
+  LIVE_ACTIVITY_ROW_ID,
   type MessagesTimelineRow,
   workEntryDisplayLabel,
   workEntryIsVisibleInGroup,
@@ -178,7 +179,14 @@ describe("deriveMessagesTimelineRows", () => {
         turnDiffSummaries: [],
         supportsConversationRollback: false,
       });
-      expect(approvalOnlyRows.some((row) => row.kind === "thinking")).toBe(false);
+      expect(
+        approvalOnlyRows.filter((row) => row.kind === "thinking").map((row) => row.id),
+      ).toEqual([LIVE_ACTIVITY_ROW_ID]);
+      expect(approvalOnlyRows.at(-1)).toMatchObject({
+        kind: "thinking",
+        id: LIVE_ACTIVITY_ROW_ID,
+      });
+      expect(approvalOnlyRows.some((row) => row.kind === "work")).toBe(true);
     },
   );
 
@@ -667,7 +675,7 @@ describe("deriveMessagesTimelineRows", () => {
     expect(rows.at(-1)).toMatchObject({ kind: "thinking" });
   });
 
-  it("does not show Thinking once the provider turn has ended or its reply is streaming", () => {
+  it("keeps one ECG row mounted through turn grace and reply streaming, then settles it in place", () => {
     const input = {
       timelineEntries: [
         {
@@ -697,14 +705,17 @@ describe("deriveMessagesTimelineRows", () => {
       supportsConversationRollback: false,
     };
 
-    expect(deriveMessagesTimelineRows(input).at(-1)?.kind).toBe("thinking");
+    expect(deriveMessagesTimelineRows(input).at(-1)).toMatchObject({
+      kind: "thinking",
+      id: LIVE_ACTIVITY_ROW_ID,
+    });
     const ended = deriveMessagesTimelineRows({
       ...input,
       latestRun: { ...input.latestRun, turnEnded: true },
     });
-    expect(ended.some((row) => row.kind === "thinking")).toBe(false);
+    expect(ended.filter((row) => row.id === LIVE_ACTIVITY_ROW_ID)).toHaveLength(1);
 
-    const streamingReply = deriveMessagesTimelineRows({
+    const streamingInput = {
       ...input,
       timelineEntries: [
         ...input.timelineEntries,
@@ -723,9 +734,53 @@ describe("deriveMessagesTimelineRows", () => {
           },
         },
       ],
+    };
+    const streamingReply = deriveMessagesTimelineRows(streamingInput);
+    expect(streamingReply.filter((row) => row.id === LIVE_ACTIVITY_ROW_ID)).toHaveLength(1);
+    expect(streamingReply.at(-1)).toMatchObject({
+      kind: "thinking",
+      id: LIVE_ACTIVITY_ROW_ID,
     });
-    expect(streamingReply.at(-1)?.id).toBe("assistant-entry");
-    expect(streamingReply.some((row) => row.kind === "thinking")).toBe(false);
+
+    const liveProjection = deriveMessagesTimelineRowsWithState(streamingInput);
+    const completedInput = {
+      ...streamingInput,
+      isWorking: false,
+      latestRun: {
+        ...input.latestRun,
+        status: "completed" as const,
+        completedAt: "2026-01-01T00:00:12Z",
+      },
+    };
+    const settled = deriveMessagesTimelineRowsWithState(completedInput, liveProjection);
+    const settledRows = settled.rows.filter((row) => row.id === LIVE_ACTIVITY_ROW_ID);
+    expect(settledRows).toHaveLength(1);
+    expect(settledRows[0]).toMatchObject({
+      kind: "thinking",
+      id: LIVE_ACTIVITY_ROW_ID,
+      createdAt: "2026-01-01T00:00:00Z",
+      completedAtMs: Date.parse("2026-01-01T00:00:12Z"),
+    });
+    const visibleIds = (rows: MessagesTimelineRow[]) =>
+      rows.filter((row) => row.kind !== "working").map((row) => row.id);
+    expect(visibleIds(settled.rows)).toEqual(visibleIds(streamingReply));
+
+    const settledAgain = deriveMessagesTimelineRowsWithState(
+      {
+        ...completedInput,
+        turnDiffSummaries: [],
+        availableRevertTurnCounts: new Set([0]),
+      },
+      settled,
+    );
+    expect(settledAgain.rows.find((row) => row.id === LIVE_ACTIVITY_ROW_ID)).toMatchObject({
+      completedAtMs: Date.parse("2026-01-01T00:00:12Z"),
+    });
+
+    expect(
+      deriveMessagesTimelineRows(completedInput).some((row) => row.id === LIVE_ACTIVITY_ROW_ID),
+    ).toBe(false);
+    expect(deriveMessagesTimelineRowsWithState(completedInput).liveActivityEcg).toBeUndefined();
   });
 
   it("keeps an actually running tool in the shared activity row", () => {
@@ -1571,6 +1626,7 @@ describe("v2 run and attempt history", () => {
       "final",
       "follow-up",
       "working-indicator-row",
+      "live-activity-row",
     ]);
     const wake: TimelineEntry = {
       id: "wake",
@@ -2252,16 +2308,31 @@ describe("streaming v2 row projection", () => {
     let projection = deriveMessagesTimelineRowsWithState(input);
     const check = (changes: Partial<typeof input> = {}) => {
       const previous = projection;
+      const previousRowsSnapshot = [...previous.rows];
       timeline = deriveTimelineEntriesFromVisibleTurnItemsWithState(timelineInput, timeline);
       input = { ...input, ...changes, timelineEntries: timeline.entries };
       projection = deriveMessagesTimelineRowsWithState(input, previous);
-      expect(projection.rows).toEqual(
+      expect(projection.rows.filter((row) => row.id !== LIVE_ACTIVITY_ROW_ID)).toEqual(
         deriveMessagesTimelineRows({
           ...input,
           timelineEntries: deriveTimelineEntriesFromVisibleTurnItems(timelineInput),
-        }),
+        }).filter((row) => row.id !== LIVE_ACTIVITY_ROW_ID),
       );
-      expect(previous.rows).toEqual(deriveMessagesTimelineRows(previous.input));
+      expect(previous.rows).toEqual(previousRowsSnapshot);
+      const ecgRows = projection.rows.filter((row) => row.id === LIVE_ACTIVITY_ROW_ID);
+      const expectedSettled = projection.liveActivityEcg?.settledCompletedAtMs !== undefined;
+      expect(ecgRows).toHaveLength(expectedSettled ? 1 : 0);
+      if (expectedSettled) {
+        expect(ecgRows[0]).toMatchObject({
+          kind: "thinking",
+          completedAtMs: projection.liveActivityEcg?.settledCompletedAtMs,
+        });
+        if (previous.liveActivityEcg?.settledCompletedAtMs !== undefined) {
+          expect(projection.liveActivityEcg?.settledCompletedAtMs).toBe(
+            previous.liveActivityEcg.settledCompletedAtMs,
+          );
+        }
+      }
     };
     timelineInput = {
       ...timelineInput,
@@ -2885,6 +2956,7 @@ it("keeps the working header in place across worktree setup handoff", () => {
     "worktree-setup",
     "working",
     "message",
+    "thinking",
   ]);
 
   const stage = (id: "agent" | "setup-script", status: "done" | "running") =>

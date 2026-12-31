@@ -2,7 +2,7 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { useEffect, useState } from "react";
 
 import {
@@ -25,6 +25,7 @@ import { environmentProjects } from "../../state/projects";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
+import { KorusMark } from "../KorusMark";
 import { Button } from "../ui/button";
 
 /** Pending blocks all rendering, including EventRouter welcome navigation. */
@@ -176,9 +177,25 @@ export function FirstRunGate({
     return children;
   }
   if (decision !== "app") {
-    return stalled ? <FirstRunRecovery reason="connection" /> : null;
+    return stalled ? <FirstRunRecovery reason="connection" /> : <FirstRunLoading />;
   }
   return children;
+}
+
+function FirstRunLoading() {
+  return (
+    <main className="flex h-dvh min-h-0 items-center justify-center bg-background px-6 text-foreground">
+      <div className="flex flex-col items-center text-center">
+        <KorusMark className="size-10 text-primary" aria-hidden />
+        <span className="mt-4 text-base font-semibold text-foreground">
+          <Var>Korus</Var>
+        </span>
+        <p className="mt-1 text-sm text-muted-foreground">
+          <T>Loading...</T>
+        </p>
+      </div>
+    </main>
+  );
 }
 
 function FirstRunRecovery({

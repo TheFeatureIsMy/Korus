@@ -1,4 +1,5 @@
 import {
+  ArchiveIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
@@ -380,6 +381,15 @@ export const SidebarUtilityRail = memo(function SidebarUtilityRail() {
                 <MenuItemLabel>{entry.label}</MenuItemLabel>
               </MenuItem>
             ))}
+            <MenuItem
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/settings/archived" });
+              }}
+            >
+              <ArchiveIcon className="size-4" />
+              <MenuItemLabel>{gt`Archived threads`}</MenuItemLabel>
+            </MenuItem>
             <MenuSeparator />
             <MenuItem
               onClick={() => {

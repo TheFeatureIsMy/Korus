@@ -36,6 +36,7 @@ export function ThinkingEcg({ state, activity, seedKey, sessionKey, className }:
   const pathRef = useRef<SVGPathElement | null>(null);
   const guideRef = useRef<SVGLineElement | null>(null);
   const penRef = useRef<SVGGElement | null>(null);
+  const wasThinkingRef = useRef(state === "thinking");
 
   const session = acquireThinkingEcgSession(
     effectiveSessionKey,
@@ -91,6 +92,7 @@ export function ThinkingEcg({ state, activity, seedKey, sessionKey, className }:
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Drives SVG path/transform directly from the shared session engine via rAF + visibility observer; must stop rAF when leaving thinking or unmounting.
   useEffect(() => {
     if (state !== "thinking") return;
+    wasThinkingRef.current = true;
     const rootEl = rootRef.current;
     const pathEl = pathRef.current;
     const penEl = penRef.current;
@@ -178,6 +180,58 @@ export function ThinkingEcg({ state, activity, seedKey, sessionKey, className }:
       reduceMotionQuery.removeEventListener("change", syncLoop);
       forcedColorsQuery.removeEventListener("change", syncLoop);
     };
+  }, [state, session]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Decays SVG trace in place to a calm baseline via rAF when a live run settles, without advancing the shared engine clock.
+  useEffect(() => {
+    if (state !== "done" || !wasThinkingRef.current) return;
+    wasThinkingRef.current = false;
+    const pathEl = pathRef.current;
+    if (!pathEl) return;
+
+    const baseSamples = session.samples;
+    const { simTime } = session.engine;
+    const penX = session.engine.penX();
+    const draw = (frame: ReadonlyArray<EcgSample>) =>
+      pathEl.setAttribute("d", buildEcgPathD(frame, simTime, penX));
+    const flatten = () => {
+      const flat = baseSamples.map((s) => ({ t: s.t, v: 0 }));
+      session.samples.splice(0, session.samples.length, ...flat);
+      draw(flat);
+    };
+
+    let rafId = 0;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      rafId = window.requestAnimationFrame(() => flatten());
+      return () => window.cancelAnimationFrame(rafId);
+    }
+
+    const initialV = baseSamples.map((s) => s.v);
+    const durationMs = 1400;
+    let startNow: number | null = null;
+    const step = (now: number) => {
+      if (startNow === null) startNow = now;
+      const t = Math.min(1, (now - startNow) / durationMs);
+      if (t >= 1 || document.visibilityState !== "visible") {
+        flatten();
+        return;
+      }
+      const eased = 1 - (1 - t) ** 3;
+      const amp = 1 - eased;
+      const radius = Math.round(eased * 6);
+      const frame = baseSamples.map((s, i) => {
+        const slice = initialV.slice(
+          Math.max(0, i - radius),
+          Math.min(initialV.length - 1, i + radius) + 1,
+        );
+        const mean = slice.reduce((acc, v) => acc + v, 0) / slice.length;
+        return { t: s.t, v: mean * amp };
+      });
+      draw(frame);
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
   }, [state, session]);
 
   const attachRoot = useStableCallback((el: HTMLSpanElement | null) => {

@@ -45,7 +45,6 @@ import { useMcpServerIcon } from "./McpServerIconsContext";
 import { McpSignInCard } from "./McpSignInCard";
 import * as DateTime from "effect/DateTime";
 import {
-  ChevronDownIcon,
   ChevronRightIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
@@ -67,7 +66,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentQuerySelector } from "../../state/query";
 import { useTurnItemDetail } from "../../state/queries";
 import { workEntryDisplayLabel, workEntryReadOutput } from "./MessagesTimeline.logic";
-import { extractLatestThoughtLine, splitToolLabelPath } from "./thoughtCockpit.logic";
+import { splitToolLabelPath } from "./thoughtCockpit.logic";
 import { cn } from "~/lib/utils";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
@@ -331,50 +330,31 @@ function ReasoningTraceEntry({
 }
 
 export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<TimelineWorkEntry> }) {
-  const gt = useGT();
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
   const isStreaming = (entry: TimelineWorkEntry) =>
     isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress";
   return (
-    <WorkLogDetails followLive={entries.some(isStreaming)} kind="scroll-panel">
-      <div className="reasoning-reveal-enter rounded-xl border border-border/65 bg-muted/25 px-4 py-3 text-sm leading-relaxed text-muted-foreground select-text dark:bg-card/65">
-        <div className="space-y-3">
-          {entries.map((entry, index) => {
-            const streaming = isStreaming(entry);
-            const hasNext = index < entries.length - 1;
-            const extractedTitle = extractLatestThoughtLine(entry.detail ?? "");
-            const stepHeading = extractedTitle
-              ? extractedTitle.length > 64
-                ? `${extractedTitle.slice(0, 61)}…`
-                : extractedTitle
-              : gt`Reasoning step`;
-            return (
-              <div key={entry.id} className="relative flex gap-3">
-                <div className="flex w-4 shrink-0 flex-col items-center">
-                  <span className="mt-1 flex items-center justify-center">
-                    <StatusMark
-                      status={streaming ? "running" : "done"}
-                      size={13}
-                      strokeWidth={2}
-                      color="var(--muted-foreground)"
-                      doneColor="var(--success)"
-                    />
-                  </span>
-                  {hasNext ? <span aria-hidden className="mt-1 w-px flex-1 bg-border/60" /> : null}
-                </div>
-                <div className="min-w-0 flex-1 pb-0.5">
-                  <div className="mb-1 flex items-center gap-1.5 text-2xs font-medium text-muted-foreground/85">
-                    <span className="font-mono tabular-nums text-muted-foreground">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <span className="min-w-0 truncate">{stepHeading}</span>
-                  </div>
-                  <ReasoningTraceEntry entry={entry} isStreaming={streaming} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+    <WorkLogDetails kind="scroll-panel" scrollable={false}>
+      <div className="reasoning-reveal-enter ms-2 space-y-3 border-l border-border/50 py-1 pl-3 text-xs leading-relaxed text-muted-foreground select-text">
+        {entries.map((entry) => {
+          const failed = workEntryDisplayIndicatesToolFailure(entry);
+          return (
+            <div key={entry.id} className="min-w-0 select-text">
+              {failed ? (
+                <span className="mb-1 inline-flex items-center gap-1 text-destructive select-none">
+                  <StatusMark
+                    status="failed"
+                    size={12}
+                    strokeWidth={2}
+                    color="var(--destructive)"
+                    errorColor="var(--destructive)"
+                  />
+                </span>
+              ) : null}
+              <ReasoningTraceEntry entry={entry} isStreaming={isStreaming(entry)} />
+            </div>
+          );
+        })}
       </div>
     </WorkLogDetails>
   );
@@ -454,15 +434,15 @@ function SingleReasoningDetails({
   const body = <ReasoningTraceEntry entry={workEntry} isStreaming={streaming} />;
   if (framed) {
     return (
-      <WorkLogDetails followLive={streaming} kind="scroll-panel">
-        <div className="reasoning-reveal-enter rounded-xl border border-border/55 bg-muted/20 px-4 py-3 text-xs leading-relaxed text-muted-foreground select-text dark:bg-card/65">
+      <WorkLogDetails kind="panel" scrollable={false}>
+        <div className="reasoning-reveal-enter ms-2 border-l border-border/50 py-1 pl-3 text-xs leading-relaxed text-muted-foreground select-text">
           {body}
         </div>
       </WorkLogDetails>
     );
   }
   return (
-    <WorkLogDetails followLive={streaming} kind="text">
+    <WorkLogDetails kind="text" scrollable={false}>
       {body}
     </WorkLogDetails>
   );
@@ -787,17 +767,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
 
   if (isReasoning) {
     const live = workEntry.toolLifecycleStatus === "inProgress";
-    const pillLabel = live
-      ? gt`Thinking`
-      : canExpandProjectedItem
-        ? expanded
-          ? gt`Hide thinking`
-          : gt`Show thinking`
-        : gt`Thought`;
-    const leftText =
-      groupView !== null && !live && workEntry.detail
-        ? sliceThoughtPreviewSource(workEntry.detail)
-        : pillLabel;
+    const leftText = live ? gt`Thinking` : gt`Thought`;
     const headerInner = (
       <>
         <AgentIdentityMedallion
@@ -808,16 +778,16 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           className="shrink-0"
         />
         <span className="min-w-0 flex-1">
-          <span className="relative block max-w-full truncate text-xs text-muted-foreground">
+          <span className="relative block max-w-full truncate text-xs text-muted-foreground select-text">
             {leftText}
           </span>
         </span>
         {canExpandProjectedItem ? (
-          <ChevronDownIcon
+          <ChevronRightIcon
             aria-hidden
             className={cn(
-              "relative size-3.5 shrink-0 text-icon-muted opacity-75 transition-transform duration-200",
-              expanded && "rotate-180",
+              "relative size-3.5 shrink-0 select-none text-icon-muted opacity-75 transition-transform duration-200",
+              expanded && "rotate-90",
             )}
           />
         ) : null}
@@ -914,6 +884,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 surfaceColor="var(--card)"
                 color="var(--foreground)"
                 progressColor="var(--foreground)"
+                progressOpacity={0}
+                shake={0}
                 doneColor="var(--success)"
                 errorColor="var(--destructive)"
                 className="max-w-full border border-border/70 font-mono"

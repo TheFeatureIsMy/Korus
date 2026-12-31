@@ -624,6 +624,8 @@ type MessagesTimelineRowContent =
       label?: string;
       groupId?: string;
       expanded?: boolean;
+      /** Epoch ms at which the live ECG turn settled; present only on the settled `done` row. */
+      completedAtMs?: number;
     }
   | {
       kind: "work-toggle";
@@ -2076,13 +2078,11 @@ export function deriveMessagesTimelineRows(
       ...(activeCompactionRunId !== null ? { compacting: true as const } : {}),
     });
   };
-  let hasActivityRow = false;
   const hasActiveCompaction =
     activeCompactionEntry !== undefined || (activeRunIsCompaction && !compactionRunFinished);
   const appendActiveWorkRows = () => {
     if (activeWorkRow === null) return;
     nextRows.push(activeWorkRow);
-    hasActivityRow ||= activeWorkRow.active;
     if (activeWorkRow.expanded) {
       nextRows.push(
         expandedWorkGroupRow(
@@ -2111,7 +2111,10 @@ export function deriveMessagesTimelineRows(
       appendWorkingRow();
     }
 
-    if (timelineEntry.id === activeWorkPlacementEntryId) {
+    if (
+      timelineEntry.id === activeWorkPlacementEntryId &&
+      activeWorkRow?.id !== LIVE_ACTIVITY_ROW_ID
+    ) {
       appendActiveWorkRows();
     }
 
@@ -2309,7 +2312,6 @@ export function deriveMessagesTimelineRows(
             expanded,
             active: true,
           });
-          hasActivityRow = true;
           if (expanded) {
             nextRows.push(
               expandedWorkGroupRow(groupId, timelineEntry.createdAt, visibleGroupedEntries),
@@ -2586,23 +2588,19 @@ export function deriveMessagesTimelineRows(
     }
   }
 
-  const latestTimelineEntry = timelineEntries.at(-1);
-  const replyIsStreaming =
-    latestTimelineEntry?.kind === "message" &&
-    latestTimelineEntry.message.role === "assistant" &&
-    latestTimelineEntry.message.streaming;
   const hasWorkingRow = nextRows.some((row) => row.kind === "working");
   if (input.isWorking && !hasWorkingRow && activeTurnHeaderIndex === timelineEntries.length) {
     appendWorkingRow();
   }
+  if (input.isWorking && activeWorkRow?.id === LIVE_ACTIVITY_ROW_ID) {
+    appendActiveWorkRows();
+  }
   if (
     input.isWorking &&
-    input.latestRun?.turnEnded !== true &&
-    !replyIsStreaming &&
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&
-    !compactionOnlyRunFinished &&
-    (latestToolFailed || (!hasActivityRow && !input.pendingApprovalRequestIds?.size))
+    !workingRowSuppressed &&
+    !nextRows.some((row) => row.id === LIVE_ACTIVITY_ROW_ID)
   ) {
     const failedGroupAnchor = latestToolFailed ? activeWorkAnchor : undefined;
     if (failedGroupAnchor) {
@@ -2733,6 +2731,10 @@ export type MessagesTimelineRowsInput = Parameters<typeof deriveMessagesTimeline
 interface MessagesTimelineRowsProjection {
   readonly input: MessagesTimelineRowsInput;
   readonly rows: MessagesTimelineRow[];
+  readonly liveActivityEcg?: {
+    readonly startedAt: string | null;
+    readonly settledCompletedAtMs?: number;
+  };
 }
 
 /**
@@ -2947,16 +2949,72 @@ function isStreamingThoughtUpdate(previous: WorkLogEntry, next: WorkLogEntry): b
   return shallow(rest, nextRest);
 }
 
+function resolveLiveActivityCompletedAtMs(input: MessagesTimelineRowsInput): number {
+  if (input.latestRun?.completedAt) {
+    const ms = Date.parse(input.latestRun.completedAt);
+    if (Number.isFinite(ms)) return ms;
+  }
+  const lastEntry = input.timelineEntries.at(-1);
+  if (lastEntry) {
+    const stamp =
+      lastEntry.kind === "message"
+        ? lastEntry.message.updatedAt || lastEntry.createdAt
+        : lastEntry.createdAt;
+    const ms = Date.parse(stamp);
+    if (Number.isFinite(ms)) return ms;
+  }
+  if (input.activeTurnStartedAt) {
+    const ms = Date.parse(input.activeTurnStartedAt);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return Date.now();
+}
+
+function insertSettledLiveActivityRow(
+  baseRows: MessagesTimelineRow[],
+  settledRow: MessagesTimelineRow,
+): MessagesTimelineRow[] {
+  return [...baseRows.filter((row) => row.id !== LIVE_ACTIVITY_ROW_ID), settledRow];
+}
+
 export function deriveMessagesTimelineRowsWithState(
   input: MessagesTimelineRowsInput,
   previous: MessagesTimelineRowsProjection | null = null,
   resolve: MessageResolver = m,
 ): MessagesTimelineRowsProjection {
+  const baseRows =
+    (previous === null ? null : replaceStreamingMessageRows(input, previous)) ??
+    deriveMessagesTimelineRows(input, resolve);
+
+  if (input.isWorking) {
+    const liveRow = baseRows.find((row) => row.id === LIVE_ACTIVITY_ROW_ID);
+    if (liveRow) {
+      const startedAt =
+        input.activeTurnStartedAt ??
+        (liveRow.kind === "thinking" || liveRow.kind === "work-live" ? liveRow.createdAt : null);
+      return { input, rows: baseRows, liveActivityEcg: { startedAt } };
+    }
+  }
+
+  if (previous?.liveActivityEcg === undefined) {
+    return { input, rows: baseRows };
+  }
+
+  const completedAtMs =
+    previous.liveActivityEcg.settledCompletedAtMs ?? resolveLiveActivityCompletedAtMs(input);
+  const settledRow: MessagesTimelineRow = {
+    kind: "thinking",
+    id: LIVE_ACTIVITY_ROW_ID,
+    createdAt: previous.liveActivityEcg.startedAt,
+    completedAtMs,
+  };
   return {
     input,
-    rows:
-      (previous === null ? null : replaceStreamingMessageRows(input, previous)) ??
-      deriveMessagesTimelineRows(input, resolve),
+    rows: insertSettledLiveActivityRow(baseRows, settledRow),
+    liveActivityEcg: {
+      startedAt: previous.liveActivityEcg.startedAt,
+      settledCompletedAtMs: completedAtMs,
+    },
   };
 }
 
@@ -2994,7 +3052,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bt.createdAt &&
         a.groupId === bt.groupId &&
         a.expanded === bt.expanded &&
-        a.label === bt.label
+        a.label === bt.label &&
+        a.completedAtMs === bt.completedAtMs
       );
     }
     case "worktree-setup": {

@@ -97,4 +97,40 @@ describe("ComposerContextMeter", () => {
     await compactItem.click();
     expect(onCompactContext).toHaveBeenCalledTimes(1);
   });
+
+  it("offers keep full history inside the meter menu and reports the next state", async () => {
+    const onToggleKeepFullHistory = vi.fn();
+    await using screen = await render(
+      <ComposerContextMeter
+        contextWindow={makeContextWindow({ usedTokens: 120_000 })}
+        keepFullHistory={false}
+        onToggleKeepFullHistory={onToggleKeepFullHistory}
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Context window: 60% used" }).click();
+    const toggleItem = page.getByRole("menuitemcheckbox", { name: "Keep full history" });
+    await expect.element(toggleItem).toBeVisible();
+    expect(toggleItem.element().getAttribute("aria-checked")).toBe("false");
+    await toggleItem.click();
+    expect(onToggleKeepFullHistory).toHaveBeenCalledWith(true);
+  });
+
+  it("shows checked state when keeping full history and toggles back off", async () => {
+    const onToggleKeepFullHistory = vi.fn();
+    await using screen = await render(
+      <ComposerContextMeter
+        contextWindow={makeContextWindow({ usedTokens: 120_000 })}
+        keepFullHistory
+        onToggleKeepFullHistory={onToggleKeepFullHistory}
+      />,
+    );
+
+    await screen.getByRole("button", { name: "Context window: 60% used" }).click();
+    const toggleItem = page.getByRole("menuitemcheckbox", { name: "Keep full history" });
+    await expect.element(toggleItem).toBeVisible();
+    expect(toggleItem.element().getAttribute("aria-checked")).toBe("true");
+    await toggleItem.click();
+    expect(onToggleKeepFullHistory).toHaveBeenCalledWith(false);
+  });
 });

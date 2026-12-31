@@ -7,22 +7,21 @@ import {
   type ReactNode,
 } from "react";
 import { msg, useGT, useMessages } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
+import { formatContextWindowTokens } from "~/lib/contextWindow";
 import {
   CheckIcon,
   ChevronLeftIcon,
-  Minimize2Icon,
   PlayIcon,
   CornerUpRightIcon,
   ListPlusIcon,
 } from "lucide-react";
-import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
-import { useFormattingLocale } from "~/i18n/I18nProvider";
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 import type { MessageResolver } from "~/i18n/messages";
-import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
-import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
-import { ClickSpark } from "../reactbits/ClickSpark";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -72,6 +71,8 @@ interface ComposerPrimaryActionsProps {
   hideCompactToggle?: boolean;
   keepFullHistory?: boolean;
   onToggleKeepFullHistory?: () => void;
+  environmentId?: EnvironmentId | undefined;
+  quotaFrozen?: boolean | undefined;
 }
 
 const formatPendingPrimaryActionLabel = (
@@ -98,8 +99,6 @@ const formatPendingPrimaryActionLabel = (
 };
 
 const STOP_PENDING_MAX_MS = 10_000;
-// The action that takes Stop's place ignores clicks this long, so repeat Stop clicks can't resume.
-const STOP_LANDED_CLICK_GUARD_MS = 500;
 
 const messageActionPillClassName =
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-message-action font-medium text-base text-message-action-foreground shadow-xs shadow-message-action/24 outline-none hover:bg-message-action-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 disabled:shadow-none sm:text-sm";
@@ -127,22 +126,18 @@ function useStopPhase(input: {
       setStopPhase("landed");
     else if (stopPhase === "landed" && canInterrupt) setStopPhase(null);
   }
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timers that re-enable an unsettled Stop and end the landed click guard
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timer that re-enables an unsettled Stop after timeout
   useEffect(() => {
-    if (stopPhase === "pending") {
-      const timeout = setTimeout(() => setStopPhase("timedOut"), STOP_PENDING_MAX_MS);
-      return () => clearTimeout(timeout);
-    }
-    if (stopPhase === "landed") {
-      const timeout = setTimeout(() => setStopPhase(null), STOP_LANDED_CLICK_GUARD_MS);
-      return () => clearTimeout(timeout);
-    }
+    if (stopPhase !== "pending") return;
+    const timeout = setTimeout(() => setStopPhase("timedOut"), STOP_PENDING_MAX_MS);
+    return () => clearTimeout(timeout);
   }, [stopPhase]);
   return [stopPhase, setStopPhase] as const;
 }
 
 function StopGenerationButton({
   stopPhase,
+  canInterrupt,
   canOperateThread,
   insidePendingAction,
   preserveComposerFocusOnPointerDown,
@@ -150,6 +145,7 @@ function StopGenerationButton({
   onInterrupt,
 }: {
   stopPhase: StopPhase;
+  canInterrupt: boolean;
   canOperateThread: boolean;
   insidePendingAction: boolean;
   preserveComposerFocusOnPointerDown: boolean;
@@ -157,7 +153,7 @@ function StopGenerationButton({
   onInterrupt: () => void;
 }) {
   const gt = useGT();
-  const isStopDisabled = stopPhase === "pending";
+  const isStopDisabled = stopPhase === "pending" || !canInterrupt;
   return (
     <SharedTooltipTrigger
       render={
@@ -177,15 +173,15 @@ function StopGenerationButton({
           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
         />
       }
-      label={
-        stopPhase === "pending"
-          ? gt`Stopping…`
-          : gt({ context: "verb, stops the running agent" })`Interrupt`
-      }
+      label={stopPhase === "pending" ? gt`Stopping…` : gt`Stop generation`}
     >
-      <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-        <rect x="2" y="2" width="8" height="8" rx="1.5" />
-      </svg>
+      {stopPhase === "pending" ? (
+        <Spinner size="sm" aria-hidden="true" />
+      ) : (
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+          <rect x="2" y="2" width="8" height="8" rx="1.5" />
+        </svg>
+      )}
     </SharedTooltipTrigger>
   );
 }
@@ -224,6 +220,7 @@ export function CollapsedComposerStopAction({
     >
       <StopGenerationButton
         stopPhase={stopPhase}
+        canInterrupt={canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"}
         canOperateThread={canOperateThread}
         insidePendingAction={false}
         preserveComposerFocusOnPointerDown
@@ -260,18 +257,19 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   onPreviousPendingQuestion,
   onInterrupt,
   compactBeforeSendTokens = null,
-  hideCompactToggle = false,
   keepFullHistory = false,
-  onToggleKeepFullHistory,
+  environmentId,
+  quotaFrozen = false,
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
   const m = useMessages();
   const formattingLocale = useFormattingLocale();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const updateSettings = useUpdateEnvironmentSettings(environmentId ?? primaryEnvironmentId);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
     ? { onPointerDown: preventPointerFocus }
     : undefined;
-  const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const shortcutModifiers = useShortcutModifierState();
   const isQueuing =
     !isEditingQueuedMessage &&
@@ -285,28 +283,18 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     }) === "queue";
   const alternateAction = alternateComposerDispatchAction(followUpBehavior);
   const isSendDisabled = !canOperateThread || sendDisabledReason !== null;
-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
 
   const renderStopGenerationButton = (insidePendingAction: boolean) => (
     <StopGenerationButton
       key="interrupt"
       stopPhase={stopPhase}
+      canInterrupt={canInterrupt}
       canOperateThread={canOperateThread}
       insidePendingAction={insidePendingAction}
       preserveComposerFocusOnPointerDown={preserveComposerFocusOnPointerDown}
       onStopRequested={() => setStopPhase("pending")}
       onInterrupt={onInterrupt}
     />
-  );
-
-  // Keep the clicked target at the right edge even if typing changes the primary action.
-  const withStopButton = (action: ReactNode) => (
-    <>
-      {action}
-      {stopPhase === "pending" || stopPhase === "timedOut"
-        ? renderStopGenerationButton(false)
-        : null}
-    </>
   );
 
   if (pendingAction) {
@@ -337,13 +325,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
           )
         ) : null}
         {children}
+        {isRunning || canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
+          ? renderStopGenerationButton(true)
+          : null}
         <button
           type="submit"
           className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
           {...pointerFocusProps}
-          onClick={(event) => {
-            if (stopPhase === "landed") event.preventDefault();
-          }}
           disabled={
             !canOperateThread ||
             isEnvironmentUnavailable ||
@@ -365,29 +353,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             m,
           )}
         </button>
-        {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
-          ? renderStopGenerationButton(true)
-          : null}
       </div>
     );
   }
 
-  if (
-    (canInterrupt || stopPhase === "pending" || stopPhase === "timedOut") &&
-    !hasSendableContent &&
-    !isEditingQueuedMessage &&
-    !isSendHeld
-  ) {
-    return (
-      <>
-        {children}
-        {renderStopGenerationButton(false)}
-      </>
-    );
-  }
-
   const showResume = canResume && !hasSendableContent && !isEditingQueuedMessage;
-
   const compactTokens =
     compactBeforeSendTokens !== null && !showResume && !isEditingQueuedMessage
       ? formatContextWindowTokens(compactBeforeSendTokens, formattingLocale)
@@ -438,18 +408,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const sendButton = (
     <button
       type={showResume ? "button" : "submit"}
-      className={cn(
-        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
-        stageBackdropVariant
-          ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
-          : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
-      )}
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-message-action text-message-action-foreground shadow-xs transition-colors duration-150 enabled:cursor-pointer enabled:shadow-message-action/24 enabled:inset-shadow-control-highlight hover:bg-message-action-hover active:inset-shadow-control-pressed disabled:pointer-events-none disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none sm:h-8 sm:w-8 [&_svg]:pointer-events-none"
       {...pointerFocusProps}
       onClick={(event) => {
-        if (stopPhase === "landed") {
-          event.preventDefault();
-          return;
-        }
         if (showResume) onResume?.();
         else onSubmitMessage?.(event);
       }}
@@ -462,11 +423,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >
-      {stageBackdropVariant ? (
-        <span className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-          <StageBackdropButtonArt variant={stageBackdropVariant} />
-        </span>
-      ) : null}
       {isBusyOrHeld ? (
         <Spinner size="sm" aria-hidden="true" />
       ) : showResume ? (
@@ -491,62 +447,47 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
-  const submit = (
-    <Tooltip key="submit">
-      <TooltipTrigger render={<span className="inline-flex" />}>
-        <ClickSpark className="inline-flex" sparkCount={6} sparkRadius={14}>
-          {sendButton}
-        </ClickSpark>
-      </TooltipTrigger>
-      <TooltipPopup>{submitTooltip}</TooltipPopup>
-    </Tooltip>
-  );
-  if (compactTokens === null || hideCompactToggle) {
-    return withStopButton(
-      <>
-        {children}
-        {submit}
-      </>,
-    );
-  }
-
-  return withStopButton(
-    <div data-chat-composer-compact-send="true" className="flex items-center gap-2">
-      <SharedTooltipTrigger
-        render={
-          <button
-            type="button"
-            className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-(--control-radius) px-2 font-medium text-base text-foreground/80 tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-64 sm:text-sm aria-pressed:bg-accent/60 aria-pressed:text-foreground [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:text-muted-foreground"
-            {...pointerFocusProps}
-            aria-pressed={!keepFullHistory}
-            aria-label={gt`Compact ${{ tokens: compactTokens }} tokens of history before sending`}
-            disabled={!canOperateThread}
-            onClick={onToggleKeepFullHistory}
-          />
-        }
-        label={
-          <>
-            <div>
-              {keepFullHistory
-                ? gt`Next send keeps all ${{ tokens: compactTokens }} tokens.`
-                : gt`Next send compacts ${{ tokens: compactTokens }} tokens first.`}
-            </div>
-            <div>
-              {keepFullHistory ? gt`Click to compact first` : gt`Click to keep full history`}
-            </div>
-          </>
-        }
+  const followUpSwitch =
+    isRunning && !quotaFrozen ? (
+      <div
+        role="group"
+        aria-label={gt`Follow-up behavior`}
+        className="flex shrink-0 items-center rounded-full border border-border/70 bg-muted p-0.5 text-xs"
       >
-        <Minimize2Icon aria-hidden="true" />
-        <span className="@max-[480px]/composer-surface:hidden">
-          {keepFullHistory
-            ? gt({ context: "keep full history instead of compacting" })`Keep`
-            : gt({ context: "verb, compact history before sending" })`Compact`}
-        </span>
-        <span className="text-muted-foreground">{compactTokens}</span>
-      </SharedTooltipTrigger>
+        {(["queue", "steer"] as const).map((behavior) => {
+          const selected = followUpBehavior === behavior;
+          return (
+            <button
+              key={behavior}
+              type="button"
+              aria-pressed={selected}
+              {...pointerFocusProps}
+              onClick={() => {
+                if (!selected) updateSettings({ followUpBehavior: behavior });
+              }}
+              className={cn(
+                "shrink-0 cursor-pointer rounded-full px-2 py-0.5 font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                selected
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {behavior === "queue" ? gt`Queue` : gt`Steer`}
+            </button>
+          );
+        })}
+      </div>
+    ) : null;
+
+  return (
+    <>
+      {followUpSwitch}
       {children}
-      {submit}
-    </div>,
+      {isRunning ? renderStopGenerationButton(false) : null}
+      <Tooltip key="submit">
+        <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
+        <TooltipPopup>{submitTooltip}</TooltipPopup>
+      </Tooltip>
+    </>
   );
 });

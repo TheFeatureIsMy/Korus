@@ -11,7 +11,7 @@ import {
   submitServerAuthCredential,
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
-import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { getPairingTokenFromUrl, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -28,6 +28,25 @@ export function PairingPendingSurface() {
       />
     </StandalonePage>
   );
+}
+
+export function extractPairingCredential(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return trimmed;
+  try {
+    if (
+      /^[a-z][a-z0-9+.-]*:\/\//iu.test(trimmed) ||
+      trimmed.startsWith("/") ||
+      trimmed.startsWith("?") ||
+      trimmed.startsWith("#")
+    ) {
+      return getPairingTokenFromUrl(new URL(trimmed, "http://pairing.invalid")) ?? trimmed;
+    }
+    if (/^token=/iu.test(trimmed)) {
+      return new URLSearchParams(trimmed).get("token")?.trim() || trimmed;
+    }
+  } catch {}
+  return trimmed;
 }
 
 export function PairingRouteSurface({
@@ -47,7 +66,8 @@ export function PairingRouteSurface({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const autoSubmitAttemptedRef = useRef(false);
 
-  const submitCredential = async (nextCredential: string) => {
+  const submitCredential = async (rawCredential: string) => {
+    const nextCredential = extractPairingCredential(rawCredential);
     setIsSubmitting(true);
     setErrorMessage("");
 
@@ -108,7 +128,7 @@ export function PairingRouteSurface({
             disabled={isSubmitting}
             nativeInput
             onChange={(event) => setCredential(event.currentTarget.value)}
-            placeholder={gt`Paste a one-time token or pairing secret`}
+            placeholder={gt`Paste a pairing link or token`}
             spellCheck={false}
             value={credential}
           />
@@ -246,14 +266,28 @@ export function HostedPairingRouteSurface() {
       ) : null}
 
       {status === "error" ? (
-        <Alert variant="error" className="mt-5">
-          <AlertDescription>
-            <T>
-              Verify the backend is reachable from this browser, supports CORS for hosted clients,
-              and is served over HTTPS when opening this page from HTTPS.
-            </T>
-          </AlertDescription>
-        </Alert>
+        <div className="mt-5 space-y-3">
+          <Alert variant="error">
+            <AlertDescription>
+              <T>
+                This browser could not reach the server or the server rejected the pairing link.
+                Open the full pairing link copied from Korus desktop or the server output, or try
+                again on the same network.
+              </T>
+            </AlertDescription>
+          </Alert>
+          <details className="rounded-lg border border-border/70 px-3 py-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium">
+              <T>Advanced</T>
+            </summary>
+            <p className="mt-2 leading-relaxed">
+              <T>
+                Check that the backend is reachable from this browser, supports CORS for hosted
+                clients, and is served over HTTPS when opening this page from HTTPS.
+              </T>
+            </p>
+          </details>
+        </div>
       ) : null}
 
       <div className="mt-6 flex flex-wrap gap-2">

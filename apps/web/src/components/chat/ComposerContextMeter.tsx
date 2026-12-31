@@ -6,7 +6,14 @@ import { memo } from "react";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { ComposerControl } from "./ComposerControl";
 import { useComposerMenuProps } from "./composerEventScope";
@@ -19,6 +26,8 @@ export interface ComposerContextMeterProps {
   readonly contextWindow?: ContextWindowSnapshot | null | undefined;
   readonly compactDisabled?: boolean;
   readonly onCompactContext?: (() => void) | undefined;
+  readonly keepFullHistory?: boolean;
+  readonly onToggleKeepFullHistory?: ((keep: boolean) => void) | undefined;
   readonly className?: string | undefined;
 }
 
@@ -31,6 +40,8 @@ export const ComposerContextMeter = memo(function ComposerContextMeter({
   contextWindow,
   compactDisabled = false,
   onCompactContext,
+  keepFullHistory = false,
+  onToggleKeepFullHistory,
   className,
 }: ComposerContextMeterProps) {
   const gt = useGT();
@@ -39,26 +50,31 @@ export const ComposerContextMeter = memo(function ComposerContextMeter({
   const formattingLocale = useFormattingLocale();
   const composerFloatingLayerProps = useComposerMenuProps();
 
-  if (!contextWindow || contextWindow.usedTokens <= 0) {
+  const usedTokens = contextWindow?.usedTokens ?? 0;
+  if (usedTokens <= 0 && !onCompactContext && !onToggleKeepFullHistory) {
     return null;
   }
 
   const maxTokens =
-    contextWindow.maxTokens != null && contextWindow.maxTokens > 0 ? contextWindow.maxTokens : null;
+    contextWindow?.maxTokens != null && contextWindow.maxTokens > 0
+      ? contextWindow.maxTokens
+      : null;
   const rawRatio =
     maxTokens !== null
-      ? Math.max(0, Math.min(1, contextWindow.usedTokens / maxTokens))
-      : contextWindow.usedPercentage !== null
+      ? Math.max(0, Math.min(1, usedTokens / maxTokens))
+      : contextWindow?.usedPercentage != null
         ? Math.max(0, Math.min(1, contextWindow.usedPercentage / 100))
-        : null;
+        : usedTokens <= 0
+          ? 0
+          : null;
   const usedPercent =
-    maxTokens !== null && contextWindow.usedPercentage !== null
+    maxTokens !== null && contextWindow?.usedPercentage != null
       ? Math.round(Math.max(0, Math.min(100, contextWindow.usedPercentage)))
       : rawRatio !== null
         ? Math.round(rawRatio * 100)
         : null;
-  const threshold = contextWindow.autoCompactThreshold ?? null;
-  const usedLabel = formatContextWindowTokens(contextWindow.usedTokens, formattingLocale);
+  const threshold = contextWindow?.autoCompactThreshold ?? null;
+  const usedLabel = formatContextWindowTokens(usedTokens, formattingLocale);
   const maxLabel =
     maxTokens !== null ? formatContextWindowTokens(maxTokens, formattingLocale) : null;
   const displayValue = usedPercent !== null ? `${usedPercent}%` : usedLabel;
@@ -130,8 +146,8 @@ export const ComposerContextMeter = memo(function ComposerContextMeter({
         </span>
         <span className="text-muted-foreground">
           {maxTokens !== null
-            ? gt`${{ used: contextWindow.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`
-            : gt`${{ used: contextWindow.usedTokens.toLocaleString(locale) }} tokens`}
+            ? gt`${{ used: usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`
+            : gt`${{ used: usedTokens.toLocaleString(locale) }} tokens`}
         </span>
         {threshold !== null && threshold > 0 ? (
           <span className="text-muted-foreground">
@@ -142,7 +158,7 @@ export const ComposerContextMeter = memo(function ComposerContextMeter({
     </TooltipPopup>
   );
 
-  if (!onCompactContext) {
+  if (!onCompactContext && !onToggleKeepFullHistory) {
     return (
       <Tooltip>
         <TooltipTrigger render={triggerPill} />
@@ -165,7 +181,9 @@ export const ComposerContextMeter = memo(function ComposerContextMeter({
               : gt`Context window`}
           </span>
           <span className="text-2xs text-muted-foreground tabular-nums">
-            {maxLabel ? `${usedLabel} / ${maxLabel}` : usedLabel}
+            {maxLabel
+              ? gt`${{ used: usedLabel }} of ${{ max: maxLabel }} tokens`
+              : gt`${{ used: usedLabel }} tokens`}
           </span>
           {threshold !== null && threshold > 0 ? (
             <span className="text-2xs text-muted-foreground">
@@ -174,10 +192,20 @@ export const ComposerContextMeter = memo(function ComposerContextMeter({
           ) : null}
         </div>
         <MenuSeparator />
-        <MenuItem disabled={compactDisabled} onClick={onCompactContext}>
-          <Minimize2Icon className="size-3.5" aria-hidden="true" />
-          <T>Compact context</T>
-        </MenuItem>
+        {onCompactContext ? (
+          <MenuItem disabled={compactDisabled} onClick={onCompactContext}>
+            <Minimize2Icon className="size-3.5" aria-hidden="true" />
+            <T>Compact context</T>
+          </MenuItem>
+        ) : null}
+        {onToggleKeepFullHistory ? (
+          <MenuCheckboxItem
+            checked={keepFullHistory}
+            onCheckedChange={(checked) => onToggleKeepFullHistory(checked)}
+          >
+            {gt`Keep full history`}
+          </MenuCheckboxItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );

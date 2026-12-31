@@ -157,6 +157,12 @@ describe("ssh tunnel scripts", () => {
       });
       assert.notEqual(result.status, 0);
       assert.include(result.stderr, "mirror.example/t3");
+      assert.include(result.stderr, "Could not download Korus server");
+      assert.include(result.stderr, "https://github.com/TheFeatureIsMy/Korus/releases");
+      assert.include(result.stderr, "T3CODE_RELEASE_BASE_URL");
+      assert.include(result.stderr, "T3CODE_VERSION=");
+      assert.notInclude(result.stderr, "t3.codes");
+      assert.notInclude(result.stderr, "install.sh");
       assert.notInclude(result.stderr, "mirror-secret");
     } finally {
       NodeFS.rmSync(root, { recursive: true, force: true });
@@ -196,7 +202,7 @@ describe("ssh tunnel scripts", () => {
           assert.equal(result.stdout, "host t3 serve\n");
         } else {
           assert.notEqual(result.status, 0);
-          assert.include(result.stderr, "has no t3 release archive.");
+          assert.include(result.stderr, "has no Korus release archive.");
         }
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });

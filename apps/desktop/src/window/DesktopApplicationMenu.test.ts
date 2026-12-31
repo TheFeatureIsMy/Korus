@@ -17,6 +17,7 @@ vi.mock("electron", () => ({
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -63,7 +64,24 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 interface MenuServices {
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
+  readonly openedExternalUrl?: Deferred.Deferred<string>;
+  readonly openedLogs?: Deferred.Deferred<void>;
 }
+
+const layerElectronShell = (services: MenuServices) =>
+  Layer.succeed(ElectronShell.ElectronShell, {
+    openExternal: (url) =>
+      (services.openedExternalUrl
+        ? Deferred.succeed(services.openedExternalUrl, String(url)).pipe(Effect.asVoid)
+        : Effect.void
+      ).pipe(Effect.as(true)),
+    openSystemSettings: () => Effect.succeed(true),
+    openLogsDirectory: () =>
+      (services.openedLogs ? Deferred.succeed(services.openedLogs, undefined) : Effect.void).pipe(
+        Effect.as(true),
+      ),
+    copyText: () => Effect.void,
+  } satisfies ElectronShell.ElectronShell["Service"]);
 
 const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
   Layer.succeed(ElectronDialog.ElectronDialog, {
@@ -133,6 +151,7 @@ const configureMenu = (
   applicationMenuTemplate: Deferred.Deferred<readonly Electron.MenuItemConstructorOptions[]>,
   environment: Partial<DesktopEnvironment.MakeDesktopEnvironmentInput> = {},
   services: MenuServices = {},
+  configEnv: Readonly<Record<string, string | undefined>> = {},
 ) =>
   Effect.gen(function* () {
     const menu = yield* DesktopApplicationMenu.DesktopApplicationMenu;
@@ -149,10 +168,11 @@ const configureMenu = (
         Layer.provideMerge(layerDesktopWindow(selectedAction)),
         Layer.provideMerge(layerDesktopUpdates(services)),
         Layer.provideMerge(layerElectronDialog(services)),
+        Layer.provideMerge(layerElectronShell(services)),
         Layer.provideMerge(layerElectronApp),
         Layer.provideMerge(
           DesktopEnvironment.layer({ ...environmentInput, ...environment }).pipe(
-            Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({}))),
+            Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest(configEnv))),
           ),
         ),
       ),
@@ -206,6 +226,27 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
     }
     return yield* dialog.value;
   });
+
+const findMenuSubmenu = (
+  template: readonly Electron.MenuItemConstructorOptions[],
+  label: string,
+): Electron.MenuItemConstructorOptions[] => {
+  const menu = template.find((item) => item.label === label);
+  if (!menu || !Array.isArray(menu.submenu)) {
+    throw new Error(`Expected ${label} menu submenu to be an array.`);
+  }
+  return menu.submenu;
+};
+
+const clickMenuItem = (item: Electron.MenuItemConstructorOptions | undefined) => {
+  if (typeof item?.click !== "function") {
+    throw new Error(`Expected menu item "${item?.label}" to have a click handler.`);
+  }
+  const click = item.click;
+  return (window?: Electron.BaseWindow) => {
+    click({} as Electron.MenuItem, window, {} as KeyboardEvent);
+  };
+};
 
 const pressPasteAsText = (
   template: readonly Electron.MenuItemConstructorOptions[],
@@ -315,7 +356,7 @@ describe("DesktopApplicationMenu", () => {
     }),
   );
 
-  it.effect("never binds Cmd/Ctrl+W to closing the window", () =>
+  it.effect("never binds Cmd/Ctrl+W in menus and keeps a close role off macOS only", () =>
     Effect.gen(function* () {
       for (const platform of ["darwin", "linux", "win32"] as const) {
         const applicationMenuTemplate =
@@ -324,51 +365,221 @@ describe("DesktopApplicationMenu", () => {
           platform,
         });
 
+        const template = yield* Deferred.await(applicationMenuTemplate);
         const items: Electron.MenuItemConstructorOptions[] = [];
-        const collect = (template: readonly Electron.MenuItemConstructorOptions[]) => {
-          for (const item of template) {
+        const collect = (menuItems: readonly Electron.MenuItemConstructorOptions[]) => {
+          for (const item of menuItems) {
             items.push(item);
             if (Array.isArray(item.submenu)) collect(item.submenu);
           }
         };
-        collect(yield* Deferred.await(applicationMenuTemplate));
+        collect(template);
 
         assert.isUndefined(
-          items.find((item) => item.role === "close"),
+          items.find((item) => item.accelerator === "CmdOrCtrl+W"),
           platform,
         );
-        // Electron's default windowMenu submenu includes a close role.
         assert.isUndefined(
-          items.find((item) => item.role === "windowMenu" && item.submenu === undefined),
+          items.find((item) => item.role === "windowMenu"),
           platform,
         );
-        const closeTools = items.find((item) => item.accelerator === "CmdOrCtrl+W");
-        assert.equal(closeTools?.label, "Close Developer Tools", platform);
-        assert.isFunction(closeTools?.click);
-        const appContents = {
-          isDestroyed: () => false,
-          isDevToolsFocused: () => false,
-          closeDevTools: vi.fn(),
-        };
-        const inspectedContents = {
-          ...appContents,
-          isDevToolsFocused: () => true,
-          closeDevTools: vi.fn(),
-        };
-        using allContents = vi
-          .spyOn(Electron.webContents, "getAllWebContents")
-          .mockReturnValue([
-            appContents as unknown as Electron.WebContents,
-            inspectedContents as unknown as Electron.WebContents,
-          ]);
-        closeTools?.click?.({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
-        assert.equal(inspectedContents.closeDevTools.mock.calls.length, 1);
-        assert.equal(appContents.closeDevTools.mock.calls.length, 0);
+        assert.isUndefined(
+          items.find((item) => item.label === "Close Developer Tools"),
+          platform,
+        );
 
-        allContents.mockReturnValue([appContents as unknown as Electron.WebContents]);
-        closeTools?.click?.({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
-        assert.equal(appContents.closeDevTools.mock.calls.length, 0);
+        const fileSubmenu = findMenuSubmenu(template, "File");
+        const windowSubmenu = findMenuSubmenu(template, "Window");
+        if (platform === "darwin") {
+          assert.isUndefined(
+            items.find((item) => item.role === "close"),
+            platform,
+          );
+          const fileClose = fileSubmenu.find((item) => item.label === "Close Window");
+          assert.equal(fileClose?.accelerator, "CmdOrCtrl+Shift+W");
+          assert.isUndefined(fileClose?.role);
+
+          const windowClose = windowSubmenu.find((item) => item.label === "Close Window");
+          assert.isUndefined(windowClose?.accelerator);
+          assert.isUndefined(windowClose?.role);
+          assert.deepEqual(
+            windowSubmenu.map((item) => item.role ?? item.label ?? item.type),
+            ["minimize", "zoom", "separator", "Close Window", "separator", "front"],
+          );
+
+          for (const closeItem of [fileClose, windowClose]) {
+            const targetWindow = { close: vi.fn() };
+            clickMenuItem(closeItem)(targetWindow as unknown as Electron.BaseWindow);
+            assert.equal(targetWindow.close.mock.calls.length, 1);
+          }
+        } else {
+          assert.isDefined(
+            windowSubmenu.find((item) => item.role === "close"),
+            platform,
+          );
+          assert.isDefined(
+            fileSubmenu.find((item) => item.role === "quit"),
+            platform,
+          );
+        }
       }
+    }),
+  );
+
+  it.effect("puts Toggle Sidebar and Command Palette at the top of View", () =>
+    Effect.gen(function* () {
+      for (const platform of ["darwin", "linux"] as const) {
+        const selectedAction = yield* Deferred.make<string>();
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(selectedAction, applicationMenuTemplate, { platform });
+
+        const viewSubmenu = findMenuSubmenu(yield* Deferred.await(applicationMenuTemplate), "View");
+        const toggleSidebar = viewSubmenu[0];
+        const commandPalette = viewSubmenu[1];
+
+        assert.equal(toggleSidebar?.label, "Toggle Sidebar");
+        assert.equal(
+          toggleSidebar?.accelerator,
+          platform === "darwin" ? "Ctrl+Cmd+S" : "Ctrl+Shift+B",
+        );
+        assert.equal(commandPalette?.label, "Command Palette");
+        if (platform === "darwin") {
+          assert.equal(commandPalette?.accelerator, "CmdOrCtrl+K");
+          assert.isFalse(commandPalette?.registerAccelerator);
+        } else {
+          assert.isUndefined(commandPalette?.accelerator);
+        }
+      }
+
+      for (const [label, expectedAction] of [
+        ["Toggle Sidebar", "sidebar.toggle"],
+        ["Command Palette", "commandPalette.toggle"],
+      ] as const) {
+        const selectedAction = yield* Deferred.make<string>();
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(selectedAction, applicationMenuTemplate, { platform: "darwin" });
+        const viewSubmenu = findMenuSubmenu(yield* Deferred.await(applicationMenuTemplate), "View");
+        clickMenuItem(viewSubmenu.find((item) => item.label === label))();
+        assert.equal(yield* Deferred.await(selectedAction), expectedAction);
+      }
+    }),
+  );
+
+  it.effect(
+    "only includes Reload, Force Reload, and Developer Tools at the bottom of View in development",
+    () =>
+      Effect.gen(function* () {
+        const devLabels = ["Reload", "Force Reload", "Toggle Developer Tools"];
+        for (const { environment, configEnv, included } of [
+          { environment: { isPackaged: true }, configEnv: {}, included: false },
+          { environment: { isPackaged: false }, configEnv: {}, included: true },
+          {
+            environment: { isPackaged: true },
+            configEnv: { VITE_DEV_SERVER_URL: "http://127.0.0.1:5733" },
+            included: true,
+          },
+        ] as const) {
+          const applicationMenuTemplate =
+            yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+          yield* configureMenu(
+            yield* Deferred.make<string>(),
+            applicationMenuTemplate,
+            environment,
+            {},
+            configEnv,
+          );
+
+          const viewSubmenu = findMenuSubmenu(
+            yield* Deferred.await(applicationMenuTemplate),
+            "View",
+          );
+          for (const label of devLabels) {
+            const item = viewSubmenu.find((entry) => entry.label === label);
+            if (included) assert.isDefined(item, label);
+            else assert.isUndefined(item, label);
+          }
+          if (included) {
+            assert.deepEqual(
+              viewSubmenu.slice(-4).map((item) => item.label ?? item.type),
+              ["separator", ...devLabels],
+            );
+            assert.equal(
+              viewSubmenu.find((entry) => entry.label === "Reload")?.accelerator,
+              "CmdOrCtrl+R",
+            );
+          }
+        }
+      }),
+  );
+
+  it.effect("builds Help from shortcuts, Korus links, logs, and off-macOS update checks", () =>
+    Effect.gen(function* () {
+      for (const platform of ["darwin", "linux"] as const) {
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(yield* Deferred.make<string>(), applicationMenuTemplate, {
+          platform,
+        });
+
+        const helpSubmenu = findMenuSubmenu(yield* Deferred.await(applicationMenuTemplate), "Help");
+        assert.deepEqual(
+          helpSubmenu.map((item) => item.label ?? item.type),
+          [
+            "Keyboard Shortcuts",
+            "Korus Documentation",
+            "Report an Issue",
+            "Open Logs",
+            ...(platform === "darwin" ? [] : ["separator", "Check for Updates..."]),
+          ],
+        );
+        assert.isUndefined(helpSubmenu.find((item) => item.accelerator !== undefined));
+      }
+
+      const clickHelp = <A>(
+        label: string,
+        selectDeferred: (outcome: {
+          readonly selectedAction: Deferred.Deferred<string>;
+          readonly openedExternalUrl: Deferred.Deferred<string>;
+          readonly openedLogs: Deferred.Deferred<void>;
+        }) => Deferred.Deferred<A>,
+      ) =>
+        Effect.gen(function* () {
+          const selectedAction = yield* Deferred.make<string>();
+          const openedExternalUrl = yield* Deferred.make<string>();
+          const openedLogs = yield* Deferred.make<void>();
+          const applicationMenuTemplate =
+            yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+          yield* configureMenu(
+            selectedAction,
+            applicationMenuTemplate,
+            { platform: "darwin" },
+            { openedExternalUrl, openedLogs },
+          );
+          const helpSubmenu = findMenuSubmenu(
+            yield* Deferred.await(applicationMenuTemplate),
+            "Help",
+          );
+          clickMenuItem(helpSubmenu.find((item) => item.label === label))();
+          return yield* Deferred.await(
+            selectDeferred({ selectedAction, openedExternalUrl, openedLogs }),
+          ).pipe(Effect.timeout("5 seconds"));
+        });
+
+      assert.equal(
+        yield* clickHelp("Keyboard Shortcuts", (outcome) => outcome.selectedAction),
+        "open-keybindings",
+      );
+      assert.equal(
+        yield* clickHelp("Korus Documentation", (outcome) => outcome.openedExternalUrl),
+        "https://github.com/TheFeatureIsMy/Korus",
+      );
+      assert.equal(
+        yield* clickHelp("Report an Issue", (outcome) => outcome.openedExternalUrl),
+        "https://github.com/TheFeatureIsMy/Korus/issues",
+      );
+      assert.isUndefined(yield* clickHelp("Open Logs", (outcome) => outcome.openedLogs));
     }),
   );
   it.effect("tells the user which update the menu check found", () =>

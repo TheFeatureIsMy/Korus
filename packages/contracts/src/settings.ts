@@ -235,7 +235,7 @@ export const SidebarWeatherBackdropMode = Schema.Literals([
   "moon",
 ]);
 export type SidebarWeatherBackdropMode = typeof SidebarWeatherBackdropMode.Type;
-export const DEFAULT_SIDEBAR_WEATHER_BACKDROP_MODE: SidebarWeatherBackdropMode = "auto";
+export const DEFAULT_SIDEBAR_WEATHER_BACKDROP_MODE: SidebarWeatherBackdropMode = "off";
 
 export const SnapShotKeyChord = KeybindingShortcut.check(
   Schema.makeFilter(

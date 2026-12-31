@@ -425,6 +425,7 @@ function FontFamilySettingsRow({
   // Each pending commit remembers the value it was typed against, so one that outlives
   // an external change (hydration, reset, picker selection) drops its stale draft.
   const commitTimerRef = useRef<{ readonly id: number; readonly value: string } | null>(null);
+  const skipBlurCommitRef = useRef(false);
   const cancelPendingCommit = () => {
     if (commitTimerRef.current !== null) window.clearTimeout(commitTimerRef.current.id);
     commitTimerRef.current = null;
@@ -456,6 +457,7 @@ function FontFamilySettingsRow({
     return true;
   };
   const flushDraft = () => {
+    skipBlurCommitRef.current = false;
     const pending = commitTimerRef.current;
     cancelPendingCommit();
     const committed = pending !== null && pending.value === value && commitDraft(draft);
@@ -499,9 +501,14 @@ function FontFamilySettingsRow({
         }}
         onBlur={() => {
           setInputFocused(false);
+          if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
+            return;
+          }
           flushDraft();
         }}
         onChange={(event) => {
+          skipBlurCommitRef.current = false;
           const next = event.currentTarget.value;
           setDraft(next);
           setDraftSettled(false);
@@ -519,17 +526,13 @@ function FontFamilySettingsRow({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter") flushDraft();
-          if (
-            event.key === "Escape" &&
-            (draftTrimmed !== trimmed || (!draftSettled && draft !== value))
-          ) {
-            // Discard uncommitted typing without closing the settings page,
-            // which is what an unhandled Escape does.
-            event.preventDefault();
-            event.stopPropagation();
+          if (event.key === "Escape") {
+            // AppRouteModal blurs focused fields before React commits state on close, which would save the draft.
             cancelPendingCommit();
+            skipBlurCommitRef.current = true;
             setDraft(value);
             setDraftSettled(true);
+            event.currentTarget.value = value;
           }
         }}
         placeholder={defaultFamily}

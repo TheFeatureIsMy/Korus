@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ActivityIcon,
   ArchiveIcon,
   FlaskConicalIcon,
   BotIcon,
@@ -61,21 +62,25 @@ import {
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
+  getSettingsItemRequiredScope,
   searchSettings,
   revealSettingsSearchTarget,
-  settingsNavGroups,
-  SETTINGS_NAV_LABELS,
+  sectionForPath,
+  settingsSearchTargetScopeSearch,
   SETTINGS_SECTION_LABELS,
+  SETTINGS_SECTIONS,
   type SettingsPath,
   type SettingsSearchItem,
 } from "./settingsSearch";
-import {
-  useAvailableSettingsSearchItems,
-  useHasSecretProvidersEnvironment,
-} from "./useAvailableSettingsSearchItems";
+import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
+import { useOptionalSettingsScope } from "./SettingsScopeContext";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { useEnvironmentProviders, usePrimaryEnvironmentId } from "../../state/environments";
+import {
+  useEnvironmentProviders,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -104,7 +109,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/general": Settings2Icon,
-  "/settings/diagnostics": WrenchIcon,
+  "/settings/diagnostics": ActivityIcon,
   "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/chat": MessageSquareTextIcon,
@@ -132,15 +137,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/archived": ArchiveIcon,
 };
 
-// Detail pages without a nav entry highlight the page that links to them.
-const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
-  "/settings/account-pool": "/settings/providers",
-  "/settings/gateway": "/settings/providers",
-  "/settings/diffs": "/settings/source-control",
-  "/settings/diagnostics": "/settings/maintenance",
-  "/settings/open-source-licenses": "/settings/about",
-};
-
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
 }
@@ -157,7 +153,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const navigate = useNavigate();
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
-  const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
+  const activePath = sectionForPath(pathname)?.canonicalPath ?? pathname;
   const environmentId = usePrimaryEnvironmentId();
   const providersByEnvironment = useEnvironmentProviders();
   const seatCount =
@@ -185,7 +181,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const scopeContext = useOptionalSettingsScope();
+  const { environments: allEnvironments } = useEnvironments();
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -282,10 +279,36 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setActiveResultIndex(0);
   };
   const handleSearchResultClick = (item: SettingsSearchItem) => {
-    clearSearch();
-    setCompactSearchOpen(false);
     const targetId = item.targetId ?? item.id;
     revealSettingsSearchTarget(targetId);
+    const nextScopeSearch = scopeContext
+      ? settingsSearchTargetScopeSearch({
+          requiredScope: getSettingsItemRequiredScope(item),
+          currentScopeKind: scopeContext.scope.kind,
+          search: scopeContext.search,
+          groups: scopeContext.groups,
+          currentEnvironmentId: scopeContext.environment?.environmentId ?? null,
+          environmentIds: allEnvironments.map((entry) => entry.environmentId),
+          primaryEnvironmentId: environmentId,
+        })
+      : null;
+    clearSearch();
+    setCompactSearchOpen(false);
+    if (nextScopeSearch) {
+      void navigate({
+        to: item.to,
+        search: () => ({
+          project: nextScopeSearch.project,
+          machine: nextScopeSearch.machine,
+          checkout: nextScopeSearch.checkout,
+        }),
+        hash: targetId,
+        replace: true,
+        hashScrollIntoView: false,
+        state: { settingsTargetHighlight: true },
+      });
+      return;
+    }
     if (pathname === item.to && currentHash.replace(/^#/, "") === targetId) {
       scrollToSettingsTarget(targetId);
       return;
@@ -297,6 +320,12 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
       hashScrollIntoView: false,
       state: { settingsTargetHighlight: true },
     });
+  };
+
+  const searchResultContext = (item: SettingsSearchItem): string => {
+    const pageLabel = m(SETTINGS_SECTION_LABELS[item.to]);
+    const sectionLabel = m(sectionForPath(item.to)?.label ?? SETTINGS_SECTION_LABELS[item.to]);
+    return pageLabel === sectionLabel ? pageLabel : `${pageLabel} · ${sectionLabel}`;
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -448,7 +477,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         }
                         description={
                           <span className="truncate text-2xs text-sidebar-muted-foreground/75">
-                            {m(SETTINGS_SECTION_LABELS[item.to])}
+                            {searchResultContext(item)}
                           </span>
                         }
                       />
@@ -457,7 +486,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 ))}
               </SidebarMenu>
             ) : (
-              <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-2">
                 {compactSearchOpen ? null : (
                   <SidebarMenu className="md:hidden">
                     <SidebarMenuItem>
@@ -473,61 +502,39 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 <div
                   ref={navGroupsContainerRef}
                   onKeyDown={handleSettingsSectionKeyDown}
-                  className="relative flex flex-col gap-4"
+                  className="relative flex flex-col gap-1"
                 >
                   <span
                     ref={activeBarRef}
                     aria-hidden="true"
                     className="rb-settings-nav-bar pointer-events-none absolute inset-x-0 top-0 z-0 rounded-lg bg-primary/10 opacity-0 ring-1 ring-primary/15 before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-primary"
                   />
-                  {navGroups.map((group, index) => (
-                    <div
-                      key={group.heading}
-                      className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
-                    >
-                      <h3
-                        id={`settings-nav-group-${index}`}
-                        className={cn(
-                          "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
-                          group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
-                        )}
-                      >
-                        {m(group.heading)}
-                      </h3>
-                      {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
-                      <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
-                        <SidebarMenu>
-                          {group.paths.map((to) => {
-                            const Icon = SETTINGS_SECTION_ICONS[to];
-                            const isActive = activePath === to || activePath.startsWith(`${to}/`);
-                            return (
-                              <SidebarMenuItem key={to}>
-                                <SidebarMenuButton
-                                  data-settings-section={to}
-                                  aria-current={isActive ? "page" : undefined}
-                                  isActive={isActive}
-                                  onPointerEnter={() => preloadSection(to)}
-                                  onFocus={() => preloadSection(to)}
-                                  onClick={() => handleSectionClick(to)}
-                                >
-                                  <Icon />
-                                  <span
-                                    className={cn(
-                                      "truncate",
-                                      !compactSearchOpen && "max-md:sr-only",
-                                    )}
-                                  >
-                                    {m(SETTINGS_NAV_LABELS[to])}
-                                  </span>
-                                  {navBadge(to)}
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            );
-                          })}
-                        </SidebarMenu>
-                      </div>
-                    </div>
-                  ))}
+                  <SidebarMenu>
+                    {SETTINGS_SECTIONS.map((section) => {
+                      const to = section.canonicalPath;
+                      const isActive = sectionForPath(pathname) === section;
+                      return (
+                        <SidebarMenuItem key={to}>
+                          <SidebarMenuButton
+                            data-settings-section={to}
+                            aria-current={isActive ? "page" : undefined}
+                            isActive={isActive}
+                            onPointerEnter={() => preloadSection(to)}
+                            onFocus={() => preloadSection(to)}
+                            onClick={() => handleSectionClick(to)}
+                          >
+                            <SettingsSectionIcon to={to} />
+                            <span
+                              className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
+                            >
+                              {m(section.label)}
+                            </span>
+                            {navBadge(to)}
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      );
+                    })}
+                  </SidebarMenu>
                 </div>
               </div>
             )}

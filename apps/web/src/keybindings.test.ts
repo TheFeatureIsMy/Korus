@@ -642,3 +642,34 @@ describe("composer and pull request shortcuts", () => {
     }
   });
 });
+
+describe("settings.toggle", () => {
+  it("resolves mod+, to settings.toggle across platforms and focus contexts", () => {
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: ",", metaKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "MacIntel",
+      }),
+      "settings.toggle",
+    );
+    assert.strictEqual(
+      resolveShortcutCommand(event({ key: ",", ctrlKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
+        platform: "Win32",
+      }),
+      "settings.toggle",
+    );
+    for (const context of [
+      {},
+      { terminalFocus: true },
+      { editableFocus: true },
+      { terminalFocus: true, editableFocus: true, previewFocus: true },
+    ]) {
+      assert.strictEqual(
+        resolveShortcutCommand(event({ key: ",", metaKey: true }), DEFAULT_RESOLVED_KEYBINDINGS, {
+          platform: "MacIntel",
+          context,
+        }),
+        "settings.toggle",
+      );
+    }
+  });
+});

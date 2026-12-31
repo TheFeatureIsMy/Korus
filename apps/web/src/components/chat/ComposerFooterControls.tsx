@@ -1,4 +1,9 @@
-import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  ProviderInstanceId,
+  RuntimeMode,
+} from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
@@ -28,6 +33,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   accessDisplay?: "label" | "icon" | "hidden";
   /** Draw the icon in the label color, not muted (the mode differs from the user's default). */
   emphasized?: boolean;
+  disabled?: boolean | undefined;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
@@ -35,7 +41,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const size = props.size ?? "sm";
   const accessDisplay = props.accessDisplay ?? "label";
   const composerFloatingLayerProps = useComposerMenuProps();
-  const [open, setOpen] = useComposerMenuState(props.hidden);
+  const [open, setOpen] = useComposerMenuState(props.hidden || props.disabled);
   const permissionsChipRef = useRef<HTMLButtonElement>(null);
   const runtimeModeOption =
     props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
@@ -46,7 +52,10 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const permissionsChip = (
     <Menu
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (next && props.disabled) return;
+        setOpen(next);
+      }}
       onOpenChangeComplete={(isOpen) =>
         focusRequestedPermission(isOpen, permissionsChipRef.current)
       }
@@ -60,6 +69,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
                   ref={permissionsChipRef}
                   data-composer-shortcut="composer.mode"
                   size={size}
+                  disabled={props.disabled}
                   // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
                   className="ps-1.5"
                   aria-label={gt`Permissions: ${{ mode: runtimeModeOption.label }}`}
@@ -87,6 +97,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
         <ComposerPermissionsSection
           runtimeMode={props.runtimeMode}
           runtimeModeOptions={props.runtimeModeOptions}
+          disabled={props.disabled}
           onRuntimeModeChange={props.onRuntimeModeChange}
         />
       </MenuPopup>
@@ -105,6 +116,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
 export function ComposerPermissionsSection(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
+  disabled?: boolean | undefined;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
@@ -127,7 +139,7 @@ export function ComposerPermissionsSection(props: {
         aria-label={gt`Permissions`}
         value={props.runtimeMode}
         onValueChange={(value: RuntimeMode) => {
-          if (value !== props.runtimeMode) props.onRuntimeModeChange(value);
+          if (!props.disabled && value !== props.runtimeMode) props.onRuntimeModeChange(value);
         }}
         className="flex rounded-lg bg-input/40 p-0.5"
         // Menus navigate with Up/Down only; the row reads horizontally, so Left/Right move too.
@@ -150,7 +162,7 @@ export function ComposerPermissionsSection(props: {
             <MenuPrimitive.RadioItem
               key={option.mode}
               value={option.mode}
-              disabled={option.disabledReason !== undefined}
+              disabled={props.disabled || option.disabledReason !== undefined}
               label={option.label}
               aria-label={option.label}
               aria-describedby={`${descriptionId}-${option.mode}`}
@@ -226,6 +238,8 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   hideCompactToggle: boolean;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
+  environmentId?: EnvironmentId | undefined;
+  quotaFrozen?: boolean | undefined;
 }) {
   return (
     <>
@@ -257,6 +271,8 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         hideCompactToggle={props.hideCompactToggle}
         keepFullHistory={props.keepFullHistory}
         onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+        environmentId={props.environmentId}
+        quotaFrozen={props.quotaFrozen}
       >
         {props.children}
       </ComposerPrimaryActions>

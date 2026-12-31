@@ -512,12 +512,12 @@ describe("sidebar settled pagination", () => {
       </SidebarProvider>,
     );
     const shelf = screen.container.querySelector<HTMLElement>(
-      '[data-sidebar-row="shelf:settled"]',
+      '[data-sidebar-row="shelf:snoozed"]',
     )!;
     if (shelf.getAttribute("aria-expanded") === "false") await act(() => shelf.click());
     const settledRows = () =>
       screen.container.querySelectorAll(
-        '[data-sidebar-parent="shelf:settled"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
+        '[data-sidebar-parent="shelf:snoozed"][data-sidebar-row]:not([data-sidebar-row="settled:more"])',
       ).length;
     const retryButton = screen.getByRole("button", {
       name: "Could not load older threads. Retry",
@@ -535,6 +535,142 @@ describe("sidebar settled pagination", () => {
     await act(() => (retryButton.element() as HTMLButtonElement).click());
     await expect.element(moreButton).toBeInTheDocument();
     expect(settledRows()).toBe(35);
+  });
+});
+
+describe("sidebar combined snoozed and settled shelf", () => {
+  it("toggles snoozed and settled rows with one header and keeps parent navigation on it", async () => {
+    using stack = new DisposableStack();
+    stack.defer(() => localStorage.setItem("t3code:sidebar:settled-expanded", "false"));
+    localStorage.setItem("t3code:sidebar:settled-expanded", "false");
+    const activeProject = project("active");
+    const snoozed = {
+      ...makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("snoozed-1"),
+        title: "Snoozed alpha",
+      }),
+      snoozedAt: "2026-01-01T00:00:00.000Z",
+      snoozedUntil: "2099-01-01T00:00:00.000Z",
+    };
+    const settled = makeThreadFixture({
+      environmentId: activeProject.environmentId,
+      projectId: activeProject.id,
+      id: ThreadId.make("settled-1"),
+      title: "Settled beta",
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:00:00.000Z",
+    });
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([snoozed, settled]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+            environment: { capabilities: {} },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect
+      .element(screen.getByRole("button", { name: /Snoozed & Settled/ }))
+      .toBeInTheDocument();
+    expect(
+      screen
+        .getByRole("button", { name: /Snoozed & Settled/ })
+        .element()
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(screen.container.textContent).not.toContain("Snoozed alpha");
+    expect(screen.container.textContent).not.toContain("Settled beta");
+
+    await userEvent.click(screen.getByRole("button", { name: /Snoozed & Settled/ }));
+    await expect.element(screen.getByText("Snoozed alpha")).toBeInTheDocument();
+    await expect.element(screen.getByText("Settled beta")).toBeInTheDocument();
+
+    const shelf = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:snoozed"]',
+    )!;
+    expect(shelf.getAttribute("aria-expanded")).toBe("true");
+    const parents = [
+      ...screen.container.querySelectorAll<HTMLElement>(
+        '[data-sidebar-row]:not([data-sidebar-row="shelf:snoozed"])[data-sidebar-parent]',
+      ),
+    ]
+      .map((row) => row.dataset.sidebarParent)
+      .filter((parent) => parent?.startsWith("shelf:"));
+    expect(parents).not.toContain("shelf:settled");
+
+    await userEvent.click(screen.getByRole("button", { name: /Snoozed & Settled/ }));
+    await vi.waitFor(() => expect(screen.container.textContent).not.toContain("Snoozed alpha"));
+    expect(screen.container.textContent).not.toContain("Settled beta");
+  });
+
+  it("omits the shelf header when there are no snoozed or settled threads", async () => {
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make("active-1"),
+        title: "Active thread",
+      }),
+    ]);
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("Active thread")).toBeInTheDocument();
+    expect(screen.container.querySelector('[data-testid="sidebar-snoozed-header"]')).toBeNull();
+    expect(screen.container.querySelector('[data-testid="sidebar-settled-header"]')).toBeNull();
+  });
+
+  it("exposes the project settings gear to assistive technology without aria-hidden", async () => {
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+            environment: { capabilities: {} },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const trigger = screen.container.querySelector<HTMLButtonElement>(
+      '[data-slot="combobox-trigger"]',
+    )!;
+    await act(() => trigger.click());
+    const gear = await vi.waitFor(() => {
+      const element = document.querySelector<HTMLButtonElement>(
+        'button[aria-label="Project settings for active"]',
+      );
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    expect(gear.getAttribute("aria-hidden")).toBeNull();
   });
 });
 

@@ -11,7 +11,7 @@ import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
 } from "@t3tools/shared/usageLimits";
-import { ArrowLeftRightIcon, GaugeIcon } from "lucide-react";
+import { ArrowLeftRightIcon, GaugeIcon, ZapIcon } from "lucide-react";
 import { useState } from "react";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { OpenAI } from "../Icons";
@@ -245,7 +245,7 @@ function FailoverAction({
         disabled={pending || disabled}
         onClick={() => void handleClick()}
       >
-        <ArrowLeftRightIcon className="size-3.5" aria-hidden />
+        <ZapIcon className="size-3.5" aria-hidden />
         {pending
           ? gt`Switching...`
           : switchOnly

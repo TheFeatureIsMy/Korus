@@ -31,6 +31,20 @@ describe("KEYBINDINGS_DEFAULTS_DIGEST", () => {
   });
 });
 
+describe("DEFAULT_KEYBINDINGS", () => {
+  it("binds settings.toggle to mod+, without a when guard", () => {
+    expect(DEFAULT_KEYBINDINGS).toContainEqual({ key: "mod+,", command: "settings.toggle" });
+    expect(DEFAULT_RESOLVED_KEYBINDINGS).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          command: "settings.toggle",
+          shortcut: expect.objectContaining({ key: ",", modKey: true }),
+        }),
+      ]),
+    );
+  });
+});
+
 describe("extractKeybindingOverrides", () => {
   it("returns an empty override list for default keybindings", () => {
     const overrides = extractKeybindingOverrides(DEFAULT_RESOLVED_KEYBINDINGS);

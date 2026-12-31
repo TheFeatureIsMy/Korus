@@ -20,3 +20,13 @@ export function formatWorkingTimerNow(startIso: string, environmentId: Environme
 
   return formatDuration(elapsedSeconds * 1_000, m);
 }
+
+export function formatCompletedTimer(
+  startIso: string | null | undefined,
+  endMs: number | undefined,
+): string | null {
+  if (!startIso || endMs === undefined) return null;
+  const startedAtMs = Date.parse(startIso);
+  if (!Number.isFinite(startedAtMs)) return null;
+  return formatDuration(Math.max(0, endMs - startedAtMs), m);
+}

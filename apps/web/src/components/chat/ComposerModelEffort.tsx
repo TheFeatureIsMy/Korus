@@ -138,17 +138,7 @@ export function describeComposerEffort(
               modelSelection,
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
-  const fast = display.speedLabel === "Fast" || display.speedLabel === "Ultrafast";
-  // Agent options such as modes live in the picker; the trigger adds only the context window.
-  const contextWindow =
-    visibility.contextWindowDescriptor &&
-    getProviderOptionCurrentLabel(
-      visibility.contextWindowDescriptor,
-      modelSelection,
-      traits.reportedModelSelection,
-    );
-  if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
-    return { suffix: null, detail: display.label };
+  if (!word && !glyph) return { suffix: null, detail: display.label };
   const effortRatio = glyph
     ? glyph.special
       ? 1
@@ -179,20 +169,6 @@ export function describeComposerEffort(
         ) : glyph ? (
           <span style={effortAccentStyle} className="inline-flex items-center">
             <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
-          </span>
-        ) : null}
-        {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
-        {display.ultracode ? (
-          <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
-        ) : null}
-        {contextWindow ? (
-          <span
-            // A label, so icon-only footers drop it; compacted rows drop it before the model.
-            data-composer-control-label
-            data-composer-secondary-trait
-            className="max-w-24 truncate text-xs"
-          >
-            {contextWindow}
           </span>
         ) : null}
       </span>
@@ -719,6 +695,7 @@ function PermissionsMenu(props: {
   runtimeMode: RuntimeMode;
   options: ReadonlyArray<RuntimeModeOption>;
   onChange: (mode: RuntimeMode) => void;
+  disabled?: boolean | undefined;
 }) {
   const gt = useGT();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -728,8 +705,11 @@ function PermissionsMenu(props: {
   const CurrentIcon = current.icon;
   return (
     <Menu
-      open={menuOpen}
-      onOpenChange={setMenuOpen}
+      open={menuOpen && !props.disabled}
+      onOpenChange={(next) => {
+        if (next && props.disabled) return;
+        setMenuOpen(next);
+      }}
       onOpenChangeComplete={(open) => {
         if (open) focusCheckedPermission(triggerRef.current);
       }}
@@ -739,9 +719,10 @@ function PermissionsMenu(props: {
           <button
             ref={triggerRef}
             type="button"
+            disabled={props.disabled}
             data-composer-permissions-trigger
             aria-label={gt`Permissions: ${{ mode: current.label }}`}
-            className="ms-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground"
+            className="ms-auto flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-muted-foreground text-xs outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-64 disabled:hover:bg-transparent disabled:hover:text-muted-foreground data-popup-open:bg-foreground/[0.09] data-popup-open:text-foreground"
           />
         }
       >
@@ -775,6 +756,7 @@ function PermissionsMenu(props: {
         <ComposerPermissionsSection
           runtimeMode={props.runtimeMode}
           runtimeModeOptions={props.options}
+          disabled={props.disabled}
           onRuntimeModeChange={props.onChange}
         />
       </MenuPopup>
@@ -788,6 +770,7 @@ export function ComposerPickerFooter(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
+  permissionsDisabled?: boolean | undefined;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
@@ -797,6 +780,7 @@ export function ComposerPickerFooter(props: {
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}
         onChange={props.onRuntimeModeChange}
+        disabled={props.permissionsDisabled}
       />
     </div>
   );

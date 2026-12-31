@@ -3,16 +3,14 @@ import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, PuzzleIcon, UserCogIcon } from "lucide-react";
+import { CircleAlertIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
-import { useComposerMenuProps } from "./composerEventScope";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
-import { ComposerMemoryPopover } from "./ComposerMemoryPopover";
+import { toastManager } from "../ui/toast";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
@@ -41,8 +39,8 @@ import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
- * permissions), mode controls and the overflow menu for blocks that do not fit. Rendered in the
- * expanded footer or the resting controls host.
+ * permissions), mode controls and the overflow menu. Rendered in the expanded footer
+ * or the resting controls host.
  */
 // Model and effort share one trigger; it stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
@@ -115,8 +113,6 @@ export function ComposerControlsBar(props: {
     handleRuntimeModeChange,
     composerControlsCollapsed,
     composerControlsHidden,
-    restingHiddenBlockCount: measuredHiddenBlockCount,
-    iconOnlyBlockCount,
     showProviderUnavailable,
     providerSetupInstanceId,
     onOpenProviderSetup,
@@ -141,6 +137,8 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
+  const gt = useGT();
+  const m = useMessages();
   const agentProfiles =
     useAtomValue(serverEnvironment.settingsValueAtom(environmentId))?.agentProfiles ?? [];
   const pluginsQuery = useEnvironmentQuery(
@@ -157,10 +155,17 @@ export function ComposerControlsBar(props: {
         action,
       })),
     );
-  const composerMenuProps = useComposerMenuProps();
   const applyAgentProfile = (profile: (typeof agentProfiles)[number]) => {
+    const appliedParts: string[] = [];
     onProviderModelSelect(profile.modelSelection.instanceId, profile.modelSelection.model);
-    if (profile.runtimeMode) handleRuntimeModeChange(profile.runtimeMode);
+    appliedParts.push(gt`Model: ${{ model: profile.modelSelection.model }}`);
+    if (profile.runtimeMode && !quotaFrozen) {
+      handleRuntimeModeChange(profile.runtimeMode);
+      const modeLabel =
+        compatibleRuntimeModeOptions.find((option) => option.mode === profile.runtimeMode)?.label ??
+        profile.runtimeMode;
+      appliedParts.push(gt`Permissions: ${{ mode: modeLabel }}`);
+    }
     if (profile.interactionMode) {
       const target = routeKind === "draft" && draftId ? draftId : routeThreadRef;
       if (target) {
@@ -170,23 +175,19 @@ export function ComposerControlsBar(props: {
     if (profile.systemPrompt) {
       onPromptEdit((prompt) => (prompt.trim().length > 0 ? prompt : `${profile.systemPrompt}\n\n`));
     }
+    toastManager.add({
+      type: "info",
+      title: profile.name,
+      description: appliedParts.join(", "),
+    });
   };
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
-  const {
-    accessDisplay,
-    showModeBlock,
-    hiddenBlockCount: restingHiddenBlockCount,
-    hiddenBlockIds: hiddenRestingBlockIds,
-    overflowShowsPermissions,
-    pickerOwnsModeShortcut,
-  } = resolveComposerControlsOwnership({
+  const { showModeBlock, pickerOwnsModeShortcut } = resolveComposerControlsOwnership({
     matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
-    collapsed: composerControlsCollapsed,
-    measuredHiddenBlockCount,
+    collapsed: false,
+    measuredHiddenBlockCount: 0,
   });
   const controlSize = composerControlsCollapsed ? "xs" : "sm";
-  const gt = useGT();
-  const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
   const traitsInput = resolveComposerTraitsInput({
@@ -207,24 +208,6 @@ export function ComposerControlsBar(props: {
   const onRuntimeModeChange = (mode: RuntimeMode) => {
     if (!quotaFrozen) handleRuntimeModeChange(mode);
   };
-  const restingBlockDefs = showModeBlock
-    ? [
-        {
-          id: "mode",
-          content: (
-            <ComposerFooterModeControls
-              runtimeMode={compatibleRuntimeMode}
-              runtimeModeOptions={compatibleRuntimeModeOptions}
-              size={controlSize}
-              hidden={composerControlsHidden || restingHiddenBlockCount > 0}
-              accessDisplay={accessDisplay}
-              emphasized={!accessMatchesDefault}
-              onRuntimeModeChange={onRuntimeModeChange}
-            />
-          ),
-        },
-      ]
-    : [];
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker
@@ -273,6 +256,7 @@ export function ComposerControlsBar(props: {
           runtimeMode={compatibleRuntimeMode}
           runtimeModeOptions={compatibleRuntimeModeOptions}
           onRuntimeModeChange={onRuntimeModeChange}
+          permissionsDisabled={quotaFrozen}
         />
       }
       terminalOpen={terminalOpen}
@@ -307,111 +291,52 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
-      {agentProfiles.length > 0 ? (
-        <Menu>
-          <MenuTrigger
-            render={
-              <ComposerControl
-                size={controlSize}
-                aria-label={gt`Agent profiles`}
-                disabled={isSendBusy || quotaFrozen}
-              />
-            }
-          >
-            <UserCogIcon className="size-3.5" aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="start" {...composerMenuProps}>
-            {agentProfiles.map((profile) => (
-              <MenuItem key={profile.id} onClick={() => applyAgentProfile(profile)}>
-                {profile.name}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      ) : null}
-      {pluginComposerActions.length > 0 ? (
-        <Menu>
-          <MenuTrigger
-            render={
-              <ComposerControl
-                size={controlSize}
-                aria-label={gt`Plugin actions`}
-                disabled={isSendBusy || quotaFrozen}
-              />
-            }
-          >
-            <PuzzleIcon className="size-3.5" aria-hidden />
-          </MenuTrigger>
-          <MenuPopup align="start" {...composerMenuProps}>
-            {pluginComposerActions.map((entry) => (
-              <MenuItem
-                key={entry.key}
-                onClick={() => {
-                  const textToInsert = entry.action.promptTemplate ?? entry.action.command;
-                  if (!textToInsert) return;
-                  onPromptEdit((prompt) =>
-                    prompt.trim().length > 0
-                      ? `${prompt.trimEnd()}\n\n${textToInsert}`
-                      : textToInsert,
-                  );
-                }}
-              >
-                {entry.action.label}
-              </MenuItem>
-            ))}
-          </MenuPopup>
-        </Menu>
-      ) : null}
-      <ComposerMemoryPopover
-        environmentId={environmentId}
-        size={controlSize}
-        disabled={isSendBusy || quotaFrozen}
-      />
       {composerModelPicker}
-
-      <>
-        {restingBlockDefs.map((def, index) => {
-          const hidden = index >= restingBlockDefs.length - restingHiddenBlockCount;
-          return (
-            <div
-              key={def.id}
-              data-resting-block={def.id}
-              data-composer-block-icon-only={
-                index >= restingBlockDefs.length - iconOnlyBlockCount ? "true" : "false"
-              }
-              aria-hidden={hidden || undefined}
-              inert={hidden || undefined}
-              className={cn(
-                "flex w-max min-w-max shrink-0 items-center gap-1",
-                hidden && "pointer-events-none invisible absolute",
-                index >= restingBlockDefs.length - iconOnlyBlockCount &&
-                  "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
-              )}
-            >
-              {def.content}
-            </div>
-          );
-        })}
-        <div
-          data-resting-controls-overflow
-          aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
-          inert={hiddenRestingBlockIds.length === 0 || undefined}
-          className={cn(
-            "min-w-0 shrink-0",
-            hiddenRestingBlockIds.length === 0 && "pointer-events-none invisible absolute",
-          )}
-        >
-          <CompactComposerControlsMenu
+      {showModeBlock ? (
+        <div data-resting-block="mode" className="flex w-max min-w-max shrink-0 items-center">
+          <ComposerFooterModeControls
             runtimeMode={compatibleRuntimeMode}
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
-            hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
-            // Permissions join the overflow only when their normal home is in it.
-            showPermissions={overflowShowsPermissions}
+            hidden={composerControlsHidden}
+            disabled={quotaFrozen}
+            accessDisplay="label"
+            emphasized={!accessMatchesDefault}
             onRuntimeModeChange={onRuntimeModeChange}
           />
         </div>
-      </>
+      ) : null}
+      <div data-resting-controls-overflow className="min-w-0 shrink-0">
+        <CompactComposerControlsMenu
+          runtimeMode={compatibleRuntimeMode}
+          runtimeModeOptions={compatibleRuntimeModeOptions}
+          size={controlSize}
+          hidden={composerControlsHidden}
+          showPermissions={false}
+          permissionsDisabled={quotaFrozen}
+          agentProfiles={agentProfiles}
+          onApplyAgentProfile={(profileId) => {
+            const profile = agentProfiles.find((candidate) => candidate.id === profileId);
+            if (profile) applyAgentProfile(profile);
+          }}
+          pluginActions={pluginComposerActions.map((entry) => ({
+            key: entry.key,
+            label: entry.action.label,
+          }))}
+          onSelectPluginAction={(key) => {
+            const entry = pluginComposerActions.find((candidate) => candidate.key === key);
+            if (!entry) return;
+            const textToInsert = entry.action.promptTemplate ?? entry.action.command;
+            if (!textToInsert) return;
+            onPromptEdit((prompt) =>
+              prompt.trim().length > 0 ? `${prompt.trimEnd()}\n\n${textToInsert}` : textToInsert,
+            );
+          }}
+          environmentId={environmentId}
+          actionsDisabled={isSendBusy || quotaFrozen}
+          onRuntimeModeChange={onRuntimeModeChange}
+        />
+      </div>
     </>
   );
 }

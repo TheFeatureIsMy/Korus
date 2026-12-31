@@ -4602,6 +4602,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     <ComposerPrimaryActions
                       compact
                       canOperateThread={canOperateThread}
+                      environmentId={environmentId}
+                      quotaFrozen={quotaFrozen}
                       pendingAction={pendingPrimaryAction}
                       isRunning={false}
                       canInterrupt={false}
@@ -4650,17 +4652,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {composerAttachButton && !dictationTakesFooter ? (
                     <div className="me-1">{composerAttachButton}</div>
                   ) : null}
-                  {!dictationTakesFooter && !isComposerPrimaryActionsCompact ? (
+                  {!dictationTakesFooter ? (
                     <ComposerContextMeter
                       contextWindow={props.contextWindow}
                       compactDisabled={
                         props.compactDisabled || props.compactThreadUnavailable || quotaFrozen
                       }
-                      onCompactContext={
-                        props.compactThreadUnavailable || quotaFrozen
-                          ? undefined
-                          : props.onCompactContext
-                      }
+                      onCompactContext={props.onCompactContext}
+                      keepFullHistory={props.keepFullHistory}
+                      onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                     />
                   ) : null}
                 </div>
@@ -4691,6 +4691,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     pendingAction={pendingPrimaryAction}
                     isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
                     canInterrupt={canInterrupt && !quotaFrozen}
+                    environmentId={environmentId}
+                    quotaFrozen={quotaFrozen}
                     runId={activeThread?.runtime?.activeRunId ?? null}
                     followUpBehavior={followUpBehavior}
                     canSteer={canSteer}
