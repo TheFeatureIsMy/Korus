@@ -939,6 +939,49 @@ describe("withLiveTextDeltas", () => {
       }),
   );
 
+  it.effect("ships a full event instead of a chunk that starts inside a surrogate pair", () =>
+    Effect.gen(function* () {
+      const initial = emptyProjection();
+      const half = "Thought \uD83D";
+      const whole = "Thought \uD83D\uDE80 done";
+      const t1 = atMs(50);
+      const t2 = atMs(100);
+      const batches: Array<ReadonlyArray<OrchestrationV2ThreadStreamItem>> = [
+        [
+          eventItem(1, {
+            type: "turn-item.updated",
+            occurredAt: NOW,
+            payload: reasoningItemPayload(half),
+          }),
+        ],
+        [
+          eventItem(2, {
+            type: "turn-item.updated",
+            occurredAt: t1,
+            payload: reasoningItemPayload(whole, { updatedAt: t1 }),
+          }),
+        ],
+        [
+          eventItem(3, {
+            type: "turn-item.updated",
+            occurredAt: t2,
+            payload: reasoningItemPayload(`${whole} more`, { updatedAt: t2 }),
+          }),
+        ],
+      ];
+
+      const items = yield* Stream.runCollect(chunkedStream(batches).pipe(withLiveTextDeltas));
+
+      expect(items.map((item) => item.kind)).toEqual(["event", "event", "text-delta"]);
+      for (const item of items) {
+        if (item.kind === "text-delta") expect(/\p{Surrogate}/u.test(item.chunk)).toBe(false);
+      }
+      const projection = applyWireStream(initial, wireRoundTrip(items).decoded);
+      const reasoning = projection.turnItems[0];
+      expect(reasoning?.type === "reasoning" ? reasoning.text : null).toBe(`${whole} more`);
+    }),
+  );
+
   it.effect(
     "seeds from compacted snapshots and resets tracked state across replacement snapshots",
     () =>

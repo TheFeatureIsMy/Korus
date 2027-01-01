@@ -319,7 +319,12 @@ const boundedContentMetadata = (value: string | null | undefined, maximumLength:
 
 const MAX_ACP_CONTENT_TEXT_LENGTH = 65_536;
 
-const boundedContentText = (value: string): string => value.slice(0, MAX_ACP_CONTENT_TEXT_LENGTH);
+const boundedContentText = (value: string): string => {
+  const bounded = value.slice(0, MAX_ACP_CONTENT_TEXT_LENGTH);
+  // A cut inside a surrogate pair leaves a lone high surrogate, which UTF-8 replaces.
+  const last = bounded.charCodeAt(bounded.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? bounded.slice(0, -1) : bounded;
+};
 
 const boundedContentUri = (value: string | null | undefined): string => {
   const uri = boundedContentMetadata(value, 4_096);

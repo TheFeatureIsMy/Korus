@@ -3,6 +3,8 @@ import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
+import { environmentEndpointUrl } from "./environment/endpoint.ts";
+
 export interface WebhookAddress {
   readonly address: string;
   readonly copyable: boolean;
@@ -24,7 +26,7 @@ export function webhookAddress(
       note: resolve(msg("Link this environment to Korus Cloud for a public URL.")),
     };
   }
-  const url = new URL(endpoint.path, httpBaseUrl);
+  const url = new URL(environmentEndpointUrl(httpBaseUrl, endpoint.path));
   return {
     address: url.href,
     copyable: true,

@@ -757,8 +757,6 @@ describe("makeEnvironmentThreadState text-delta resync", () => {
     () =>
       Effect.gen(function* () {
         const secondStream = yield* Queue.unbounded<OrchestrationV2ThreadStreamItem>();
-        const repairRequested = yield* Deferred.make<void>();
-        const allowRepairSubscribe = yield* Deferred.make<void>();
         const droppedToSync = yield* Deferred.make<void>();
         let postDropLiveCount = 0;
         let sawSynchronizing = false;
@@ -800,13 +798,6 @@ describe("makeEnvironmentThreadState text-delta resync", () => {
           },
           {
             resumeCache,
-            initialConfig: (call) =>
-              call === 1
-                ? Effect.succeed(CONFIG)
-                : Deferred.succeed(repairRequested, undefined).pipe(
-                    Effect.andThen(Deferred.await(allowRepairSubscribe)),
-                    Effect.as(CONFIG),
-                  ),
             onObserved: (value) =>
               Effect.gen(function* () {
                 if (value.status === "synchronizing") {
@@ -819,19 +810,17 @@ describe("makeEnvironmentThreadState text-delta resync", () => {
           },
         );
 
-        // Attempt 2 pauses inside initialConfig before markSynchronizing runs, proving the
-        // mismatched batch itself transitioned retained "live" to "synchronizing".
-        yield* Deferred.await(repairRequested);
-        expect(harness.statusesAtSubscribe[0]).toBe("live");
-        const beforeRepair = yield* SubscriptionRef.get(harness.threadState);
-        expect(beforeRepair.status).toBe("synchronizing");
-        expect(beforeRepair.sequence).toBe(11);
-        expect(Option.getOrNull(beforeRepair.data)?.messages[0]?.text).toBe("Hello");
-        expect(resumeCache.snapshot?.state.status).toBe("synchronizing");
+        // A warm attempt subscribes without waiting for the config snapshot, so the repair
+        // subscribe follows the mismatched batch at once.
         yield* Deferred.await(droppedToSync);
-
-        yield* Deferred.succeed(allowRepairSubscribe, undefined);
+        expect(harness.statusesAtSubscribe[0]).toBe("live");
         yield* harness.waitForSubscription(2);
+
+        const dropped = yield* SubscriptionRef.get(harness.threadState);
+        expect(dropped.status).toBe("synchronizing");
+        expect(dropped.sequence).toBe(11);
+        expect(Option.getOrNull(dropped.data)?.messages[0]?.text).toBe("Hello");
+        expect(resumeCache.snapshot?.state.status).toBe("synchronizing");
 
         expect(postDropLiveCount).toBe(0);
         expect(harness.inputs[0]).toMatchObject({

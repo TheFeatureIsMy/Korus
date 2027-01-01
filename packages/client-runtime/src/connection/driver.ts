@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -61,6 +62,12 @@ export type RoutePreflight = "ready" | "refused" | "unprepared" | "silent" | "un
 
 export type RouteOrder = "responsive" | "saved";
 
+/** A descriptor already read from an address, so a connect to that address skips its own read. */
+export interface KnownHostDescriptor {
+  readonly httpBaseUrl: string;
+  readonly descriptor: ExecutionEnvironmentDescriptor;
+}
+
 /**
  * "saved" waits for each route's check in saved order instead of giving direct
  * routes a shared head start, trading slower relay fallback for saved priority.
@@ -82,6 +89,7 @@ export class ConnectionDriver extends Context.Service<
     readonly connect: (
       entry: ConnectionCatalogEntry,
       reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
+      known?: KnownHostDescriptor,
     ) => Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope>;
     readonly preflight: (
       entry: ConnectionCatalogEntry,
@@ -273,6 +281,7 @@ export const make = Effect.gen(function* () {
   const connect = Effect.fn("ConnectionDriver.connect")(function* (
     entry: ConnectionCatalogEntry,
     reportProgress: (progress: ConnectionDriverProgress) => Effect.Effect<void>,
+    known?: KnownHostDescriptor,
   ) {
     const target = entry.target;
     yield* Effect.annotateCurrentSpan({
@@ -286,6 +295,14 @@ export const make = Effect.gen(function* () {
       (route) => checkRoute(entry, route),
       Effect.fnUntraced(function* (route) {
         yield* reportProgress({ stage: "preparing" });
+        // A route that reaches the address this descriptor came from skips its own read.
+        if (known !== undefined && routeHttpBaseUrl(route) === known.httpBaseUrl) {
+          yield* remote.rememberCheckedDescriptor(
+            known.httpBaseUrl,
+            Option.some(known.descriptor),
+            routeKeepsItsHost(route),
+          );
+        }
         const prepared = yield* resolver.prepare(routeEntry(entry, route));
         yield* reportProgress({ stage: "opening", prepared });
         const session = yield* sessions.connect(prepared);

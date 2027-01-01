@@ -96,7 +96,12 @@ function ActivityRow(props: {
     : call
       ? callText
       : shownItem.type === "reasoning"
-        ? shownItem.text
+        ? // The wire text of a clipped item is a one-line preview, so it never stands in for the body.
+          activity.fetchesDetail
+          ? fetchedItem?.type === "reasoning"
+            ? fetchedItem.text
+            : ""
+          : shownItem.text
         : fetchedItem
           ? formatItemFullDetail(row, fetchedItem)
           : (activity.getFullDetail() ?? activity.detail);

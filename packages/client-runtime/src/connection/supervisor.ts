@@ -74,15 +74,15 @@ const SILENT_SOCKET_CHECK_AFTER = "500 millis";
 // A socket that died while the app was suspended gives no close event, and
 // waiting for its probe to time out costs seconds. A mobile resume whose probe
 // is still unanswered this long connects a replacement beside the socket, and
-// whichever answers first wins. A healthy LAN or tailnet socket answers sooner.
+// whichever answers first wins. A healthy LAN socket answers sooner.
 const RESUME_REPLACEMENT_AFTER = "150 millis";
-// Pooled HTTP connections usually died with the socket, and a request on one
-// stalls until it times out. Before a replacement connects, host checks start
-// this far apart, each taking one such connection. The first answer drops the
-// stalled ones, so the connect's own requests open fresh connections.
-const RESUME_HOST_CHECK_EVERY = Duration.millis(300);
-const RESUME_HOST_CHECKS = 3;
-const RESUME_HOST_CHECK_LIMIT = "1 second";
+// Off the LAN a live socket needs a round trip or two to answer a resume probe,
+// and replacing a healthy one costs a full resync of every subscription.
+const REMOTE_RESUME_REPLACEMENT_AFTER = "750 millis";
+// A socket already known dead ends the lease at once, which publishes a
+// reconnect and resubscribes everything. A replacement that is still dialing
+// gets this long to take the session over unseen.
+const REPLACEMENT_HANDOVER_WAIT = "3 seconds";
 const SILENT_SOCKET_RECHECK_EVERY = "1 second";
 const FRAME_CHECK_EVERY = "100 millis";
 // A request no frame has followed for this long checks the socket, which the
@@ -828,17 +828,30 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     );
   });
 
+  const knownDescriptor = (
+    prepared: PreparedConnection,
+  ): ConnectionDriver.KnownHostDescriptor | undefined =>
+    prepared.descriptor === undefined
+      ? undefined
+      : { httpBaseUrl: prepared.httpBaseUrl, descriptor: prepared.descriptor };
+  // The last connection's descriptor, so a reconnect to the same address skips reading it again.
+  const lastPrepared = yield* Ref.make<Option.Option<PreparedConnection>>(Option.none());
+
   const establishConnection = Effect.fnUntraced(function* (
     attempt: number,
     nextGeneration: number,
     lastFailure: ConnectionAttemptError | null,
     synchronizedRoutes: Ref.Ref<number>,
   ) {
-    return yield* driver.connect(yield* attemptEntry, (progress) =>
-      (progress.stage === "synchronizing"
-        ? Ref.update(synchronizedRoutes, (count) => count + 1)
-        : Effect.void
-      ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
+    const previous = Option.getOrUndefined(yield* Ref.get(lastPrepared));
+    return yield* driver.connect(
+      yield* attemptEntry,
+      (progress) =>
+        (progress.stage === "synchronizing"
+          ? Ref.update(synchronizedRoutes, (count) => count + 1)
+          : Effect.void
+        ).pipe(Effect.andThen(reportProgress(attempt, nextGeneration, lastFailure, progress))),
+      previous === undefined ? undefined : knownDescriptor(previous),
     );
   });
 
@@ -965,20 +978,15 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
   // still gives a route that reached synchronizing its snapshot budget.
   const replacementSynchronizedRoutes = yield* Ref.make(0);
   const connectReplacement = Effect.fnUntraced(function* (lease: ConnectedLease) {
-    yield* Effect.raceAll(
-      Array.from({ length: RESUME_HOST_CHECKS }, (_, turn) =>
-        Effect.sleep(Duration.times(RESUME_HOST_CHECK_EVERY, turn)).pipe(
-          Effect.andThen(driver.checkHost(lease.prepared)),
-          Effect.filterOrFail((check) => check !== "silent"),
-        ),
-      ),
-    ).pipe(Effect.ignore, Effect.timeoutOption(RESUME_HOST_CHECK_LIMIT));
     const scope = yield* Scope.make();
     // Progress is not published, so the live session stays the one on screen.
-    const dial = driver.connect(yield* Ref.get(currentEntry), (progress) =>
-      progress.stage === "synchronizing"
-        ? Ref.update(replacementSynchronizedRoutes, (count) => count + 1)
-        : Effect.void,
+    const dial = driver.connect(
+      yield* Ref.get(currentEntry),
+      (progress) =>
+        progress.stage === "synchronizing"
+          ? Ref.update(replacementSynchronizedRoutes, (count) => count + 1)
+          : Effect.void,
+      knownDescriptor(lease.prepared),
     );
     return yield* traceEstablishment(dial, 1, lease.generation + 1, Option.none()).pipe(
       Scope.provide(scope),
@@ -1265,9 +1273,31 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       const armReplacement = Effect.fnUntraced(function* (signal: ConnectedLeaseSignal) {
         if (replacement !== undefined || replacementDue !== undefined) return;
         if (!isMobileResume(signal)) return;
-        replacementDue = yield* Effect.forkChild(Effect.sleep(RESUME_REPLACEMENT_AFTER));
+        // Pooled HTTP connections usually died with the suspended socket, and a request on
+        // one stalls until it times out. A check started now takes such a connection before
+        // the replacement's own requests do.
+        yield* Effect.forkChild(driver.checkHost(lease.prepared).pipe(Effect.ignore));
+        replacementDue = yield* Effect.forkChild(
+          Effect.sleep(
+            isLongResume(signal) || answersQuickly(routeKind)
+              ? RESUME_REPLACEMENT_AFTER
+              : REMOTE_RESUME_REPLACEMENT_AFTER,
+          ),
+        );
       });
       yield* armReplacement(next);
+      // Ends the lease for a socket already known dead. A replacement that is
+      // still dialing takes the session over without a reconnect in between; a
+      // failed or slow one leaves the next attempt to connect as before.
+      const awaitReplacementHandover = Effect.suspend(() => {
+        const running = replacement;
+        if (running === undefined) return Effect.succeed(false);
+        return Fiber.await(running).pipe(
+          Effect.map((exit) => Exit.isSuccess(exit)),
+          Effect.timeoutOption(REPLACEMENT_HANDOVER_WAIT),
+          Effect.map((handover) => Option.isSome(handover) && handover.value),
+        );
+      });
       const stopSilentSocketCheck = Effect.suspend(() =>
         silentSocket ? Fiber.interrupt(silentSocket) : Effect.void,
       );
@@ -1333,6 +1363,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           // The host is reachable, so replace the socket at once, even while
           // the network reports offline.
           yield* stopSilentSocketCheck;
+          if (yield* awaitReplacementHandover) replacementReady = true;
           return true;
         }
         if (probeEvent._tag === "TimedOut") {
@@ -1346,7 +1377,10 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
           yield* stopSilentSocketCheck;
           // A long suspension leaves the socket suspect even when the network
           // reports offline, so it is replaced like a silent one.
-          if (longResume) return true;
+          if (longResume) {
+            if (yield* awaitReplacementHandover) replacementReady = true;
+            return true;
+          }
           return yield* new ConnectionTransientError({
             reason: "timeout",
             ...translatableDetail(
@@ -1551,6 +1585,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     generation = nextGeneration;
     yield* Ref.set(activeLease, Option.some(connectedLease));
     yield* setLease(prepared, Option.some(connectedLease.prepared));
+    yield* Ref.set(lastPrepared, Option.some(connectedLease.prepared));
     yield* setLease(session, Option.some(connectedLease.session));
     yield* setLease(openingSession, Option.none());
     if (learner !== undefined) {

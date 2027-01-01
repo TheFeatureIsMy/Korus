@@ -185,6 +185,17 @@ function turnItemText(item: StreamableTextTurnItem): string {
   return item.type === "proposed_plan" ? item.markdown : item.text;
 }
 
+/**
+ * A chunk that starts inside a surrogate pair is invalid on its own, and any UTF-8 hop
+ * replaces the halves. The full event carries the pair whole, so it goes out instead; the
+ * client appends deltas at an exact offset and would reject a backed-off one.
+ */
+function splitsSurrogatePair(previousText: string, chunk: string): boolean {
+  const before = previousText.charCodeAt(previousText.length - 1);
+  const after = chunk.charCodeAt(0);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
+}
+
 function sameTurnItemExceptStreamingFields(
   previous: StreamableTextTurnItem,
   next: StreamableTextTurnItem,
@@ -256,9 +267,13 @@ function matchMessageDelta(
   ) {
     return null;
   }
+  const chunk = next.text.slice(previous.text.length);
+  if (splitsSurrogatePair(previous.text, chunk)) {
+    return null;
+  }
   return {
     offset: previous.text.length,
-    chunk: next.text.slice(previous.text.length),
+    chunk,
     done: !next.streaming,
     occurredAt: item.event.occurredAt,
     updatedAt: next.updatedAt,
@@ -307,9 +322,13 @@ function matchTurnItemDelta(
   ) {
     return null;
   }
+  const chunk = nextText.slice(previousText.length);
+  if (splitsSurrogatePair(previousText, chunk)) {
+    return null;
+  }
   return {
     offset: previousText.length,
-    chunk: nextText.slice(previousText.length),
+    chunk,
     done,
     occurredAt: item.event.occurredAt,
     updatedAt: next.updatedAt,
@@ -335,9 +354,13 @@ function matchPlanDelta(
   ) {
     return null;
   }
+  const chunk = next.markdown.slice(previous.markdown.length);
+  if (splitsSurrogatePair(previous.markdown, chunk)) {
+    return null;
+  }
   return {
     offset: previous.markdown.length,
-    chunk: next.markdown.slice(previous.markdown.length),
+    chunk,
     occurredAt: item.event.occurredAt,
     next,
   } as const;

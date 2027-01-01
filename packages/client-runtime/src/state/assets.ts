@@ -23,6 +23,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import { environmentEndpointUrl } from "../environment/endpoint.ts";
 import { request } from "../rpc/client.ts";
 import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projectFaviconCache.ts";
 import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
@@ -57,9 +58,15 @@ function parseAssetCollectionKey(
   }
 }
 
+/** `new URL(relative, base)` drops the base's Korus Cloud `/k/<slug>` prefix, so re-join through the endpoint helper. */
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
   try {
-    return new URL(relativeUrl, httpBaseUrl).toString();
+    const relative = new URL(relativeUrl, "https://relative.invalid");
+    if (relative.origin !== "https://relative.invalid") return relative.toString();
+    const url = new URL(environmentEndpointUrl(httpBaseUrl, relative.pathname));
+    url.search = relative.search;
+    url.hash = relative.hash;
+    return url.toString();
   } catch {
     return null;
   }

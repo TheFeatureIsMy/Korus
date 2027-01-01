@@ -615,8 +615,10 @@ function ThreadReasoningGroupEntry(props: {
   );
   const fetchedItem = fetchedDetail.data?.item;
   const fetchedReasoning = fetchedItem?.type === "reasoning" ? fetchedItem : null;
-  const text =
-    fetchedReasoning !== null ? fetchedReasoning.text : (props.row.workEntry.detail ?? "");
+  // The wire text of a clipped item is a one-line preview, so it never stands in for the body.
+  const text = props.row.fetchesDetail
+    ? (fetchedReasoning?.text ?? "")
+    : (props.row.workEntry.detail ?? "");
   const status =
     !props.row.fetchesDetail || fetchedReasoning !== null
       ? null
@@ -1194,9 +1196,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const reasoning = row.projectedItem.item.type === "reasoning" ? row.projectedItem.item : null;
   const fetchedItem = fetchedDetail.data?.item ?? null;
   const fetchedReasoning = fetchedItem?.type === "reasoning" ? fetchedItem : null;
+  // The wire text of a clipped item is a one-line preview, so it never stands in for the body.
   const reasoningText = reasoning
-    ? fetchedReasoning !== null
-      ? fetchedReasoning.text
+    ? row.fetchesDetail
+      ? (fetchedReasoning?.text ?? "")
       : reasoning.text
     : null;
   const reasoningStatus =

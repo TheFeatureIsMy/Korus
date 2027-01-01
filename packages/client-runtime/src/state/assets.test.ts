@@ -28,6 +28,7 @@ import {
   ASSET_URL_MAX_IN_FLIGHT,
   createAssetEnvironmentAtoms,
   makeRevisionedAssetUrlFamily,
+  resolveAssetUrl,
 } from "./assets.ts";
 
 /**
@@ -141,6 +142,21 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
       }
     },
   };
+});
+
+describe("resolveAssetUrl", () => {
+  it("keeps the tunnel prefix, passes absolute URLs through, and rejects an unusable base", () => {
+    expect(resolveAssetUrl("https://host.test", "/api/assets/token/image.png")).toBe(
+      "https://host.test/api/assets/token/image.png",
+    );
+    expect(
+      resolveAssetUrl("https://cloud.test/k/mac-mini", "/api/assets/token/image%20one.png?x=1"),
+    ).toBe("https://cloud.test/k/mac-mini/api/assets/token/image%20one.png?x=1");
+    expect(resolveAssetUrl("https://cloud.test/k/mac-mini", "https://cdn.test/image.png")).toBe(
+      "https://cdn.test/image.png",
+    );
+    expect(resolveAssetUrl("not a url", "/api/assets/token/image.png")).toBeNull();
+  });
 });
 
 describe("asset URL requests", () => {

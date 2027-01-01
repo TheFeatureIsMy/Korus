@@ -12,6 +12,11 @@ export function deriveAssetUrlState(input: {
   readonly connectionPhase: EnvironmentConnectionPhase;
   readonly shared: SharedAssetUrlState;
 }): AssetUrlState {
+  // A signed URL is served over HTTP and outlives the socket, so a reconnect keeps
+  // the one already minted instead of dropping every image until the next session.
+  if (input.connectionPhase === "reconnecting" && input.shared._tag === "Success") {
+    return input.shared;
+  }
   if (
     input.connectionPhase === "offline" ||
     input.connectionPhase === "reconnecting" ||

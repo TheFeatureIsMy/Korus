@@ -12,4 +12,13 @@ describe("deriveAssetUrlState", () => {
       });
     }
   });
+
+  it("keeps a minted URL while the environment reconnects", () => {
+    const shared = {
+      _tag: "Success",
+      url: "https://host.test/api/assets/image.png",
+      expiresAt: 1,
+    } as const;
+    expect(deriveAssetUrlState({ connectionPhase: "reconnecting", shared })).toEqual(shared);
+  });
 });

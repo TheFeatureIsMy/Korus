@@ -1,12 +1,16 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as HttpClient from "effect/http/HttpClient";
 import * as TestClock from "effect/testing/TestClock";
+import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as RpcSession from "../rpc/session.ts";
-import type { ConnectionCatalogEntry } from "./catalog.ts";
+import { BearerConnectionProfile, type ConnectionCatalogEntry } from "./catalog.ts";
 import * as ConnectionDriver from "./driver.ts";
+import * as ConnectionResolver from "./resolver.ts";
 import {
   BearerConnectionTarget,
   ConnectionBlockedError,
@@ -283,4 +287,105 @@ describe("ConnectionDriver", () => {
       }),
     );
   });
+
+  it.effect("seeds a known descriptor for the route that reaches its address", () =>
+    Effect.gen(function* () {
+      const environmentId = EnvironmentId.make("environment-1");
+      const descriptor: ExecutionEnvironmentDescriptor = {
+        environmentId,
+        label: "Test environment",
+        platform: { os: "darwin", arch: "arm64" },
+        serverVersion: "0.0.0-test",
+        capabilities: { repositoryIdentity: true },
+      };
+      const target = new BearerConnectionTarget({
+        environmentId,
+        label: "Test environment",
+        connectionId: "bearer:https",
+      });
+      const entry: ConnectionCatalogEntry = {
+        target,
+        profile: Option.some(
+          new BearerConnectionProfile({
+            connectionId: target.connectionId,
+            environmentId,
+            label: "Test environment",
+            httpBaseUrl: "https://environment.example.test",
+            wsBaseUrl: "wss://environment.example.test",
+          }),
+        ),
+        enabled: true,
+      };
+      const prepared: PreparedConnection = {
+        environmentId,
+        label: "Test environment",
+        httpBaseUrl: "https://environment.example.test",
+        socketUrl: "wss://environment.example.test/ws",
+        httpAuthorization: null,
+        target,
+      };
+      const remembered: Array<unknown> = [];
+      const driver = yield* ConnectionDriver.make.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              ConnectionResolver.ConnectionResolver,
+              ConnectionResolver.ConnectionResolver.of({
+                prepare: () => Effect.succeed(prepared),
+                prepareForUpdate: () => Effect.die("unused"),
+              }),
+            ),
+            Layer.succeed(
+              RpcSession.RpcSessionFactory,
+              RpcSession.RpcSessionFactory.of({
+                connect: () =>
+                  Effect.succeed({ ready: Effect.void } as unknown as RpcSession.RpcSession),
+              }),
+            ),
+            Layer.succeed(
+              RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
+              RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization.of({
+                authorizeBearer: () => Effect.die("unused"),
+                authorizeDpop: () => Effect.die("unused"),
+                authorizeDpopHttp: () => Effect.die("unused"),
+                authorizeDirectDpop: () => Effect.die("unused"),
+                authorizeDirectDpopHttp: () => Effect.die("unused"),
+                renewDpopBeforeExpiry: () => Effect.die("unused"),
+                rememberCheckedDescriptor: (httpBaseUrl, checked, keepsItsHost) =>
+                  Effect.sync(() => {
+                    remembered.push({ httpBaseUrl, checked, keepsItsHost });
+                  }),
+              }),
+            ),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make(() => Effect.die("Unexpected HTTP request")),
+            ),
+          ),
+        ),
+      );
+
+      yield* driver
+        .connect(entry, () => Effect.void, {
+          httpBaseUrl: "https://elsewhere.example.test",
+          descriptor,
+        })
+        .pipe(Effect.scoped);
+      expect(remembered).toEqual([]);
+
+      yield* driver
+        .connect(entry, () => Effect.void, {
+          httpBaseUrl: "https://environment.example.test",
+          descriptor,
+        })
+        .pipe(Effect.scoped);
+      expect(remembered).toEqual([
+        {
+          httpBaseUrl: "https://environment.example.test",
+          checked: Option.some(descriptor),
+          keepsItsHost: true,
+        },
+      ]);
+    }),
+  );
 });
